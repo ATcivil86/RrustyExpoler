@@ -34,8 +34,20 @@ pub struct Foreground {
 /// The programs whose screenshot overlay covers the monitor for a moment and takes the foreground (Win+Shift+S, Print Screen):
 /// Windows 11's Snipping Tool, the older screen clipping host and Snip & Sketch. Windows' taskbar and its open flyouts stay as they
 /// are under that overlay, and so a screenshot is expected to show the dock as it is: hiding it for "a full-screen app" took it out
-/// of every screenshot. Matched by the program's file name (the overlay's class, `XamlWindow`, is any WinUI 3 app's).
-pub const CAPTURE_EXES: [&str; 3] = ["SnippingTool.exe", "ScreenClippingHost.exe", "ScreenSketch.exe"];
+/// of every screenshot. Matched by the program's file name (the overlay's class, `XamlWindow`, is any WinUI 3 app's). Print Screen
+/// may belong to another program than Windows' own: Photoshop Express (`PSExpressCore.exe`, whose "ScreenshotWindow" is a
+/// borderless topmost window on every monitor, seen on a user's PC where Print Screen closed the open panel), and the capture tools
+/// people bind to it in its place.
+pub const CAPTURE_EXES: [&str; 8] = [
+    "SnippingTool.exe",
+    "ScreenClippingHost.exe",
+    "ScreenSketch.exe",
+    "PSExpressCore.exe",
+    "ShareX.exe",
+    "Greenshot.exe",
+    "Lightshot.exe",
+    "flameshot.exe",
+];
 
 /// Whether `path` (a program's path or file name) is one of [`CAPTURE_EXES`].
 pub fn is_capture_exe(path: &str) -> bool {
@@ -72,12 +84,13 @@ pub fn is_capture_window(hwnd: isize) -> bool {
     yes
 }
 
-/// Whether `hwnd` is a screen-capture program's OVERLAY: one of its windows that covers its whole monitor. Snipping Tool's own editor
-/// window is an ordinary window of the same program, and a dock panel must close when a click goes to it like to any other.
+/// Whether `hwnd` is a screen-capture program's OVERLAY: one of its windows with no title bar that covers its whole monitor. The
+/// program's own editor window (Snipping Tool's, Photoshop Express's) is an ordinary window, maximised or not, and a dock panel must
+/// close when a click goes to it like to any other.
 pub fn is_capture_overlay(hwnd: isize) -> bool {
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
-    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, GetWindowLongPtrW, GetWindowRect};
     if !is_capture_window(hwnd) {
         return false;
     }
@@ -86,6 +99,9 @@ pub fn is_capture_overlay(hwnd: isize) -> bool {
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     // SAFETY: plain reads of a window's and its monitor's rectangles; a window that went meanwhile fails and is no overlay.
     unsafe {
+        if has_caption(GetWindowLongPtrW(h, GWL_STYLE) as u32) {
+            return false;
+        }
         if GetWindowRect(h, &mut r).is_err() || !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
             return false;
         }
@@ -349,6 +365,9 @@ mod tests {
         assert!(is_capture_exe(r"C:\Windows\SystemApps\x\ScreenClippingHost.exe"));
         assert!(!is_capture_exe(r"C:\Windows\notepad.exe"));
         assert!(!is_capture_exe("SnippingToolX.exe"));
+        // (Print Screen bound to Photoshop Express)
+        assert!(is_capture_exe(r"C:\Program Files\WindowsApps\AdobeSystemsIncorporated.AdobePhotoshopExpress_6.11.0.0_x64__mtcwf2zmmt10c\PSExpressCore.exe"));
+        assert!(is_capture_exe("sharex.exe"));
         assert!(!is_capture_window(0));
     }
 
