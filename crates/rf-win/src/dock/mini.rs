@@ -12,30 +12,28 @@
 //! window that takes the pointer change (the pill alone, so a click beside it reaches the window behind), in the frames the thin dock
 //! and the magnification already draw.
 //!
-//! THE BAND. With "Pencereler dock'un altına girmesin" on the mini dock reserves the small band ([`reserved_thickness`]): the tallest
-//! pill (the middle island's) and the margins above and below it, as the full band is the full glass and its margins. A maximised
-//! window then ends above the pills and nothing of it lies under the half-transparent glass, and the grown dock floats over the window
-//! for the moment the pointer is at it, as the thin dock's full glass does (`thin::BandRule`). The full band would leave an empty strip
-//! under every maximised window; no band at all would lay the pills over a window's lowest rows (a scroll bar, a status bar), and the
-//! pointer going there would grow the dock over them. Like the thin band, it follows the setting alone and not the pointer: a window is
-//! never resized because the pointer passed.
+//! NO BAND. The mini dock reserves nothing, as auto-hide does not: a maximised window uses the whole screen and the pills float over
+//! its lowest rows. A band, however small, left an empty strip under every maximised window, and that strip is what the mini dock is
+//! there to avoid (the user, of the first version, which kept one: "the strip is rubbish, can we get rid of it?"). So that the
+//! window's lowest rows stay the window's, the pointer grows the dock only on a pill, beside it or under it, and barely above it
+//! ([`ABOVE`]), not over the rows a status bar or a scroll bar has there.
 //!
 //! NEAR. As with auto-hide, the pointer at the monitor's bottom edge grows the dock; so does the pointer on a pill or close to it
 //! ([`reveals`]): the pills are there to be aimed at. The grown dock stays while the pointer is over its band or a panel of it is open,
 //! and goes small again when it has been away for auto-hide's time (`host::autohide_decision`).
 
-use super::layout::{MARGIN_BOTTOM, MIDDLE_HEIGHT, Rect, px};
+use super::layout::{MARGIN_BOTTOM, Rect, px};
 
 /// How big the small dock's glass is, a share of its full size in each direction.
 pub const MINI_SCALE: f32 = 0.25;
 /// How opaque the small dock's glass is (the full dock's is 1).
 pub const MINI_OPACITY: f32 = 0.5;
-/// What the application desktop toolbar reserves while the dock is small: the middle island's small glass and the margin above and
-/// below it, dock units (the full band is `layout::RESERVED_HEIGHT`, the thin one `thin::THIN_RESERVED_HEIGHT`).
-pub const MINI_RESERVED_HEIGHT: f32 = MIDDLE_HEIGHT * MINI_SCALE + 2.0 * MARGIN_BOTTOM;
 /// How far around a pill the pointer still makes the small dock grow, dock units: a pill is 12 to 18 units high, and a pointer that
 /// was aimed at it and stopped a little short should still bring the dock.
 pub const NEAR: f32 = 16.0;
+/// How far ABOVE a pill it does, dock units: the dock's own margin. Above the pills is a maximised window's lowest row (see the module's
+/// NO BAND), and the pointer going for a status bar there must not bring the dock over it.
+pub const ABOVE: f32 = MARGIN_BOTTOM;
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
@@ -75,25 +73,12 @@ pub fn pill(full: Rect) -> Rect {
     Rect::new(left, full.bottom - h, left + w, full.bottom)
 }
 
-/// The band's thickness in device px while the dock is small, for the dock unit.
-pub fn reserved_thickness(unit: f32) -> i32 {
-    px(MINI_RESERVED_HEIGHT, unit)
-}
-
-/// Whether the pointer at (`x`, `y`) makes the small dock grow because it is on one of the islands' pills or [`NEAR`] it: to the
-/// sides and above each pill, and below it down to the monitor's last row (`monitor`). `full` are the islands' full glass rectangles;
-/// all device px, screen coordinates. `band_top`: the top edge of the band the dock reserves (`None`: it reserves none). Above that
-/// edge is the work area, where a maximised window has its lowest rows (a status bar, a scroll bar): the reach above a pill stops
-/// there, or the pointer going for them would grow the dock over them, and the grown dock would stay while the pointer is over it.
-pub fn reveals(x: i32, y: i32, full: &[Rect], monitor: Rect, unit: f32, band_top: Option<i32>) -> bool {
-    let near = px(NEAR, unit);
-    full.iter().map(|g| pill(*g)).any(|p| {
-        let top = match band_top {
-            Some(band) => (p.top - near).max(band.min(p.top)),
-            None => p.top - near,
-        };
-        Rect::new(p.left - near, top, p.right + near, monitor.bottom).contains(x, y)
-    })
+/// Whether the pointer at (`x`, `y`) makes the small dock grow because it is on one of the islands' pills or close to it: [`NEAR`] to
+/// the sides, [`ABOVE`] above, and below it down to the monitor's last row (`monitor`). `full` are the islands' full glass rectangles;
+/// all device px, screen coordinates.
+pub fn reveals(x: i32, y: i32, full: &[Rect], monitor: Rect, unit: f32) -> bool {
+    let (near, above) = (px(NEAR, unit), px(ABOVE, unit));
+    full.iter().map(|g| pill(*g)).any(|p| Rect::new(p.left - near, p.top - above, p.right + near, monitor.bottom).contains(x, y))
 }
 
 /// Whether the islands' contents take the pointer at `grow` (0: small, 1: the full dock). Only at the full dock: while it is small or
@@ -168,65 +153,46 @@ mod tests {
     }
 
     #[test]
-    fn the_small_band_holds_the_middle_pill_and_its_margins_and_is_the_thinnest_of_the_three() {
-        assert_eq!(reserved_thickness(1.0), 26);
-        for unit in [0.75f32, 0.85, 1.0, 1.25, 1.5, 1.5 * 1.4, 2.0] {
-            let mini = reserved_thickness(unit);
-            assert!(mini < super::super::thin::reserved_thickness(unit, true) && mini < layout::reserved_thickness(unit), "unit {unit}");
-            // the middle pill and a margin above it fit the band: a maximised window does not touch it
-            let i = layout::islands(Rect::new(0, 0, 2560, 1440), unit, W);
-            let p = pill(i.middle);
-            assert!(1440 - mini <= p.top - px(MARGIN_BOTTOM, unit) + 1, "unit {unit}: the band's top {} and the pill's {}", 1440 - mini, p.top);
-        }
-    }
-
-    #[test]
     fn the_pointer_on_a_pill_or_near_it_or_below_it_grows_the_dock_and_elsewhere_it_does_not() {
         let monitor = Rect::new(0, 0, 2560, 1440);
         let i = layout::islands(monitor, 1.0, W);
         let full = [i.left, i.middle, i.right];
         let m = pill(i.middle);
         // on the middle pill, just above it, beside it within reach, under it at the screen's last row
-        assert!(reveals(m.left + 5, m.top + 2, &full, monitor, 1.0, None));
-        assert!(reveals((m.left + m.right) / 2, m.top - 15, &full, monitor, 1.0, None));
-        assert!(reveals(m.right + 15, m.bottom - 1, &full, monitor, 1.0, None));
-        assert!(reveals((m.left + m.right) / 2, 1439, &full, monitor, 1.0, None));
+        assert!(reveals(m.left + 5, m.top + 2, &full, monitor, 1.0));
+        assert!(reveals((m.left + m.right) / 2, m.top - 3, &full, monitor, 1.0));
+        assert!(reveals(m.right + 15, m.bottom - 1, &full, monitor, 1.0));
+        assert!(reveals((m.left + m.right) / 2, 1439, &full, monitor, 1.0));
         // where the full glass would be, but far from the pill: the pointer passing over the screen's lower part is not aimed at it
-        assert!(!reveals(i.middle.left + 5, i.middle.top + 5, &full, monitor, 1.0, None));
-        assert!(!reveals((m.left + m.right) / 2, m.top - 40, &full, monitor, 1.0, None));
+        assert!(!reveals(i.middle.left + 5, i.middle.top + 5, &full, monitor, 1.0));
+        assert!(!reveals((m.left + m.right) / 2, m.top - 40, &full, monitor, 1.0));
         // the side islands' pills too
         let l = pill(i.left);
-        assert!(reveals(l.left + 2, l.top + 2, &full, monitor, 1.0, None));
+        assert!(reveals(l.left + 2, l.top + 2, &full, monitor, 1.0));
         // the reach follows the unit
-        assert!(!reveals((m.left + m.right) / 2, m.top - 20, &full, monitor, 1.0, None));
-        assert!(reveals((m.left + m.right) / 2, m.top - 20, &full, monitor, 1.5, None));
+        assert!(!reveals((m.left + m.right) / 2, m.top - 5, &full, monitor, 1.0));
+        assert!(reveals((m.left + m.right) / 2, m.top - 5, &full, monitor, 1.5));
         // nothing to aim at: nothing grows
-        assert!(!reveals(10, 1439, &[], monitor, 1.0, None));
+        assert!(!reveals(10, 1439, &[], monitor, 1.0));
     }
 
-    /// A maximised window ends at the top of the small band the dock reserves: its lowest rows are not the dock's, and a pointer on
-    /// them leaves the dock small; the band itself and the pills still bring it, and the reach to the sides stays.
+    /// The pills lie over a maximised window's lowest rows (the mini dock reserves no band): a pointer on those rows above a pill leaves
+    /// the dock small, the pill itself, its sides and what is under it bring it.
     #[test]
-    fn a_maximised_window_over_the_band_does_not_grow_the_dock() {
+    fn a_window_s_lowest_rows_above_a_pill_do_not_grow_the_dock() {
         for unit in [1.0f32, 1.25, 1.5, 2.0] {
             let monitor = Rect::new(0, 0, 2560, 1440);
             let i = layout::islands(monitor, unit, W);
             let full = [i.left, i.middle, i.right];
-            let band_top = monitor.bottom - reserved_thickness(unit);
             let m = pill(i.middle);
             let x = (m.left + m.right) / 2;
-            // the window's last rows, just above the band (a status bar): small dock stays small
-            for y in [band_top - 1, band_top - 5, band_top - px(NEAR, unit) + 1] {
-                assert!(!reveals(x, y, &full, monitor, unit, Some(band_top)), "unit {unit}: row {y} of the window, band from {band_top}");
-                assert!(reveals(x, y, &full, monitor, unit, None) || y < m.top - px(NEAR, unit), "without a band the reach is the old one");
+            for y in [m.top - px(ABOVE, unit) - 1, m.top - px(NEAR, unit)] {
+                assert!(!reveals(x, y, &full, monitor, unit), "unit {unit}: row {y} above the pill at {}", m.top);
             }
-            // in the band, on the pill, beside it and under it: it grows
-            assert!(reveals(x, band_top, &full, monitor, unit, Some(band_top)));
-            assert!(reveals(x, m.top + 1, &full, monitor, unit, Some(band_top)));
-            assert!(reveals(m.right + px(NEAR, unit) - 1, m.bottom - 1, &full, monitor, unit, Some(band_top)));
-            assert!(reveals(x, monitor.bottom - 1, &full, monitor, unit, Some(band_top)));
-            // a band edge below a pill's top (a band that is not the small one) never takes the pill itself away
-            assert!(reveals(x, m.top, &full, monitor, unit, Some(monitor.bottom - 2)));
+            assert!(reveals(x, m.top - px(ABOVE, unit), &full, monitor, unit));
+            assert!(reveals(x, m.top + 1, &full, monitor, unit));
+            assert!(reveals(m.right + px(NEAR, unit) - 1, m.bottom - 1, &full, monitor, unit));
+            assert!(reveals(x, monitor.bottom - 1, &full, monitor, unit));
         }
     }
 

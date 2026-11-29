@@ -134,10 +134,10 @@ impl Prefs {
         }
     }
 
-    /// Whether the dock keeps windows from going under it: never while it hides itself (it comes up over them). The small dock does:
-    /// its small band (`rf_win::dock::mini`).
+    /// Whether the dock keeps windows from going under it: only while it is always shown. Hidden it comes up over them, and the small
+    /// dock's pills float over them too (`rf_win::dock::mini`, NO BAND).
     pub fn reserves(&self) -> bool {
-        self.reserve && self.autohide != DockHide::Hide
+        self.reserve && self.autohide == DockHide::Shown
     }
 }
 
@@ -1105,14 +1105,9 @@ pub fn mini_animating(mon: MonId, cx: &App) -> bool {
     cx.try_global::<Host>().and_then(|h| h.dock(mon).map(|d| !d.mini.settled(h.now_ms()))).unwrap_or(false)
 }
 
-/// The band a dock reserves, device px for its dock unit: the small band while the small dock is chosen, whatever the pointer does (as
-/// the thin band follows its setting alone: a window is never resized because the pointer passed), else the thin or the full one.
+/// The band a dock reserves, device px for its dock unit: the thin or the full one (the small dock reserves none, see `reserves`).
 fn band_px(unit: f32, mon: MonId, cx: &App) -> i32 {
-    if cx.try_global::<Host>().is_some_and(|h| h.prefs.autohide == DockHide::Mini) {
-        rf_win::dock::mini::reserved_thickness(unit)
-    } else {
-        rf_win::dock::thin::reserved_thickness(unit, super::thin::band_is_thin_on(mon, cx))
-    }
+    rf_win::dock::thin::reserved_thickness(unit, super::thin::band_is_thin_on(mon, cx))
 }
 
 /// The monitors whose bottom corners are ours now (see `rf_win::dock::corners`): each as `(dock id, monitor rect, DPI scale)`. An
@@ -1798,7 +1793,6 @@ fn autohide_step(cx: &mut App) -> bool {
     let busy = super::panel::is_open(cx) || super::app_menu::is_open(cx) || super::island_menu::is_open(cx) || super::hover_preview::is_shown(cx);
     let for_windows = cx.try_global::<Settings>().is_some_and(|s| s.dock_autohide_windows);
     let after = cx.try_global::<Settings>().map_or(AUTOHIDE_AFTER, |s| Duration::from_millis(u64::from(s.dock_autohide_delay) * 100));
-    let reserves = host.prefs.reserves();
     let looks: Vec<(MonId, rf_win::dock::layout::Rect, i32, bool, bool)> = host
         .docks
         .iter()
@@ -1807,10 +1801,8 @@ fn autohide_step(cx: &mut App) -> bool {
             let rect = host.area_of(d).map_or(d.monitor.rect, |(m, _)| m.rect);
             // (where the islands stand when they are up: a window there covers the dock)
             let covered = !for_windows || d.geo.as_ref().is_none_or(|g| rf_win::dock::covered::window_over(&[g.islands.left, g.islands.middle, g.islands.right]));
-            // (the small dock's pills are there to be aimed at: the pointer on one or near it brings the dock, as the edge does; not
-            // above the small band it reserves, where a maximised window has its lowest rows)
-            let band_top = reserves.then(|| host.area_of(d).map_or(rect.bottom, |(_, a)| a.bottom) - rf_win::dock::mini::reserved_thickness(unit));
-            let on_pill = mini && d.geo.as_ref().is_some_and(|g| rf_win::dock::mini::reveals(x, y, &[g.islands.left, g.islands.middle, g.islands.right], rect, unit, band_top));
+            // (the small dock's pills are there to be aimed at: the pointer on one or near it brings the dock, as the edge does)
+            let on_pill = mini && d.geo.as_ref().is_some_and(|g| rf_win::dock::mini::reveals(x, y, &[g.islands.left, g.islands.middle, g.islands.right], rect, unit));
             (d.id, rect, rf_win::dock::thin::reserved_thickness(unit, false), covered, on_pill)
         })
         .collect();
@@ -2679,9 +2671,9 @@ mod tests {
         assert!(p.reserves());
         p.autohide = DockHide::Hide;
         assert!(!p.reserves());
-        // the small dock reserves its small band (`band_px`), and nothing without the setting
+        // nor does the small dock: its pills float over the windows
         p.autohide = DockHide::Mini;
-        assert!(p.reserves());
+        assert!(!p.reserves());
         assert!(!prefs(false, "").reserves());
     }
 
@@ -2699,10 +2691,10 @@ mod tests {
         let full = [i.left, i.middle, i.right];
         let m = mini::pill(i.middle);
         // small, the pointer on the middle pill: brought up, as by the edge
-        let on_pill = mini::reveals((m.left + m.right) / 2, m.top + 2, &full, monitor, 1.0, Some(1440 - mini::reserved_thickness(1.0)));
+        let on_pill = mini::reveals((m.left + m.right) / 2, m.top + 2, &full, monitor, 1.0);
         assert_eq!(autohide_decision(true, on_pill, true, false, true, t0, t0, AUTOHIDE_AFTER), Some(false));
         // small, the pointer passing over where the full glass would be, away from the pills: it stays small
-        let passing = mini::reveals(i.middle.left + 4, i.middle.top + 4, &full, monitor, 1.0, Some(1440 - mini::reserved_thickness(1.0)));
+        let passing = mini::reveals(i.middle.left + 4, i.middle.top + 4, &full, monitor, 1.0);
         assert_eq!(autohide_decision(true, passing, true, false, true, t0, t0 + AUTOHIDE_AFTER * 3, AUTOHIDE_AFTER), None);
         // grown, it stays while the pointer is over the band or a preview is open, and goes small once the pointer has been away
         assert_eq!(autohide_decision(false, false, true, false, true, t0, t0 + AUTOHIDE_AFTER * 3, AUTOHIDE_AFTER), None);
