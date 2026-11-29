@@ -446,14 +446,14 @@ pub(crate) fn entries() -> Vec<Entry> {
             Control::Switch(|s| s.dock_app_menu, |s, v| s.dock_app_menu = v),
         ),
         e(
-            "dock-thin-maximized",
-            "dock_thin_when_maximized",
+            "dock-height",
+            "dock_height",
             Middle,
             dock,
             L::PanelBottom,
-            t!("Pencere büyütüldüğünde dock'u incelt"),
-            Some(t!("Ekranda büyütülmüş bir pencere varken orta ada yan adalar kadar inceleşir ve pencere o kadar yer kazanır; fareyi yaklaştırınca eski boyutuna döner.")),
-            Control::Switch(|s| s.dock_thin_when_maximized, |s, v| s.dock_thin_when_maximized = v),
+            t!("Dock boyu"),
+            Some(t!("Otomatik: ekranda büyütülmüş bir pencere varken orta ada yan adalar kadar inceleşir ve pencere o kadar yer kazanır. Büyük ve Kompakt: Dock pencerelere bakmadan hep o boyda kalır. Her üçünde de fareyi yaklaştırınca simgeler büyür.")),
+            Control::Pick(|s| s.dock_height_shown(), |s, v| s.dock_height = v, height_choices),
         ),
         e(
             "dock-apps-where",
@@ -656,6 +656,14 @@ fn radius_choices() -> Vec<(u8, String)> {
     vec![(0, t!("Köşeli").into()), (8, t!("Az yuvarlak").into()), (16, t!("Yuvarlak").into()), (24, t!("Varsayılan").into()), (32, t!("Çok yuvarlak").into())]
 }
 
+fn height_choices() -> Vec<(u8, String)> {
+    vec![
+        (settings::DOCK_HEIGHT_AUTO, t!("Otomatik").into()),
+        (settings::DOCK_HEIGHT_LARGE, t!("Büyük").into()),
+        (settings::DOCK_HEIGHT_COMPACT, t!("Kompakt").into()),
+    ]
+}
+
 fn magnify_choices() -> Vec<(DockMagnify, String)> {
     vec![(DockMagnify::Off, t!("Kapalı").into()), (DockMagnify::Subtle, t!("Hafif").into()), (DockMagnify::Full, t!("Tam").into())]
 }
@@ -791,7 +799,8 @@ mod tests {
                 // (`dock_status_order` and `dock_status_hidden` are on this page too: the list of the right island's own buttons, a card of
                 // its own at the end of the right island's section, `dock/status_card.rs`, added by `page` above)
                 // (`dock_cc_hidden` is on this page too: what our control centre shows, a card of its own: `dock/cc_card.rs`)
-                let own_cards = ["dock_weather_location", "dock_status_order", "dock_status_hidden", "dock_cc_hidden"];
+                // (`dock_thin_when_maximized` is the old switch, now written by the "Dock boyu" choice, `dock_height`, beside it)
+                let own_cards = ["dock_weather_location", "dock_status_order", "dock_status_hidden", "dock_cc_hidden", "dock_thin_when_maximized"];
                 let ours = (name.starts_with("dock_") || name.starts_with("shell_")) && name != "shell_submenu" && !overrides.contains(&name) && !own_cards.contains(&name) && name != "dock_one_switch";
                 (ours && rest.contains(':') && !rest.contains('(')).then(|| name.to_string())
             })
@@ -862,7 +871,7 @@ mod tests {
         let ids = |sec: Section| g.iter().find(|(s, _)| *s == sec).map(|(_, v)| v.iter().map(|e| e.field).collect::<Vec<_>>()).unwrap();
         assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_autohide_desktop", "dock_opaque", "dock_adaptive_tone", "dock_performance", "dock_show_desktop", "dock_tray_compact", "dock_pins_left", "dock_labels", "dock_tray_two_rows", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_start_grow"]);
         assert_eq!(ids(Section::Left), ["dock_own_start", "dock_start_recommended", "dock_search", "dock_search_hypersearch", "dock_weather_city"]);
-        assert_eq!(ids(Section::Middle), ["dock_hover_previews", "dock_app_menu", "dock_thin_when_maximized", "dock_apps_where", "dock_hide_places", "dock_running_divider", "dock_ignored_apps"]);
+        assert_eq!(ids(Section::Middle), ["dock_hover_previews", "dock_app_menu", "dock_height", "dock_apps_where", "dock_hide_places", "dock_running_divider", "dock_ignored_apps"]);
         assert_eq!(ids(Section::Right), ["dock_own_control_centre", "dock_own_calendar", "dock_own_notifications"]);
     }
 

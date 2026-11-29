@@ -2341,5 +2341,8 @@
  "9519dc7d": "Désactivé, les commandes moins utilisées (Dupliquer, Programmes qui l'utilisent, Supprimer définitivement, Créer un raccourci, alias, utilisation du disque…) apparaissent en maintenant Maj : Maj+clic droit ou Maj+F10.",
  "e9d341f7": "Dans le menu contextuel, exécuter en tant qu'administrateur, ouvrir dans un nouvel onglet, tourner à gauche et déplacer vers l'autre volet sont de petits boutons à gauche de la ligne de leur commande principale. Désactivé, chacun a sa propre ligne.",
  "81f4232c": "Masquer le dock sur le bureau",
- "1c62b99a": "Quand le masquage automatique est activé, le dock se cache tant qu'aucune fenêtre agrandie ne remplit l'écran (le bureau, même avec de petites fenêtres posées dessus) et revient quand une fenêtre est agrandie ou que le pointeur atteint le bord inférieur. Cela évite la rémanence sur un écran OLED."
+ "1c62b99a": "Quand le masquage automatique est activé, le dock se cache tant qu'aucune fenêtre agrandie ne remplit l'écran (le bureau, même avec de petites fenêtres posées dessus) et revient quand une fenêtre est agrandie ou que le pointeur atteint le bord inférieur. Cela évite la rémanence sur un écran OLED.",
+ "bf830177": "Hauteur du dock",
+ "f35a633f": "Automatique : tant qu'une fenêtre agrandie est à l'écran, l'îlot central s'amincit à la hauteur des îlots latéraux et la fenêtre gagne cette place. Grand et Compact : le dock garde toujours cette hauteur, quoi que fassent les fenêtres. Dans les trois cas, les icônes grossissent quand le pointeur s'approche.",
+ "a08d9476": "Compact"
 }
