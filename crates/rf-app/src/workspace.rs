@@ -2987,6 +2987,40 @@ impl Workspace {
         );
     }
 
+    /// Right-click on HyperDownload's sidebar row (it is a page of the add-on, not a folder): pin it to the top, or put it back.
+    fn hd_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::fluent_menu::{Item, Menu, MenuIcon};
+        let top = cx.global::<crate::settings::Settings>().hd_pinned_top;
+        let me = cx.entity().downgrade();
+        let items = vec![
+            Item::action(t!("Aç"), MenuIcon::Lucide(L::SquareArrowOutUpRight), {
+                let me = me.clone();
+                move |w: &mut Window, cx: &mut App| {
+                    let _ = me.update(cx, |ws, cx| ws.navigate(Location::Downloads, w, cx));
+                }
+            }),
+            Item::action(t!("Yeni sekmede aç"), MenuIcon::Lucide(L::SquarePlus), {
+                let me = me.clone();
+                move |w: &mut Window, cx: &mut App| {
+                    let _ = me.update(cx, |ws, cx| {
+                        let keep = ws.active;
+                        ws.open_tab(Location::Downloads, w, cx);
+                        if !cx.global::<crate::settings::Settings>().focus_new_tab {
+                            ws.activate(keep, w, cx);
+                        }
+                    });
+                }
+            }),
+            Item::Separator,
+            if top {
+                Item::action(t!("Kenar çubuğundan kaldır"), MenuIcon::Lucide(L::PinOff), |_, cx: &mut App| crate::settings::update(cx, |s| s.hd_pinned_top = false))
+            } else {
+                Item::action(t!("Kenar çubuğuna sabitle"), MenuIcon::Lucide(L::Pin), |_, cx: &mut App| crate::settings::update(cx, |s| s.hd_pinned_top = true))
+            },
+        ];
+        crate::fluent_menu::show_context(Menu { quick: Vec::new(), items }, window.mouse_position(), window, cx);
+    }
+
     /// Right-click on a sidebar folder/drive: the Explorer menu (eject, properties, format…)
     /// plus open in new tab/window and pin/unpin.
     fn sidebar_menu(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -4417,6 +4451,15 @@ impl Workspace {
                     }),
                 )
             })
+            .when(matches!(target3, Location::Downloads), |d| {
+                d.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.hd_menu(window, cx);
+                    }),
+                )
+            })
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -4597,6 +4640,7 @@ impl Workspace {
                 .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.pin_dropped(paths, cx))),
         );
         let accent = p.accent;
+        let hd_top = self.hd_installed && cx.global::<crate::settings::Settings>().hd_pinned_top;
         // the open folder is already a selected row of the sidebar (a pinned folder or a drive): the tree draws no second selection
         let mut shown_elsewhere = pinned.iter().any(|f| cur == Location::Path(f.path.clone()));
         for (i, f) in pinned.into_iter().enumerate() {
@@ -4619,6 +4663,22 @@ impl Workspace {
                     .on_drop(cx.listener(move |this, d: &PinDrag, _, cx| this.move_pin(&d.path, &target_path, cx)))
                     .child(item),
             );
+        }
+        // HyperDownload, when the user pinned it: right under the pinned folders
+        if hd_top {
+            head = head.child(self.sidebar_item(
+                "sb-downloads".into(),
+                L::ArrowDownToLine,
+                crate::downloads_view::ember(),
+                "HyperDownload".into(),
+                Location::Downloads,
+                cur == Location::Downloads,
+                false,
+                None,
+                p,
+                cx,
+                &["folder-downloads", "user-downloads"],
+            ));
         }
         // (the narrow rail has no header to say it in: there the row stays)
         if ext_drag && rail {
@@ -4799,7 +4859,7 @@ impl Workspace {
         }
         col = col.child(div().h_2().when(explorer_look, |d| d.flex_shrink_0()));
         // HyperDownload's page, when the add-on is installed (above the Recycle Bin)
-        if self.hd_installed {
+        if self.hd_installed && !hd_top {
             col = col.child(self.sidebar_item(
                 "sb-downloads".into(),
                 L::ArrowDownToLine,
