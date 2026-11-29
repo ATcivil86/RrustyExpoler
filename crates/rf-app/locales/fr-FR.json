@@ -2346,5 +2346,7 @@
  "f35a633f": "Automatique : tant qu'une fenêtre agrandie est à l'écran, l'îlot central s'amincit à la hauteur des îlots latéraux et la fenêtre gagne cette place. Grand et Compact : le dock garde toujours cette hauteur, quoi que fassent les fenêtres. Dans les trois cas, les icônes grossissent quand le pointeur s'approche.",
  "a08d9476": "Compact",
  "ca886ee3": "Menu Démarrer classique",
- "95df0f3f": "Le panneau Démarrer s'ouvre comme un menu classique : les applications épinglées en liste à gauche, et des emplacements comme Documents, Images, Ce PC et Panneau de configuration à droite. Désactivé : la grille de vignettes s'affiche."
+ "95df0f3f": "Le panneau Démarrer s'ouvre comme un menu classique : les applications épinglées en liste à gauche, et des emplacements comme Documents, Images, Ce PC et Panneau de configuration à droite. Désactivé : la grille de vignettes s'affiche.",
+ "3d198f2c": "Copier la disposition du bureau Windows",
+ "0218bbfd": "Au prochain démarrage du bureau rustyfiles, les icônes reprennent leurs positions du bureau Windows, pour que votre bureau ne soit pas mélangé. Pendant que le bureau de Windows est utilisé, activez ceci puis désactivez « Utiliser le bureau de Windows ». Il se désactive tout seul une fois la copie faite et remplace la disposition actuelle du bureau rustyfiles."
 }
