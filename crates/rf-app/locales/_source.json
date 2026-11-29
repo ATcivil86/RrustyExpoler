@@ -17205,5 +17205,17 @@
   "key": "Kısayolları burada oluştur",
   "tr": "Kısayolları burada oluştur",
   "en": "Create shortcuts here"
+ },
+ {
+  "id": "45a79fa6",
+  "key": "Gizlenen bulut ve Linux konumları",
+  "tr": "Gizlenen bulut ve Linux konumları",
+  "en": "Hidden cloud and Linux places"
+ },
+ {
+  "id": "bc385a38",
+  "key": "Adı kopyala",
+  "tr": "Adı kopyala",
+  "en": "Copy name"
  }
 ]

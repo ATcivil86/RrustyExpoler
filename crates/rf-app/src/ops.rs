@@ -376,6 +376,19 @@ impl FolderView {
         cx.write_to_clipboard(ClipboardItem::new_string(text));
     }
 
+    /// "Copy name" (issue 348): the selected items' names with their extensions, one a line; the folder's own name when nothing is
+    /// selected.
+    pub fn copy_names(&mut self, cx: &mut Context<Self>) {
+        let paths = self.selection_paths();
+        let name = |p: &std::path::Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string());
+        let text = if paths.is_empty() {
+            self.current_dir().map(|d| name(&d)).unwrap_or_default()
+        } else {
+            paths.iter().map(|p| name(p)).collect::<Vec<_>>().join("\r\n")
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+    }
+
     /// Files' "Rotate left / right" on the selected images (JPEG: orientation tag only, others
     /// rotated losslessly through WIC). The list reloads; new thumbnails follow the new mtime.
     pub fn rotate_selection(&mut self, clockwise: bool, window: &mut Window, cx: &mut Context<Self>) {

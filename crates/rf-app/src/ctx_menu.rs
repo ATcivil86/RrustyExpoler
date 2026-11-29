@@ -379,6 +379,24 @@ impl FolderView {
             open_row = Some(v.len());
             v.push(Item::action(t!("Aç"), open_icon, act(me, |v, _, cx| v.open_selected(cx))).hint(crate::keymap_editor::menu_keys("Enter", cx)));
         }
+        // a shortcut's "Open file location" right under Open, as in Explorer (issue 317): its target's folder, with the target selected
+        if items.len() == 1 && !in_archive && items[0].extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
+            let link = items[0].clone();
+            v.push(Item::action(t!("Dosya konumunu aç"), icon(L::FolderOpen), act(me, move |_, _, cx| {
+                let link = link.clone();
+                cx.spawn(async move |this, cx| {
+                    let target = cx.background_executor().spawn(async move { rf_win::shortcut::resolve(&link).ok().map(|i| i.target) }).await;
+                    let Some(target) = target.filter(|t| !t.as_os_str().is_empty()) else { return };
+                    let (Some(parent), Some(name)) = (target.parent(), target.file_name()) else { return };
+                    let (parent, name) = (parent.to_path_buf(), name.to_string_lossy().into_owned());
+                    let _ = this.update(cx, |v, cx| {
+                        v.set_reselect(name);
+                        v.navigate(Location::Path(parent), cx);
+                    });
+                })
+                .detach();
+            })));
+        }
         // the commands of the file's own type go here, right below Open (see `raise`)
         let mut type_at = v.len();
         if single_dir || single_archive {
@@ -456,6 +474,7 @@ impl FolderView {
                     .hint(crate::keymap_editor::menu_keys("Ctrl+Shift+C", cx))
                     .side(L::Quote, t!("Tırnak içinde kopyala (Ctrl+Alt+C)"), false, act(me, |v, _, cx| v.copy_path_with(true, cx))),
             );
+            v.push(Item::action(t!("Adı kopyala"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_names(cx))));
         }
         // The commands seldom needed come with Shift held (Shift+right click, Shift+F10), as Explorer's extended commands do, or always
         // with Settings › General › "Always show every command" (the full menus are long).
