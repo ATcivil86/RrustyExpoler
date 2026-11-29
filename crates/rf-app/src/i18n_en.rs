@@ -2496,4 +2496,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Dock'un saati saniyeleri de gösterir; saat o zaman dakikada bir değil, saniyede bir yeniden çizilir.", "The Dock's clock shows the seconds too; it is then drawn again every second instead of once a minute."),
     ("Masaüstündeyken Dock'u gizle", "Hide the dock on the desktop"),
     ("Otomatik gizleme açıkken Dock, ekranı kaplayan büyütülmüş bir pencere yokken (masaüstü, ortada duran küçük pencereler dahil) saklanır; bir pencere büyütülünce ya da imleç alt kenara gelince geri gelir. OLED ekranlarda ekran yanmasını önler.", "With auto-hide on, the dock hides while no maximized window fills the screen (the desktop, even with small windows floating on it) and comes back when a window is maximized or the pointer reaches the bottom edge. It keeps an OLED screen from burn-in."),
+    ("Dock boyu", "Dock height"),
+    ("Otomatik: ekranda büyütülmüş bir pencere varken orta ada yan adalar kadar inceleşir ve pencere o kadar yer kazanır. Büyük ve Kompakt: Dock pencerelere bakmadan hep o boyda kalır. Her üçünde de fareyi yaklaştırınca simgeler büyür.", "Automatic: while a maximized window is on the screen the middle island becomes as thin as the side islands and the window gains that room. Large and Compact: the dock always keeps that height, whatever the windows do. In all three the icons grow when the pointer comes near."),
+    ("Kompakt", "Compact"),
 ];

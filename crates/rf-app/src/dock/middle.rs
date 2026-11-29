@@ -1272,8 +1272,8 @@ impl Render for MiddleIsland {
             None => (self.pointer_x, self.presence.value(now)),
         };
         self.bell_x = pointer;
-        // (no bell while the dock is thin; it comes in with the growth)
-        let height = sq.bell(height);
+        // (no bell while the dock is thin; it comes in with the growth. The compact dock never grows: its bell is there thin)
+        let height = if super::thin::compact_forced(cx) { height } else { sq.bell(height) };
         let frame = match pointer {
             Some(x) if height > 0.0 && strength != magnify::Strength::Off => {
                 let x = sq.rest_pointer_x(x, rest_width, &self.slots, &rest);

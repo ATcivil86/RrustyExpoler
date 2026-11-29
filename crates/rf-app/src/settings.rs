@@ -199,6 +199,41 @@ impl DockPosition {
 }
 
 /// Settings -> Dock: which dock shows which running app when there is a dock on every monitor.
+/// `Settings::dock_height`: never chosen (a file from before it): the old switch `dock_thin_when_maximized` says.
+pub const DOCK_HEIGHT_UNSET: u8 = 0;
+/// `Settings::dock_height`: the dock follows the windows.
+pub const DOCK_HEIGHT_AUTO: u8 = 3;
+/// `Settings::dock_height`: always the large dock.
+pub const DOCK_HEIGHT_LARGE: u8 = 1;
+/// `Settings::dock_height`: always the compact dock.
+pub const DOCK_HEIGHT_COMPACT: u8 = 2;
+
+impl Settings {
+    /// The thin dock is wanted at all (automatic, or compact for good).
+    pub fn dock_thin_enabled(&self) -> bool {
+        match self.dock_height {
+            DOCK_HEIGHT_COMPACT => true,
+            DOCK_HEIGHT_LARGE => false,
+            DOCK_HEIGHT_AUTO => true,
+            _ => self.dock_thin_when_maximized,
+        }
+    }
+
+    /// The dock is compact whatever the windows do.
+    pub fn dock_thin_forced(&self) -> bool {
+        self.dock_height == DOCK_HEIGHT_COMPACT
+    }
+
+    /// The choice the Dock page shows: a file from before `dock_height` that had the old switch off is the large dock.
+    pub fn dock_height_shown(&self) -> u8 {
+        match self.dock_height {
+            DOCK_HEIGHT_UNSET if !self.dock_thin_when_maximized => DOCK_HEIGHT_LARGE,
+            h @ (DOCK_HEIGHT_LARGE | DOCK_HEIGHT_COMPACT) => h,
+            _ => DOCK_HEIGHT_AUTO,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum DockAppsWhere {
@@ -1243,6 +1278,10 @@ pub struct Settings {
     /// While a window is maximised on the dock's monitor the middle island drops to the side islands' height, the band it reserves
     /// shrinks with it, and it grows back when the pointer comes near (on; the dock itself is opt-in). Off: the dock of before.
     pub dock_thin_when_maximized: bool,
+    /// Which height the dock's middle island has: 0 = automatic (thin while a window is maximised, as `dock_thin_when_maximized` says),
+    /// 1 = always the large dock, 2 = always the compact (thin) one, which grows under the pointer (and magnifies its icons) as the
+    /// thin dock does. The Dock page writes both fields, so that a file read by an older version still means the same.
+    pub dock_height: u8,
     /// The Start panel shows "Önerilenler" (the documents opened most recently) under the pinned apps (on). Off: the section is not
     /// drawn and the pinned grid takes its room.
     pub dock_start_recommended: bool,
@@ -1602,6 +1641,7 @@ impl Default for Settings {
             dock_hover_previews: true,
             dock_app_menu: true,
             dock_thin_when_maximized: true,
+            dock_height: 0,
             dock_start_recommended: true,
             // on: the Start panel grows out of the island; the switch on the Dock page turns it off
             dock_start_grow: true,
