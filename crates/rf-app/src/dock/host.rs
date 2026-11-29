@@ -1266,6 +1266,15 @@ fn on_system_event(ev: SystemEvent, cx: &mut App) {
             crate::shell::cover::layout_changed(cx);
             // the work areas the host sets itself with no shell follow the bands and the monitors (see shell::live)
             crate::shell::live::layout_changed(cx);
+            // the maximised windows that kept the old work area's frame are asked for a new one (see rf_win::dock::refit)
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(rf_win::dock::refit::AFTER_MS)).await;
+                let asked = cx.background_executor().spawn(async { rf_win::dock::refit::refit_maximized() }).await;
+                if asked > 0 {
+                    log::info!("dock: {asked} maximised window(s) asked to measure their frame again after a work area change");
+                }
+            })
+            .detach();
         }
         SystemEvent::ThemeChanged => {
             let scale = cx.try_global::<Env>().map_or(1.0, |e| e.scale);

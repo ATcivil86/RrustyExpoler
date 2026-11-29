@@ -9,6 +9,7 @@
 //! | `layout` | the three glass rectangles from a work area and a scale; the three WINDOWS around them (an edge margin, headroom and room to widen; room for a shadow only with `RUSTYFILES_DOCK_SHADOW=1`); the middle island's width; the band our toolbar reserves | all of it |
 //! | `magnify` | the Mac-like magnification: a bell of the pointer's distance over the icons' rest centres, the glass widening with them, the ease in and out | all of it |
 //! | `frame_clock` | the time every motion of the dock is drawn at: the display's frame (the compositor's vertical blank), not the moment a window happens to be painted | the grid |
+//! | `refit` | after the work area changes, the maximised windows whose contents overflow their frame are asked to measure it again | the pure test |
 //! | `hit` | which part of an island's window takes the pointer (the glass and the icons standing out of it) and the window region that lets the rest through to other programs | the pieces |
 //! | `hover` | the dock's slots and the icon hit test along it (the grow itself is `magnify`) | all of it |
 //! | `clock` | the right island's two lines for a time and the user's locale patterns | formatting |
@@ -110,6 +111,7 @@ pub mod pinorder;
 pub mod pins;
 pub mod preview;
 pub mod power;
+pub mod refit;
 pub mod resample;
 pub mod startapps;
 pub mod startdrag;
