@@ -1281,6 +1281,10 @@ pub struct Settings {
     /// The dock's network and volume symbols open our own control centre (on). Off: the old behaviour, they send Win+A (Windows' quick
     /// settings).
     pub dock_own_control_centre: bool,
+    /// A click on the dock's volume symbol opens our control centre with its mixer open (the output devices, each with its own
+    /// level and the programs that play on it, as EarTrumpet's flyout) instead of with nothing opened out (off). Only with our own
+    /// control centre; the wheel over the symbol is the system's volume either way.
+    pub dock_volume_mixer: bool,
     /// The parts of our control centre the user hid (Settings > Dock): names of `dock::cc_model::PARTS` (a tile, a card, the row of
     /// quick buttons) and of single quick buttons (`Quick::key`). Empty: everything the machine has is shown.
     pub dock_cc_hidden: Vec<String>,
@@ -1740,6 +1744,7 @@ impl Default for Settings {
             dock_weather_location: false,
             dock_own_start: true,
             dock_own_control_centre: true,
+            dock_volume_mixer: false,
             dock_cc_hidden: Vec::new(),
             dock_own_calendar: true,
             dock_own_notifications: true,
@@ -2935,6 +2940,17 @@ mod dock_tests {
         assert!(!back.dock_own_control_centre);
         assert!(Settings::parse_lenient("dock_own_control_centre = 3
 ").unwrap().dock_own_control_centre, "a wrong value falls back to the default");
+    }
+
+    /// The volume symbol opens the mixer only for a user who asked for it: off by default and for a file from before it.
+    #[test]
+    fn the_volume_symbol_opens_the_mixer_only_when_asked_to() {
+        assert!(!Settings::default().dock_volume_mixer);
+        assert!(!Settings::parse_lenient("theme = \"dark\"\n").unwrap().dock_volume_mixer, "a file from before it: off");
+        let on = Settings { dock_volume_mixer: true, ..Default::default() };
+        let back = Settings::parse_lenient(&toml::to_string_pretty(&on).unwrap()).unwrap();
+        assert!(back.dock_volume_mixer, "on survives a save and a load");
+        assert!(!Settings::parse_lenient("dock_volume_mixer = \"yes\"\n").unwrap().dock_volume_mixer, "a wrong value falls back to the default");
     }
 
     #[test]

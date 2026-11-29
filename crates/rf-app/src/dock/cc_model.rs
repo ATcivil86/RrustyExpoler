@@ -102,8 +102,9 @@ pub enum Detail {
     Outputs,
     /// The input devices: opens out UPWARDS from the microphone's card.
     Inputs,
-    /// The programs that play now, each with a slider for its own level: opens out UPWARDS from the sound card, by a button of its
-    /// own (issue 22: under the output devices it was two clicks and a scroll away).
+    /// Every output device in use with its own slider, and under it the programs that play there, each with a slider for its own
+    /// level: opens out UPWARDS from the sound card, by a button of its own (issue 22: under the output devices it was two clicks and
+    /// a scroll away).
     Mixer,
     /// A tile's own list: opens out DOWNWARDS from the tiles.
     Wifi,
@@ -454,13 +455,34 @@ pub fn swap_width(share: f32, open: f32) -> f32 {
     (HEAD + (open - HEAD) * share).max(0.0)
 }
 
-/// The width the open item of a row of `items` has, when the row is `room` wide: what the others, as round buttons, leave it.
-/// The rows of the mixer's detail for `apps` programs that play: one each, or one line that says there is none, and the way to
-/// Windows' own page.
-pub fn mixer_rows(apps: usize) -> usize {
-    apps.max(1) + 1
+/// The rows of the mixer's detail, for output devices with `apps[i]` programs playing on device `i`: each device is a section, as in
+/// EarTrumpet's flyout (its name, its own slider, then a row for each of its programs); no device at all is one line that says so.
+/// The way to Windows' own page is the last row.
+pub fn mixer_rows(apps: &[usize]) -> usize {
+    let sections: usize = apps.iter().map(|a| MIXER_DEVICE_ROWS + a).sum();
+    sections.max(1) + 1
 }
 
+/// The rows a device's section has before its programs': its name, and its own slider.
+pub const MIXER_DEVICE_ROWS: usize = 2;
+
+/// What the mixer's slider `slot` is (the sliders counted from the top, each device's own before its programs'), for devices with
+/// `apps[i]` programs each: the device, and the program on it (`None`: the device's own slider). `None` past the last one.
+pub fn mixer_slot(apps: &[usize], slot: usize) -> Option<(usize, Option<usize>)> {
+    let mut at = slot;
+    for (d, &n) in apps.iter().enumerate() {
+        if at == 0 {
+            return Some((d, None));
+        }
+        if at <= n {
+            return Some((d, Some(at - 1)));
+        }
+        at -= n + 1;
+    }
+    None
+}
+
+/// The width the open item of a row of `items` has, when the row is `room` wide: what the others, as round buttons, leave it.
 pub fn open_width(items: usize, room: f32) -> f32 {
     room - items.saturating_sub(1) as f32 * (HEAD + ROW_GAP)
 }
@@ -1694,16 +1716,26 @@ mod tests {
 
 #[cfg(test)]
 mod mixer_tests {
-    use super::{Detail, detail_rows, mixer_rows};
+    use super::{Detail, detail_rows, mixer_rows, mixer_slot};
 
-    /// The mixer opens from the sound card like the lists of devices, and its rows are the programs that play.
+    /// The mixer opens from the sound card like the lists of devices, and its rows are the devices' sections.
     #[test]
     fn the_mixer_is_a_detail_of_its_own_above_the_sound_card() {
         assert!(Detail::Mixer.upwards());
         assert_eq!(detail_rows(Detail::Mixer, None, None, None, None, None), 0, "its rows are counted by the panel, which holds the programs");
-        assert_eq!(mixer_rows(0), 2, "nothing plays: a line that says so, and the way to Windows' page");
-        assert_eq!(mixer_rows(1), 2);
-        assert_eq!(mixer_rows(5), 6);
+        assert_eq!(mixer_rows(&[]), 2, "no device read yet: a line that says so, and the way to Windows' page");
+        assert_eq!(mixer_rows(&[0]), 3, "a device nothing plays on: its name and its own slider");
+        assert_eq!(mixer_rows(&[5]), 8);
+        assert_eq!(mixer_rows(&[2, 0, 1]), 4 + 2 + 3 + 1, "the heads of the sections are rows too, so the panel scrolls in time");
+    }
+
+    #[test]
+    fn a_mixer_slider_is_a_device_s_own_or_one_of_its_programs() {
+        let apps = [2, 0, 1];
+        let all: Vec<_> = (0..7).map(|s| mixer_slot(&apps, s)).collect();
+        assert_eq!(all, [Some((0, None)), Some((0, Some(0))), Some((0, Some(1))), Some((1, None)), Some((2, None)), Some((2, Some(0))), None]);
+        assert_eq!(mixer_slot(&[], 0), None);
+        assert_eq!(mixer_slot(&[0], 1), None);
     }
 }
 
