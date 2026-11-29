@@ -205,6 +205,12 @@ pub fn pin_matches(pin: &PinnedApp, group: &str, tasks: &[Task]) -> bool {
     if is_web_app(group) || pin.aumid.as_deref().is_some_and(is_web_app) {
         return false;
     }
+    // A window that gives itself an id AND an icon of its own to be started again with (`tasklist::Relaunch::icon`) is a button of its
+    // own on Windows' taskbar: a browser's profile (Chrome, Edge). A pin of another id is another profile of the same program, and
+    // must not take its windows by the program; a pin with no id (a plain shortcut to the program) still may.
+    if pin.aumid.is_some() && key_is_app_id(group) && tasks.iter().any(|t| t.relaunch.as_ref().is_some_and(|r| r.icon.is_some())) {
+        return false;
+    }
     if let Some(exe) = &pin.exe {
         if exe == group {
             return true;
@@ -215,6 +221,11 @@ pub fn pin_matches(pin: &PinnedApp, group: &str, tasks: &[Task]) -> bool {
         return tasks.iter().any(|t| t.exe.as_deref().is_some_and(same) || t.relaunch.as_ref().is_some_and(|r| same(&r.program)));
     }
     false
+}
+
+/// Whether a group key (see [`Task::group`]) is an AppUserModelID, not a program's path or a process's `pid:`.
+pub fn key_is_app_id(key: &str) -> bool {
+    !key.is_empty() && !key.starts_with("pid:") && !key.contains(['\\', '/'])
 }
 
 /// Whether an AppUserModelID (lower case) is a browser's installed site: `chrome._crx_<app id>`, `msedge._crx_…`, `brave._crx_…`.
@@ -577,6 +588,9 @@ mod tests {
         assert_eq!(relaunch_icon(&r, Some(&exe), |p| p == exe.as_path()), IconSource::File(exe.clone()), "a stub yields to the window's program");
         assert_eq!(relaunch_icon(&r, Some(&exe), |_| true), IconSource::File(r.program.clone()), "a launcher with its own icon still wins");
         assert_eq!(relaunch_icon(&r, None, |_| false), IconSource::File(r.program.clone()), "with no window program there is nothing better");
+        let ico = PathBuf::from(r"C:\u\Chrome\Profile 2\Google Profile.ico");
+        let profile = Relaunch { icon: Some((ico.clone(), 0)), ..r.clone() };
+        assert_eq!(relaunch_icon(&profile, Some(&exe), |_| false), IconSource::Resource { file: ico, index: 0 }, "the icon the window asks for (a browser profile's) comes first");
     }
 
     #[test]
@@ -657,6 +671,50 @@ mod tests {
         assert_eq!(a.len(), 2);
         assert_eq!(a[0].windows, vec![1]);
         assert!(a[1].windows.is_empty());
+    }
+
+    /// A window of a Chrome profile, as Chrome sets it up: an id, a command and an icon of the profile's own.
+    fn profile(hwnd: isize, n: u32) -> Task {
+        let mut t = task(hwnd, r"C:\a\chrome.exe", Some(&format!("Chrome.UserData.Profile{n}")));
+        t.relaunch = Some(crate::tasklist::Relaunch {
+            program: PathBuf::from(r"C:\a\chrome.exe"),
+            args: format!(r#"--profile-directory="Profile {n}""#),
+            name: Some(format!("P{n} - Chrome")),
+            icon: Some((PathBuf::from(format!(r"C:\u\Profile {n}\Google Profile.ico")), 0)),
+        });
+        t
+    }
+
+    #[test]
+    fn each_profile_of_a_browser_is_its_own_button_with_its_own_icon() {
+        let items = merge(&[], vec![group(vec![profile(1, 2)]), group(vec![profile(2, 4)])], 0);
+        let a = apps(&items);
+        assert_eq!(a.len(), 2);
+        assert_eq!(a[0].icon, IconSource::Resource { file: PathBuf::from(r"C:\u\Profile 2\Google Profile.ico"), index: 0 });
+        assert_eq!(a[1].icon, IconSource::Resource { file: PathBuf::from(r"C:\u\Profile 4\Google Profile.ico"), index: 0 });
+        assert_eq!((a[0].name.as_str(), a[1].name.as_str()), ("P2 - Chrome", "P4 - Chrome"));
+        assert_eq!(a[1].launch, Some(Launch::Exe { path: PathBuf::from(r"C:\a\chrome.exe"), args: r#"--profile-directory="Profile 4""#.into() }));
+    }
+
+    #[test]
+    fn a_profile_s_pin_does_not_take_another_profile_s_windows() {
+        let p4 = pin("P4", Some(r"C:\a\chrome.exe"), Some("Chrome.UserData.Profile4"));
+        assert!(pin_matches(&p4, "chrome.userdata.profile4", &[profile(1, 4)]));
+        assert!(!pin_matches(&p4, "chrome.userdata.profile2", &[profile(1, 2)]), "another profile");
+        // a plain shortcut to the program (no id of its own) still takes a profile's windows, as before
+        assert!(pin_matches(&pin("Chrome", Some(r"C:\a\chrome.exe"), None), "chrome.userdata.profile2", &[profile(1, 2)]));
+        let items = merge(&[p4], vec![group(vec![profile(1, 2)]), group(vec![profile(2, 4)])], 0);
+        let a = apps(&items);
+        assert_eq!((a[0].pinned, a[0].windows.clone()), (true, vec![2]), "the pin has its own profile's window");
+        assert_eq!((a[1].pinned, a[1].windows.clone()), (false, vec![1]), "the other profile is a button of its own");
+    }
+
+    #[test]
+    fn a_group_key_is_an_app_id_unless_it_is_a_path_or_a_process() {
+        assert!(key_is_app_id("chrome.userdata.profile2"));
+        assert!(!key_is_app_id(r"c:\a\chrome.exe"));
+        assert!(!key_is_app_id("pid:42"));
+        assert!(!key_is_app_id(""));
     }
 
     #[test]
