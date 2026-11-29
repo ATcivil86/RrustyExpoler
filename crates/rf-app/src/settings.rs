@@ -1091,6 +1091,9 @@ pub struct Settings {
     /// The Start panel shows "Önerilenler" (the documents opened most recently) under the pinned apps (on). Off: the section is not
     /// drawn and the pinned grid takes its room.
     pub dock_start_recommended: bool,
+    /// The Start panel's home page is a classic menu (StartAllBack's kind): the pinned apps as a list at the left, the places (Documents,
+    /// Pictures, This PC, Control Panel...) at the right, "All apps" under the list. Off: the grid of tiles.
+    pub dock_start_classic: bool,
     /// The Start panel grows out of the left island: the island's glass widens upwards into the panel and shrinks back into the island
     /// when it closes (`dock/grow_host.rs`). On by default; off: the panel opens above the island as a window of its own, as it always did.
     pub dock_start_grow: bool,
@@ -1419,6 +1422,7 @@ impl Default for Settings {
             dock_thin_when_maximized: true,
             dock_height: 0,
             dock_start_recommended: true,
+            dock_start_classic: false,
             // on: the user asked for the Start panel to grow out of the island; the switch on the Dock page turns it off
             dock_start_grow: true,
             dock_size: Default::default(),

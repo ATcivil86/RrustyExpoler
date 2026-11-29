@@ -2344,5 +2344,7 @@
  "1c62b99a": "Quand le masquage automatique est activé, le dock se cache tant qu'aucune fenêtre agrandie ne remplit l'écran (le bureau, même avec de petites fenêtres posées dessus) et revient quand une fenêtre est agrandie ou que le pointeur atteint le bord inférieur. Cela évite la rémanence sur un écran OLED.",
  "bf830177": "Hauteur du dock",
  "f35a633f": "Automatique : tant qu'une fenêtre agrandie est à l'écran, l'îlot central s'amincit à la hauteur des îlots latéraux et la fenêtre gagne cette place. Grand et Compact : le dock garde toujours cette hauteur, quoi que fassent les fenêtres. Dans les trois cas, les icônes grossissent quand le pointeur s'approche.",
- "a08d9476": "Compact"
+ "a08d9476": "Compact",
+ "ca886ee3": "Menu Démarrer classique",
+ "95df0f3f": "Le panneau Démarrer s'ouvre comme un menu classique : les applications épinglées en liste à gauche, et des emplacements comme Documents, Images, Ce PC et Panneau de configuration à droite. Désactivé : la grille de vignettes s'affiche."
 }

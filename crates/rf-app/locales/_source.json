@@ -14161,5 +14161,17 @@
   "key": "Kompakt",
   "tr": "Kompakt",
   "en": "Compact"
+ },
+ {
+  "id": "ca886ee3",
+  "key": "Klasik Başlat menüsü",
+  "tr": "Klasik Başlat menüsü",
+  "en": "Classic Start menu"
+ },
+ {
+  "id": "95df0f3f",
+  "key": "Başlat paneli, sabitlenmiş uygulamaları solda bir liste, Belgeler, Resimler, Bu bilgisayar, Denetim Masası gibi konumları sağda gösteren klasik bir menü olarak açılır. Kapalıyken simge ızgarası görünür.",
+  "tr": "Başlat paneli, sabitlenmiş uygulamaları solda bir liste, Belgeler, Resimler, Bu bilgisayar, Denetim Masası gibi konumları sağda gösteren klasik bir menü olarak açılır. Kapalıyken simge ızgarası görünür.",
+  "en": "The Start panel opens as a classic menu: the pinned apps as a list on the left, and places such as Documents, Pictures, This PC and Control Panel on the right. Off: the grid of tiles is shown."
  }
 ]
