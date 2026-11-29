@@ -144,22 +144,22 @@ impl IslandGlass {
         self.shape
     }
 
-    /// How opaque the glass is (0 to 1): like [`IslandGlass::set_shape`], sent only when it is something new and while the glass runs,
-    /// called for every frame of the dock's growing out of its mini size and shrinking into it.
-    pub fn set_opacity(&mut self, opacity: f32) {
-        let opacity = opacity.clamp(0.0, 1.0);
-        if opacity == self.opacity {
-            return;
-        }
-        self.opacity = opacity;
-        if self.attached && !self.hidden && !self.plain {
-            rf_win::glass::set_options(self.hwnd, self.engine_options());
-        }
-    }
-
     /// The opacity as last told.
     pub fn opacity(&self) -> f32 {
         self.opacity
+    }
+
+    /// [`IslandGlass::set_shape`] and the glass's opacity (0 to 1) at once, in ONE message to the engine when either is new and while the
+    /// glass runs: a frame of the small dock's motion moves both, and two messages a frame for every island would be two draws.
+    pub fn set_frame(&mut self, shape: [f32; 4], opacity: f32) {
+        let opacity = opacity.clamp(0.0, 1.0);
+        if shape == self.shape && opacity == self.opacity {
+            return;
+        }
+        (self.shape, self.opacity) = (shape, opacity);
+        if self.attached && !self.hidden && !self.plain {
+            rf_win::glass::set_options(self.hwnd, self.engine_options());
+        }
     }
 
     /// True while the island has to paint its own fill.
@@ -425,7 +425,7 @@ mod tests {
         let mut g = IslandGlass::new();
         assert_eq!(g.engine_options().opacity, 1.0);
         g.set_shape([12.0, 28.0, 330.0, 48.0]);
-        g.set_opacity(0.5);
+        g.set_frame(g.shape(), 0.5);
         let o = g.engine_options();
         assert_eq!((o.opacity, o.shape), (0.5, Some([12.0, 28.0, 330.0, 48.0])));
         g.set_shape([20.0, 40.0, 80.0, 12.0]);
@@ -433,14 +433,20 @@ mod tests {
         g.sent_dark = false;
         assert_eq!(g.engine_options().opacity, 0.5, "and a new tint");
         g.set_hidden(true);
-        g.set_opacity(0.75);
+        g.set_frame(g.shape(), 0.75);
         g.set_hidden(false);
         assert_eq!(g.engine_options().opacity, 0.75);
         // out of the range: cut
-        g.set_opacity(3.0);
+        g.set_frame(g.shape(), 3.0);
         assert_eq!(g.opacity(), 1.0);
-        g.set_opacity(-1.0);
+        g.set_frame(g.shape(), -1.0);
         assert_eq!(g.opacity(), 0.0);
+        // both at once, as a frame of the small dock's motion sends them: one value, the same as the two calls make
+        g.set_frame([1.0, 2.0, 30.0, 4.0], 0.6);
+        let o = g.engine_options();
+        assert_eq!((o.shape, o.opacity), (Some([1.0, 2.0, 30.0, 4.0]), 0.6));
+        g.set_frame([1.0, 2.0, 30.0, 4.0], 9.0);
+        assert_eq!(g.opacity(), 1.0);
     }
 
     #[test]

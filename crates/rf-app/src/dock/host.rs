@@ -750,7 +750,40 @@ impl<V: Render + 'static> Render for Frame<V> {
             .relative()
             .children(pill)
             .child(div().size_full().pl(px(l)).pt(px(t)).pr(px(r)).pb(px(b)).when(content < 1.0, |d| d.opacity(content)).child(self.inner.clone()))
+            .children(if self.inset { mini_shield(self.mon, cx) } else { None })
     }
+}
+
+/// While this monitor's dock is small or still growing (`rf_win::dock::mini::contents_take_pointer`), a cover over the island's contents
+/// that takes the pointer for itself: the contents under it are faded out, and a press or a pause on a pill must not reach the icon,
+/// the clock or the tray icon under it (an app brought forward or minimised that nobody saw, a panel, a drag, a preview). A press on it
+/// brings the dock up at once instead of at the next look at the pointer. `None` at the full dock: nothing is in the way.
+pub fn mini_shield(mon: MonId, cx: &App) -> Option<Div> {
+    if rf_win::dock::mini::contents_take_pointer(mini_grow_on(mon, cx)) {
+        return None;
+    }
+    let press = move |_: &MouseDownEvent, _: &mut Window, cx: &mut App| {
+        cx.stop_propagation();
+        bring_up(mon, cx);
+    };
+    let swallow_up = |_: &MouseUpEvent, _: &mut Window, cx: &mut App| cx.stop_propagation();
+    Some(
+        div()
+            .absolute()
+            .left_0()
+            .top_0()
+            .size_full()
+            // (what lies under it is neither hovered nor pressed: no preview after a pause, no magnification)
+            .occlude()
+            .on_mouse_down(MouseButton::Left, press)
+            .on_mouse_down(MouseButton::Right, press)
+            .on_mouse_down(MouseButton::Middle, press)
+            .on_mouse_up(MouseButton::Left, swallow_up)
+            .on_mouse_up(MouseButton::Right, swallow_up)
+            .on_mouse_up(MouseButton::Middle, swallow_up)
+            .on_mouse_move(|_, _, cx| cx.stop_propagation())
+            .on_scroll(|_, _, cx| cx.stop_propagation()),
+    )
 }
 
 /// The pill a side island with no glass paints for the small dock (`None` while its glass runs, which draws the pill itself): the small
@@ -880,9 +913,7 @@ pub fn set_side_squeeze(mon: MonId, sq: &Squeeze, cx: &mut App) {
     cx.spawn(async move |cx| {
         for (hwnd, glass, shape, parts) in jobs {
             hit::set_region(hwnd, &parts);
-            let mut g = glass.borrow_mut();
-            g.set_shape(shape);
-            g.set_opacity(opacity);
+            glass.borrow_mut().set_frame(shape, opacity);
         }
         // the views are laid out in the glass as it is now (`insets_on`): they draw again
         cx.update(|cx| {
@@ -930,7 +961,8 @@ pub fn request_layout(cx: &mut App) {
                 let pl = geo.placement(p.kind);
                 let own = p.kind != Kind::Middle;
                 if own {
-                    p.glass.borrow_mut().set_shape(side_glass(&pl, drop, edge, grow));
+                    // (and its opacity: with the animations off the motion is this one step, and `set_side_squeeze` would find it done)
+                    p.glass.borrow_mut().set_frame(side_glass(&pl, drop, edge, grow), rf_win::dock::mini::glass_opacity(grow));
                 }
                 jobs.push(Job { hwnd: p.hwnd, window: pl.window, parts: own.then(|| side_parts(&pl, geo.unit, drop, edge, grow)) });
             }
@@ -981,9 +1013,7 @@ pub fn set_middle_frame(mon: MonId, glass: &Rc<RefCell<IslandGlass>>, shape: [f3
         if region_moved {
             hit::set_region(hwnd, &parts);
         }
-        let mut g = glass.borrow_mut();
-        g.set_shape(shape);
-        g.set_opacity(opacity);
+        glass.borrow_mut().set_frame(shape, opacity);
     });
 }
 
@@ -1768,6 +1798,7 @@ fn autohide_step(cx: &mut App) -> bool {
     let busy = super::panel::is_open(cx) || super::app_menu::is_open(cx) || super::island_menu::is_open(cx) || super::hover_preview::is_shown(cx);
     let for_windows = cx.try_global::<Settings>().is_some_and(|s| s.dock_autohide_windows);
     let after = cx.try_global::<Settings>().map_or(AUTOHIDE_AFTER, |s| Duration::from_millis(u64::from(s.dock_autohide_delay) * 100));
+    let reserves = host.prefs.reserves();
     let looks: Vec<(MonId, rf_win::dock::layout::Rect, i32, bool, bool)> = host
         .docks
         .iter()
@@ -1776,8 +1807,10 @@ fn autohide_step(cx: &mut App) -> bool {
             let rect = host.area_of(d).map_or(d.monitor.rect, |(m, _)| m.rect);
             // (where the islands stand when they are up: a window there covers the dock)
             let covered = !for_windows || d.geo.as_ref().is_none_or(|g| rf_win::dock::covered::window_over(&[g.islands.left, g.islands.middle, g.islands.right]));
-            // (the small dock's pills are there to be aimed at: the pointer on one or near it brings the dock, as the edge does)
-            let on_pill = mini && d.geo.as_ref().is_some_and(|g| rf_win::dock::mini::reveals(x, y, &[g.islands.left, g.islands.middle, g.islands.right], rect, unit));
+            // (the small dock's pills are there to be aimed at: the pointer on one or near it brings the dock, as the edge does; not
+            // above the small band it reserves, where a maximised window has its lowest rows)
+            let band_top = reserves.then(|| host.area_of(d).map_or(rect.bottom, |(_, a)| a.bottom) - rf_win::dock::mini::reserved_thickness(unit));
+            let on_pill = mini && d.geo.as_ref().is_some_and(|g| rf_win::dock::mini::reveals(x, y, &[g.islands.left, g.islands.middle, g.islands.right], rect, unit, band_top));
             (d.id, rect, rf_win::dock::thin::reserved_thickness(unit, false), covered, on_pill)
         })
         .collect();
@@ -2661,14 +2694,15 @@ mod tests {
         use std::time::Instant;
         let t0 = Instant::now();
         let monitor = Rect::new(0, 0, 2560, 1440);
-        let i = layout::islands(Rect::new(0, 0, 2560, 1414), 1.0, Widths { left: 330.0, middle: 600.0, right: 280.0 });
+        // (the islands are placed in the work area with the dock's own band put back: the monitor, here)
+        let i = layout::islands(monitor, 1.0, Widths { left: 330.0, middle: 600.0, right: 280.0 });
         let full = [i.left, i.middle, i.right];
         let m = mini::pill(i.middle);
         // small, the pointer on the middle pill: brought up, as by the edge
-        let on_pill = mini::reveals((m.left + m.right) / 2, m.top + 2, &full, monitor, 1.0);
+        let on_pill = mini::reveals((m.left + m.right) / 2, m.top + 2, &full, monitor, 1.0, Some(1440 - mini::reserved_thickness(1.0)));
         assert_eq!(autohide_decision(true, on_pill, true, false, true, t0, t0, AUTOHIDE_AFTER), Some(false));
         // small, the pointer passing over where the full glass would be, away from the pills: it stays small
-        let passing = mini::reveals(i.middle.left + 4, i.middle.top + 4, &full, monitor, 1.0);
+        let passing = mini::reveals(i.middle.left + 4, i.middle.top + 4, &full, monitor, 1.0, Some(1440 - mini::reserved_thickness(1.0)));
         assert_eq!(autohide_decision(true, passing, true, false, true, t0, t0 + AUTOHIDE_AFTER * 3, AUTOHIDE_AFTER), None);
         // grown, it stays while the pointer is over the band or a preview is open, and goes small once the pointer has been away
         assert_eq!(autohide_decision(false, false, true, false, true, t0, t0 + AUTOHIDE_AFTER * 3, AUTOHIDE_AFTER), None);

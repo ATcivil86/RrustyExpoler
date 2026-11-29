@@ -795,6 +795,11 @@ impl MiddleIsland {
         if self.drag.is_some() {
             return;
         }
+        // (nor over an icon of a dock that is small or still growing: it is not drawn yet; the cover over it keeps the pointer from it, and
+        // this is the rule for an enter that came before the cover)
+        if on && !rf_win::dock::mini::contents_take_pointer(host::mini_grow_on(self.mon, cx)) {
+            return;
+        }
         if on {
             self.hover_ix = Some(ix);
             let info = match (self.items.get(ix), self.icon_anchor_x(ix, cx)) {
@@ -1705,6 +1710,8 @@ impl Render for MiddleIsland {
                     }))
                     .children(cells),
             )
+            // (while the dock is small or growing the faded icons take no press and no hover: `host::mini_shield`)
+            .children(host::mini_shield(mon, cx))
     }
 }
 

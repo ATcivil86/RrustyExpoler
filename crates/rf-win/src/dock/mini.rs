@@ -82,10 +82,26 @@ pub fn reserved_thickness(unit: f32) -> i32 {
 
 /// Whether the pointer at (`x`, `y`) makes the small dock grow because it is on one of the islands' pills or [`NEAR`] it: to the
 /// sides and above each pill, and below it down to the monitor's last row (`monitor`). `full` are the islands' full glass rectangles;
-/// all device px, screen coordinates.
-pub fn reveals(x: i32, y: i32, full: &[Rect], monitor: Rect, unit: f32) -> bool {
+/// all device px, screen coordinates. `band_top`: the top edge of the band the dock reserves (`None`: it reserves none). Above that
+/// edge is the work area, where a maximised window has its lowest rows (a status bar, a scroll bar): the reach above a pill stops
+/// there, or the pointer going for them would grow the dock over them, and the grown dock would stay while the pointer is over it.
+pub fn reveals(x: i32, y: i32, full: &[Rect], monitor: Rect, unit: f32, band_top: Option<i32>) -> bool {
     let near = px(NEAR, unit);
-    full.iter().map(|g| pill(*g)).any(|p| Rect::new(p.left - near, p.top - near, p.right + near, monitor.bottom).contains(x, y))
+    full.iter().map(|g| pill(*g)).any(|p| {
+        let top = match band_top {
+            Some(band) => (p.top - near).max(band.min(p.top)),
+            None => p.top - near,
+        };
+        Rect::new(p.left - near, top, p.right + near, monitor.bottom).contains(x, y)
+    })
+}
+
+/// Whether the islands' contents take the pointer at `grow` (0: small, 1: the full dock). Only at the full dock: while it is small or
+/// still growing they are faded out or on their way in, and a press or a pause on a pill would reach an icon, the clock or a tray
+/// icon nobody can see under it (an app brought forward or minimised, a panel, a drag, a preview of an icon not shown). Meanwhile
+/// the pills take the pointer for themselves, and a press on one brings the dock up.
+pub fn contents_take_pointer(grow: f32) -> bool {
+    grow >= 1.0
 }
 
 #[cfg(test)]
@@ -171,20 +187,56 @@ mod tests {
         let full = [i.left, i.middle, i.right];
         let m = pill(i.middle);
         // on the middle pill, just above it, beside it within reach, under it at the screen's last row
-        assert!(reveals(m.left + 5, m.top + 2, &full, monitor, 1.0));
-        assert!(reveals((m.left + m.right) / 2, m.top - 15, &full, monitor, 1.0));
-        assert!(reveals(m.right + 15, m.bottom - 1, &full, monitor, 1.0));
-        assert!(reveals((m.left + m.right) / 2, 1439, &full, monitor, 1.0));
+        assert!(reveals(m.left + 5, m.top + 2, &full, monitor, 1.0, None));
+        assert!(reveals((m.left + m.right) / 2, m.top - 15, &full, monitor, 1.0, None));
+        assert!(reveals(m.right + 15, m.bottom - 1, &full, monitor, 1.0, None));
+        assert!(reveals((m.left + m.right) / 2, 1439, &full, monitor, 1.0, None));
         // where the full glass would be, but far from the pill: the pointer passing over the screen's lower part is not aimed at it
-        assert!(!reveals(i.middle.left + 5, i.middle.top + 5, &full, monitor, 1.0));
-        assert!(!reveals((m.left + m.right) / 2, m.top - 40, &full, monitor, 1.0));
+        assert!(!reveals(i.middle.left + 5, i.middle.top + 5, &full, monitor, 1.0, None));
+        assert!(!reveals((m.left + m.right) / 2, m.top - 40, &full, monitor, 1.0, None));
         // the side islands' pills too
         let l = pill(i.left);
-        assert!(reveals(l.left + 2, l.top + 2, &full, monitor, 1.0));
+        assert!(reveals(l.left + 2, l.top + 2, &full, monitor, 1.0, None));
         // the reach follows the unit
-        assert!(!reveals((m.left + m.right) / 2, m.top - 20, &full, monitor, 1.0));
-        assert!(reveals((m.left + m.right) / 2, m.top - 20, &full, monitor, 1.5));
+        assert!(!reveals((m.left + m.right) / 2, m.top - 20, &full, monitor, 1.0, None));
+        assert!(reveals((m.left + m.right) / 2, m.top - 20, &full, monitor, 1.5, None));
         // nothing to aim at: nothing grows
-        assert!(!reveals(10, 1439, &[], monitor, 1.0));
+        assert!(!reveals(10, 1439, &[], monitor, 1.0, None));
+    }
+
+    /// A maximised window ends at the top of the small band the dock reserves: its lowest rows are not the dock's, and a pointer on
+    /// them leaves the dock small; the band itself and the pills still bring it, and the reach to the sides stays.
+    #[test]
+    fn a_maximised_window_over_the_band_does_not_grow_the_dock() {
+        for unit in [1.0f32, 1.25, 1.5, 2.0] {
+            let monitor = Rect::new(0, 0, 2560, 1440);
+            let i = layout::islands(monitor, unit, W);
+            let full = [i.left, i.middle, i.right];
+            let band_top = monitor.bottom - reserved_thickness(unit);
+            let m = pill(i.middle);
+            let x = (m.left + m.right) / 2;
+            // the window's last rows, just above the band (a status bar): small dock stays small
+            for y in [band_top - 1, band_top - 5, band_top - px(NEAR, unit) + 1] {
+                assert!(!reveals(x, y, &full, monitor, unit, Some(band_top)), "unit {unit}: row {y} of the window, band from {band_top}");
+                assert!(reveals(x, y, &full, monitor, unit, None) || y < m.top - px(NEAR, unit), "without a band the reach is the old one");
+            }
+            // in the band, on the pill, beside it and under it: it grows
+            assert!(reveals(x, band_top, &full, monitor, unit, Some(band_top)));
+            assert!(reveals(x, m.top + 1, &full, monitor, unit, Some(band_top)));
+            assert!(reveals(m.right + px(NEAR, unit) - 1, m.bottom - 1, &full, monitor, unit, Some(band_top)));
+            assert!(reveals(x, monitor.bottom - 1, &full, monitor, unit, Some(band_top)));
+            // a band edge below a pill's top (a band that is not the small one) never takes the pill itself away
+            assert!(reveals(x, m.top, &full, monitor, unit, Some(monitor.bottom - 2)));
+        }
+    }
+
+    #[test]
+    fn the_contents_take_the_pointer_only_at_the_full_dock() {
+        assert!(contents_take_pointer(1.0));
+        for grow in [0.0f32, 0.25, 0.5, 0.9, 0.999] {
+            assert!(!contents_take_pointer(grow), "{grow}");
+        }
+        // the contents are invisible for the whole of the lower half and not yet whole above it: never a press on something unseen
+        assert!(content_opacity(0.999) < 1.0);
     }
 }
