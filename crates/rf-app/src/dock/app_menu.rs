@@ -1,8 +1,8 @@
 //! The dock's app menu (shell plan increment B8): a right click on an app's icon in the middle island opens OUR menu on glass above the
 //! icon. Top to bottom: the jump-list sections of the app (`jump_source`; a Chromium browser's other profiles after them), then the
 //! fixed part: the app's name (starts a new instance), "Dock'a sabitle" / "Dock'tan kaldır" (the dock's own pin list, `own_pins`)
-//! and, for a running app, "Pencereyi kapat" / "Tüm pencereleri kapat (n)". The rows, their order and the keyboard's walk are `rf_win::dock::appmenu` (pure, tested); this file is the
-//! window and what the rows do.
+//! and, for a running app, "Pencereyi kapat" / "Tüm pencereleri kapat (n)". The rows, their order and the keyboard's walk are
+//! `rf_win::dock::appmenu` (pure, tested); this file is the window and what the rows do.
 //!
 //! THE MENU OPENS AT ONCE with the fixed part. The sections are asked for on a worker thread afterwards and appear when they arrive (the
 //! window grows upwards: it is anchored by its bottom edge); a highlighted row stays highlighted. Nothing waits for the jump lists.

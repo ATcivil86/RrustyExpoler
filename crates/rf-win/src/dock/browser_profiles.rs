@@ -74,9 +74,14 @@ pub fn user_data_dir(exe: &Path, local_app_data: &Path) -> Option<PathBuf> {
 /// follow, by name). Profiles the browser keeps out of its picker (a guest, an ephemeral or an omitted one, the system profile) are
 /// left out. Text that is not such a file gives none.
 pub fn parse_local_state(text: &str) -> Vec<Profile> {
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(text) else { return Vec::new() };
+    read_state(text).unwrap_or_default()
+}
+
+/// [`parse_local_state`], with `None` for text that is not JSON at all (a file caught half written), which is not worth keeping.
+fn read_state(text: &str) -> Option<Vec<Profile>> {
+    let json = serde_json::from_str::<serde_json::Value>(text).ok()?;
     let profile = &json["profile"];
-    let Some(cache) = profile["info_cache"].as_object() else { return Vec::new() };
+    let Some(cache) = profile["info_cache"].as_object() else { return Some(Vec::new()) };
     let flag = |v: &serde_json::Value, k: &str| v[k].as_bool().unwrap_or(false);
     let word = |v: &serde_json::Value, k: &str| v[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     let mut found: Vec<Profile> = cache
@@ -100,7 +105,14 @@ pub fn parse_local_state(text: &str) -> Vec<Profile> {
     let order: Vec<&str> = profile["profiles_order"].as_array().map(|a| a.iter().filter_map(|d| d.as_str()).collect()).unwrap_or_default();
     let rank = |p: &Profile| order.iter().position(|d| *d == p.dir).unwrap_or(usize::MAX);
     found.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then_with(|| a.dir.cmp(&b.dir)));
-    found
+    Some(found)
+}
+
+/// Whether a button's arguments start the browser in its own default User Data: `--user-data-dir` points it at another store, whose
+/// profiles are not the ones `%LOCALAPPDATA%` holds (and a profile of it cannot be started without that flag); `--app-id` is an
+/// installed site, which is an app of its own and has no profiles to choose.
+pub fn uses_default_store(args: &str) -> bool {
+    !args.contains("--user-data-dir") && !args.contains("--app-id=")
 }
 
 /// The arguments that start the browser in the profile of folder `dir`: `--profile-directory="Profile 4"`. A folder name with a quote
@@ -174,6 +186,9 @@ pub fn for_menu(key: &str, exe: Option<&Path>, launch: Option<&Launch>) -> Vec<M
         _ => {}
     }
     let Some(program) = program else { return Vec::new() };
+    if !uses_default_store(&args) {
+        return Vec::new();
+    }
     let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else { return Vec::new() };
     let Some(data) = user_data_dir(&program, &local) else { return Vec::new() };
     let profiles = cached(&data.join("Local State"));
@@ -193,21 +208,28 @@ pub fn for_menu(key: &str, exe: Option<&Path>, launch: Option<&Launch>) -> Vec<M
 }
 
 /// The parsed `Local State` files, by path, with the modification time they were read at.
-static CACHE: Mutex<Option<HashMap<PathBuf, (SystemTime, Vec<Profile>)>>> = Mutex::new(None);
+static CACHE: Mutex<Option<Kept>> = Mutex::new(None);
+
+type Kept = HashMap<PathBuf, (SystemTime, Vec<Profile>)>;
 
 /// The profiles of a `Local State` file, read again only when it changed (the browser rewrites it now and then while it runs; the menu
 /// asks at every right click).
 fn cached(file: &Path) -> Vec<Profile> {
     let Some(modified) = std::fs::metadata(file).and_then(|m| m.modified()).ok() else { return Vec::new() };
-    if let Some((at, profiles)) = CACHE.lock().ok().and_then(|c| c.as_ref().and_then(|m| m.get(file).cloned()))
-        && at == modified
+    let Ok(mut c) = CACHE.lock() else { return Vec::new() };
+    kept_or_read(c.get_or_insert_with(HashMap::new), file, modified, || std::fs::read_to_string(file).ok().and_then(|t| read_state(&t)))
+}
+
+/// [`cached`] over a given cache and reader (pure but for `read`). A read that failed (the file held open by a scanner, or caught half
+/// written) gives nothing now and is not kept: kept, it would hide the profiles until the browser next rewrote the file.
+fn kept_or_read(cache: &mut Kept, file: &Path, modified: SystemTime, read: impl FnOnce() -> Option<Vec<Profile>>) -> Vec<Profile> {
+    if let Some((at, profiles)) = cache.get(file)
+        && *at == modified
     {
-        return profiles;
+        return profiles.clone();
     }
-    let profiles = std::fs::read_to_string(file).map(|t| parse_local_state(&t)).unwrap_or_default();
-    if let Ok(mut c) = CACHE.lock() {
-        c.get_or_insert_with(HashMap::new).insert(file.to_path_buf(), (modified, profiles.clone()));
-    }
+    let Some(profiles) = read() else { return Vec::new() };
+    cache.insert(file.to_path_buf(), (modified, profiles.clone()));
     profiles
 }
 
@@ -362,6 +384,42 @@ mod tests {
         assert!(others(&all[..1], None).is_empty(), "one profile: nothing to choose");
         assert!(others(&[], None).is_empty());
         assert_eq!(others(&all, Some("Profile 9")), all, "a profile that is gone hides nothing");
+    }
+
+    #[test]
+    fn a_file_caught_half_written_is_no_list_but_a_file_without_profiles_is_an_empty_one() {
+        assert_eq!(read_state(r#"{"profile": {"info_cache": {"Default": {"na"#), None);
+        assert_eq!(read_state(""), None);
+        assert_eq!(read_state(r#"{"browser": {}}"#), Some(Vec::new()));
+        assert_eq!(read_state(r#"{"profile": {"info_cache": {"Default": {"name": "A"}}}}"#), Some(vec![p("Default", "A")]));
+    }
+
+    #[test]
+    fn a_read_that_failed_is_not_kept_and_the_next_one_reads_the_file_again() {
+        let (file, t0) = (Path::new(r"C:\L\User Data\Local State"), SystemTime::UNIX_EPOCH);
+        let t1 = t0 + std::time::Duration::from_secs(1);
+        let mut cache = HashMap::new();
+        let mut reads = 0;
+        assert!(kept_or_read(&mut cache, file, t0, || { reads += 1; None }).is_empty(), "locked or half written");
+        assert!(cache.is_empty());
+        let two = vec![p("Default", "A"), p("Profile 1", "B")];
+        assert_eq!(kept_or_read(&mut cache, file, t0, || { reads += 1; Some(two.clone()) }), two, "the same time, read again");
+        assert_eq!(kept_or_read(&mut cache, file, t0, || { reads += 1; None }), two, "kept: not read");
+        assert_eq!(reads, 2);
+        // the file changed: a failed read gives nothing (the list kept is of another time); the next good read is kept
+        assert!(kept_or_read(&mut cache, file, t1, || None).is_empty());
+        assert_eq!(kept_or_read(&mut cache, file, t1, || Some(vec![p("Default", "A")])), [p("Default", "A")]);
+    }
+
+    #[test]
+    fn a_button_with_another_user_data_folder_or_an_installed_site_lists_no_profiles() {
+        assert!(uses_default_store(""));
+        assert!(uses_default_store(r#"--profile-directory="Profile 4""#));
+        assert!(!uses_default_store(r#"--user-data-dir="D:\x" --profile-directory="Default""#));
+        assert!(!uses_default_store(r"--user-data-dir=D:\x"));
+        assert!(!uses_default_store(r#"--profile-directory="Default" --app-id=abcdefghijklmnop"#));
+        let chrome = Launch::Exe { path: PathBuf::from(r"C:\Program Files\Google\Chrome\Application\chrome.exe"), args: r#"--user-data-dir="D:\x""#.into() };
+        assert!(for_menu("chrome", None, Some(&chrome)).is_empty(), "nothing is read from %LOCALAPPDATA%");
     }
 
     #[test]
