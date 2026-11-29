@@ -1480,6 +1480,12 @@ fn autohide_decision(tucked: bool, at_edge: bool, near: bool, kept: bool, covere
     (now.duration_since(away_since) >= AUTOHIDE_AFTER).then_some(true)
 }
 
+/// Something is on the monitor that makes it more than a desktop: a program's window that fills most of it (maximised or nearly). A
+/// window that floats in the middle of the screen leaves the desktop a desktop, so the dock goes away for it too (OLED).
+fn bare_is_busy(monitor: rf_win::dock::layout::Rect) -> bool {
+    rf_win::dock::covered::window_filling(monitor, 0.8)
+}
+
 /// The pointer's place on the screen in device px.
 fn cursor_px() -> Option<(i32, i32)> {
     let mut p = windows::Win32::Foundation::POINT::default();
@@ -1497,6 +1503,7 @@ fn autohide_step(cx: &mut App) -> bool {
     let active = host.active_dock().id;
     let busy = super::panel::is_open(cx) || super::app_menu::is_open(cx) || super::island_menu::is_open(cx);
     let for_windows = cx.try_global::<Settings>().is_some_and(|s| s.dock_autohide_windows);
+    let on_desktop = cx.try_global::<Settings>().is_some_and(|s| s.dock_autohide_desktop);
     let looks: Vec<(MonId, rf_win::dock::layout::Rect, i32, bool)> = host
         .docks
         .iter()
@@ -1504,7 +1511,17 @@ fn autohide_step(cx: &mut App) -> bool {
             let unit = host.scale_size_of(d).map_or(1.0, |(s, z)| rf_win::dock::size::unit(s, z));
             let rect = host.area_of(d).map_or(d.monitor.rect, |(m, _)| m.rect);
             // (where the islands stand when they are up: a window there covers the dock)
-            let covered = !for_windows || d.geo.as_ref().is_none_or(|g| rf_win::dock::covered::window_over(&[g.islands.left, g.islands.middle, g.islands.right]));
+            // (the desktop mode: "covered" says the desktop is bare, no window of a program on this monitor: the dock goes away then,
+            // so that it burns nothing into an OLED screen, and comes back with the first window or at the screen's edge)
+            let over_dock = || d.geo.as_ref().is_none_or(|g| rf_win::dock::covered::window_over(&[g.islands.left, g.islands.middle, g.islands.right]));
+            let covered = match (on_desktop, for_windows) {
+                // no condition: the dock goes away whenever the pointer leaves it
+                (false, false) => true,
+                (false, true) => over_dock(),
+                (true, false) => !bare_is_busy(rect),
+                // both asked for: it goes away on a bare desktop AND under a window that reaches it
+                (true, true) => !bare_is_busy(rect) || over_dock(),
+            };
             (d.id, rect, rf_win::dock::thin::reserved_thickness(unit, false), covered)
         })
         .collect();
