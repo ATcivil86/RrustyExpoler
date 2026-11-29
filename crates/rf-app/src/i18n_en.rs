@@ -2344,4 +2344,9 @@ pub const EN: &[(&str, &str)] = &[
     ("Başlat paneli, sabitlenmiş uygulamaları solda bir liste, Belgeler, Resimler, Bu bilgisayar, Denetim Masası gibi konumları sağda gösteren klasik bir menü olarak açılır. Kapalıyken simge ızgarası görünür.", "The Start panel opens as a classic menu: the pinned apps as a list on the left, and places such as Documents, Pictures, This PC and Control Panel on the right. Off: the grid of tiles is shown."),
     ("Windows masaüstünün yerleşimini kopyala", "Copy the Windows desktop layout"),
     ("rustyfiles masaüstü bir sonraki açılışında, simgelerin Windows masaüstündeki yerlerini yeniden alır; böylece simgeleriniz karışmaz. Windows'un masaüstü kullanılırken bu anahtarı açıp \"Windows'un kendi masaüstünü kullan\"ı kapatın. Kopyalanınca kendiliğinden kapanır; rustyfiles masaüstündeki mevcut yerleşimin yerini alır.", "The next time the rustyfiles desktop starts, it takes the icon positions from the Windows desktop again, so your icons are not mixed up. While Windows' desktop is in use, turn this on and turn off \"Use Windows' own desktop\". It turns itself off once copied, and replaces the layout the rustyfiles desktop has now."),
+    ("Sürücüleri gruplara ayır", "Split the drives into groups"),
+    ("Yerel diskler, çıkarılabilir sürücüler (USB, disk) ve ağ sürücüleri ayrı başlıklar altında gösterilir, Bu bilgisayar'daki gibi.", "Local disks, removable drives (USB, discs) and network drives are shown under their own headings, as in This PC."),
+    ("Yerel diskler", "Local disks"),
+    ("Çıkarılabilir sürücüler", "Removable drives"),
+    ("Ağ sürücüleri", "Network drives"),
 ];

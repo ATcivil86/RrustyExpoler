@@ -14185,5 +14185,35 @@
   "key": "rustyfiles masaüstü bir sonraki açılışında, simgelerin Windows masaüstündeki yerlerini yeniden alır; böylece simgeleriniz karışmaz. Windows'un masaüstü kullanılırken bu anahtarı açıp \"Windows'un kendi masaüstünü kullan\"ı kapatın. Kopyalanınca kendiliğinden kapanır; rustyfiles masaüstündeki mevcut yerleşimin yerini alır.",
   "tr": "rustyfiles masaüstü bir sonraki açılışında, simgelerin Windows masaüstündeki yerlerini yeniden alır; böylece simgeleriniz karışmaz. Windows'un masaüstü kullanılırken bu anahtarı açıp \"Windows'un kendi masaüstünü kullan\"ı kapatın. Kopyalanınca kendiliğinden kapanır; rustyfiles masaüstündeki mevcut yerleşimin yerini alır.",
   "en": "The next time the rustyfiles desktop starts, it takes the icon positions from the Windows desktop again, so your icons are not mixed up. While Windows' desktop is in use, turn this on and turn off \"Use Windows' own desktop\". It turns itself off once copied, and replaces the layout the rustyfiles desktop has now."
+ },
+ {
+  "id": "7d965929",
+  "key": "Sürücüleri gruplara ayır",
+  "tr": "Sürücüleri gruplara ayır",
+  "en": "Split the drives into groups"
+ },
+ {
+  "id": "c3f0ab9e",
+  "key": "Yerel diskler, çıkarılabilir sürücüler (USB, disk) ve ağ sürücüleri ayrı başlıklar altında gösterilir, Bu bilgisayar'daki gibi.",
+  "tr": "Yerel diskler, çıkarılabilir sürücüler (USB, disk) ve ağ sürücüleri ayrı başlıklar altında gösterilir, Bu bilgisayar'daki gibi.",
+  "en": "Local disks, removable drives (USB, discs) and network drives are shown under their own headings, as in This PC."
+ },
+ {
+  "id": "8d5106e6",
+  "key": "Yerel diskler",
+  "tr": "Yerel diskler",
+  "en": "Local disks"
+ },
+ {
+  "id": "3e10ae30",
+  "key": "Çıkarılabilir sürücüler",
+  "tr": "Çıkarılabilir sürücüler",
+  "en": "Removable drives"
+ },
+ {
+  "id": "f6c1940c",
+  "key": "Ağ sürücüleri",
+  "tr": "Ağ sürücüleri",
+  "en": "Network drives"
  }
 ]

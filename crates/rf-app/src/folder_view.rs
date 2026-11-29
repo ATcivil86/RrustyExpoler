@@ -6442,8 +6442,19 @@ impl FolderView {
             );
         }
 
-        let mut drive_grid = div().grid().grid_cols(tile_cols(avail, 240., 340., 12.)).gap_3();
+        // (the cards of each group: with the groups off they are all in the first)
+        let split_drives = cx.global::<crate::settings::Settings>().home_split_drives;
+        let mut drive_cards: [Vec<AnyElement>; 3] = Default::default();
         for (i, d) in drives.into_iter().enumerate() {
+            let slot = if !split_drives {
+                0
+            } else {
+                match d.kind {
+                    rf_win::DriveKind::Removable | rf_win::DriveKind::Optical => 1,
+                    rf_win::DriveKind::Network => 2,
+                    _ => 0,
+                }
+            };
             let root = d.root.clone();
             let usage_root = d.root.clone();
             let shell_icon = if windows_file_explorer_theme {
@@ -6456,7 +6467,7 @@ impl FolderView {
             let frac = d.used_fraction();
             let bar_color = if frac > 0.9 { p.danger } else { p.accent };
             let menu_root = root.clone();
-            drive_grid = drive_grid.child(
+            drive_cards[slot].push(
                 card(("drive", i).into())
                     .child(
                         h_flex()
@@ -6507,8 +6518,26 @@ impl FolderView {
                             cx.stop_propagation();
                             cx.emit(FolderEvent::SidebarMenu(menu_root.clone()));
                         }),
-                    ),
+                    )
+                    .into_any_element(),
             );
+        }
+        let mut drive_sections: Vec<AnyElement> = Vec::new();
+        if shown("drives") {
+            let [local, removable, network_drives] = drive_cards;
+            let groups: [(&str, &'static str, Vec<AnyElement>); 3] = if split_drives {
+                [("drives_local", t!("Yerel diskler"), local), ("drives_removable", t!("Çıkarılabilir sürücüler"), removable), ("drives_network", t!("Ağ sürücüleri"), network_drives)]
+            } else {
+                [("drives", t!("Sürücüler"), local), ("drives_removable", "", removable), ("drives_network", "", network_drives)]
+            };
+            for (key, title, cards) in groups {
+                if cards.is_empty() || !shown(key) {
+                    continue;
+                }
+                drive_sections.push(
+                    v_flex().gap_4().child(section(title)).child(div().grid().grid_cols(tile_cols(avail, 240., 340., 12.)).gap_3().children(cards)).into_any_element(),
+                );
+            }
         }
 
         // phones and cameras (not drives): none connected = no group at all
@@ -6749,7 +6778,7 @@ impl FolderView {
                     .p_6()
                     .gap_4()
                     .when(shown("quick"), |d| d.child(section(t!("Hızlı Erişim"))).child(pinned_grid).child(div().h_2()))
-                    .when(shown("drives"), |d| d.child(section(t!("Sürücüler"))).child(drive_grid))
+                    .children(drive_sections)
                     .when(has_devices, |d| d.child(div().h_2()).child(section(t!("Cihazlar"))).child(device_grid))
                     .when(has_network, |d| d.child(div().h_2()).child(section(t!("Ağ konumları"))).child(network_grid))
                     .when(has_tags, |d| d.child(div().h_2()).child(section(t!("Etiketler"))).child(tag_grid))

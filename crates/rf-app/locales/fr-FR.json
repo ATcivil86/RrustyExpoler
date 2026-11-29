@@ -2348,5 +2348,10 @@
  "ca886ee3": "Menu Démarrer classique",
  "95df0f3f": "Le panneau Démarrer s'ouvre comme un menu classique : les applications épinglées en liste à gauche, et des emplacements comme Documents, Images, Ce PC et Panneau de configuration à droite. Désactivé : la grille de vignettes s'affiche.",
  "3d198f2c": "Copier la disposition du bureau Windows",
- "0218bbfd": "Au prochain démarrage du bureau rustyfiles, les icônes reprennent leurs positions du bureau Windows, pour que votre bureau ne soit pas mélangé. Pendant que le bureau de Windows est utilisé, activez ceci puis désactivez « Utiliser le bureau de Windows ». Il se désactive tout seul une fois la copie faite et remplace la disposition actuelle du bureau rustyfiles."
+ "0218bbfd": "Au prochain démarrage du bureau rustyfiles, les icônes reprennent leurs positions du bureau Windows, pour que votre bureau ne soit pas mélangé. Pendant que le bureau de Windows est utilisé, activez ceci puis désactivez « Utiliser le bureau de Windows ». Il se désactive tout seul une fois la copie faite et remplace la disposition actuelle du bureau rustyfiles.",
+ "7d965929": "Séparer les lecteurs en groupes",
+ "c3f0ab9e": "Les disques locaux, les lecteurs amovibles (USB, disques) et les lecteurs réseau s'affichent sous des titres distincts, comme dans Ce PC.",
+ "8d5106e6": "Disques locaux",
+ "3e10ae30": "Lecteurs amovibles",
+ "f6c1940c": "Lecteurs réseau"
 }
