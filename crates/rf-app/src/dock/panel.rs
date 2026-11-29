@@ -810,6 +810,11 @@ fn watch_once(serial: u64, cx: &mut App) -> bool {
         p.been_front |= front;
         p.mouse_was_down = down;
     }
+    // A screenshot is being taken (Snipping Tool's overlay is in front, and the user drags over it): the panel stays, to be in the
+    // picture, as Windows' own flyouts do. Once the overlay is gone the rules below apply again.
+    if fg != 0 && fg != hwnd && rf_win::dock::fullscreen::is_capture_window(fg) {
+        return true;
+    }
     if outside {
         close(CloseCause::ClickOutside, cx);
         return false;
