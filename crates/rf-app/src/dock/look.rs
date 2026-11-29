@@ -54,6 +54,10 @@ impl Palette {
         self.pick(fallback_fill)
     }
 
+    pub fn veil_fill(self) -> Tint {
+        self.pick(veil_fill)
+    }
+
     pub fn text(self) -> Tint {
         self.pick(text)
     }
@@ -153,6 +157,25 @@ pub fn fallback_fill(dark: bool) -> Tint {
     // with the "solid background" switch)
     let plain = !crate::settings::materials_available() || plain();
     if dark { Tint::new(0x1C1C1E, if plain { 1.0 } else { 0.72 }) } else { Tint::new(0xF5F5F7, if plain { 1.0 } else { 0.78 }) }
+}
+
+/// The dock's veil (Settings > Dock > "Dock arka planı"): 0 to 1, how much of the theme's own tone lies over the glass.
+pub fn veil() -> f32 {
+    crate::settings::dock_veil()
+}
+
+/// The veil's colour: the dark look's near-black, the light look's near-white, at the veil's strength (it never quite reaches full
+/// opacity: that is the "solid background" switch).
+pub fn veil_fill(dark: bool) -> Tint {
+    let a = veil() * 0.95;
+    if dark { Tint::new(0x0C0C0E, a) } else { Tint::new(0xF5F5F7, a) }
+}
+
+static LAST_VEIL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The settings were read: true when the veil's value is not the one the islands were last drawn with (they are drawn again).
+pub fn note_veil(now: u8) -> bool {
+    LAST_VEIL.swap(now, std::sync::atomic::Ordering::Relaxed) != now
 }
 
 pub fn text(dark: bool) -> Tint {

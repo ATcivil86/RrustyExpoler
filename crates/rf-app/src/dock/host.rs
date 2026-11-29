@@ -675,6 +675,8 @@ pub fn island_box(pal: Palette, fallback: bool, size: f32) -> Div {
         .text_size(px(13. * size))
         .text_color(pal.text().hsla())
         .when(fallback, |d| d.bg(pal.fallback_fill().hsla()).rounded(px(radius() * size)))
+        // (the glass is running: the veil lies over it, when the user asked for one)
+        .when(!fallback && super::look::veil() > 0.0, |d| d.bg(pal.veil_fill().hsla()).rounded(px(radius() * size)))
 }
 
 /// What a view needs of its island's glass for one frame: the palette now, and a request for another frame while the foreground is
@@ -1666,6 +1668,10 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
         return;
     }
     let mut fresh = fresh;
+    // the veil over the glass changed: every island and panel is drawn again
+    if super::look::note_veil(fresh.dock_veil.min(100)) {
+        cx.refresh_windows();
+    }
     // (the compact tray: the strip is laid out again when the switch changed)
     super::tray_strip::apply_compact(fresh.dock_tray_compact, fresh.dock_tray_two_rows, cx);
     // A size slider that is being dragged (or just was) is ahead of the file: the file may hold an earlier step of the same drag.

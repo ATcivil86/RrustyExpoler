@@ -2353,5 +2353,7 @@
  "c3f0ab9e": "Les disques locaux, les lecteurs amovibles (USB, disques) et les lecteurs réseau s'affichent sous des titres distincts, comme dans Ce PC.",
  "8d5106e6": "Disques locaux",
  "3e10ae30": "Lecteurs amovibles",
- "f6c1940c": "Lecteurs réseau"
+ "f6c1940c": "Lecteurs réseau",
+ "5111fdd3": "Arrière-plan du dock",
+ "44e09a54": "Une couche de la teinte du thème est posée sur le verre, pour mieux lire les icônes et les textes sur un fond d'écran chargé ou animé. Les îlots et les panneaux (Démarrer, centre de contrôle...) reçoivent la même couche. « Arrière-plan uni » en est le point extrême."
 }

@@ -14215,5 +14215,17 @@
   "key": "Ağ sürücüleri",
   "tr": "Ağ sürücüleri",
   "en": "Network drives"
+ },
+ {
+  "id": "5111fdd3",
+  "key": "Dock arka planı",
+  "tr": "Dock arka planı",
+  "en": "Dock background"
+ },
+ {
+  "id": "44e09a54",
+  "key": "Camın üstüne temanın kendi rengi bir tabaka olarak serilir: hareketli ya da dağınık bir duvar kâğıdında simgeler ve yazılar daha rahat okunur. Adalar ve Başlat, denetim merkezi gibi paneller aynı tabakayı alır. \"Düz arka plan\" bunun son noktasıdır.",
+  "tr": "Camın üstüne temanın kendi rengi bir tabaka olarak serilir: hareketli ya da dağınık bir duvar kâğıdında simgeler ve yazılar daha rahat okunur. Adalar ve Başlat, denetim merkezi gibi paneller aynı tabakayı alır. \"Düz arka plan\" bunun son noktasıdır.",
+  "en": "A layer of the theme's own tone is laid over the glass, so icons and text read better on a busy or moving wallpaper. The islands and the panels (Start, the control centre...) get the same layer. \"Solid background\" is its end point."
  }
 ]

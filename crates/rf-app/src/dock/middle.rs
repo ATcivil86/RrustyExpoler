@@ -1520,7 +1520,8 @@ impl Render for MiddleIsland {
 
         // The glass paints its own fill only while the engine's glass is not running. The window is bigger than the glass, so the fill is
         // the glass's rectangle in it (`pic.glass`), not the whole view; its colours are the tone's, as on main.
-        let fill = fallback.then(|| {
+        let veiled = !fallback && super::look::veil() > 0.0;
+        let fill = (fallback || veiled).then(|| {
             div()
                 .absolute()
                 .left(u(pic.glass[0]))
@@ -1528,7 +1529,7 @@ impl Render for MiddleIsland {
                 .w(u(pic.glass[2]))
                 .h(px(glass_h))
                 .rounded(u(radius()))
-                .bg(pal.fallback_fill().hsla())
+                .bg(if fallback { pal.fallback_fill().hsla() } else { pal.veil_fill().hsla() })
         });
         div()
             .size_full()
