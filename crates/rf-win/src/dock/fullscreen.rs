@@ -65,9 +65,33 @@ pub fn is_capture_window(hwnd: isize) -> bool {
     {
         return yes;
     }
-    let yes = crate::tasklist::exe_of(pid).is_some_and(|exe| is_capture_exe(&exe.to_string_lossy()));
+    // (a program that could not be asked is not remembered: the next ask tries again)
+    let Some(exe) = crate::tasklist::exe_of(pid) else { return false };
+    let yes = is_capture_exe(&exe.to_string_lossy());
     *last = Some((hwnd, pid, yes));
     yes
+}
+
+/// Whether `hwnd` is a screen-capture program's OVERLAY: one of its windows that covers its whole monitor. Snipping Tool's own editor
+/// window is an ordinary window of the same program, and a dock panel must close when a click goes to it like to any other.
+pub fn is_capture_overlay(hwnd: isize) -> bool {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    if !is_capture_window(hwnd) {
+        return false;
+    }
+    let h = HWND(hwnd as *mut _);
+    let mut r = RECT::default();
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: plain reads of a window's and its monitor's rectangles; a window that went meanwhile fails and is no overlay.
+    unsafe {
+        if GetWindowRect(h, &mut r).is_err() || !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+            return false;
+        }
+    }
+    let m = mi.rcMonitor;
+    Rect::new(r.left, r.top, r.right, r.bottom).covers(&Rect::new(m.left, m.top, m.right, m.bottom))
 }
 
 /// The frame window of every UWP app.
