@@ -3806,8 +3806,40 @@ impl FolderView {
         let tip_folder_size = tip_path.as_ref().and_then(|path| self.known_folder_size(path, on_disk));
         let tip_git = self.git_state_of(ei);
         let item_tips = !crate::fluent_menu::is_open(cx) && !self.native_menu && !self.pointer_away && cx.global::<crate::settings::Settings>().item_hover_details;
+        // Settings → "Show checkboxes when selecting items": the tiles and cards have it too, in their corner (the details list had it alone)
+        let checkbox = (cx.global::<crate::settings::Settings>().show_checkboxes && style != GridStyle::List).then(|| {
+            div()
+                .id(("gchk", vi))
+                .absolute()
+                .top(px(6.))
+                .left(px(6.))
+                .size(px(18.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(4.))
+                .border_1()
+                .when(selected, |d| d.bg(p.accent).border_color(p.accent))
+                .when(!selected, |d| d.bg(p.card_bg).border_color(p.text_tertiary).invisible().group_hover("cellgrp", |s| s.visible()))
+                .when(selected, |d| d.child(Icon::new(L::Check).size(px(12.)).text_color(p.accent_text)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        let Some(&ei) = this.visible.get(vi) else { return };
+                        if !this.selected.remove(&ei) {
+                            this.selected.insert(ei);
+                        }
+                        this.cursor = Some(vi);
+                        this.anchor = Some(vi);
+                        cx.notify();
+                    }),
+                )
+        });
         let cell = base
             .id(("cell", vi))
+            .relative()
+            .group("cellgrp")
             .w(tile_w)
             .h(row_h - px(4.))
             .rounded(theme::RADIUS)
@@ -3837,7 +3869,8 @@ impl FolderView {
             .on_hover(cx.listener(move |this, on: &bool, _, cx| {
                 let sliced = part.is_some();
                 this.cell_hover(vi, *on, sliced, hover_select, cx);
-            }));
+            }))
+            .children(checkbox);
         Some(cell)
     }
 
