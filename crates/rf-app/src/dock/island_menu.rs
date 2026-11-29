@@ -56,6 +56,8 @@ pub enum Spot {
     Status(Status),
     Clock,
     Bell,
+    /// The Start button: the list of system tools (`sys_menu.rs`), as a menu of its own, without the Start panel behind it.
+    Start,
 }
 
 /// A page of Windows' Settings (or Windows Security) a row opens.
@@ -105,6 +107,8 @@ pub enum Row {
     Quit,
     Page(Page),
     Hide(Status),
+    /// A row of the Start button's menu: its place in `sys_menu::rows()`.
+    Sys(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,6 +153,19 @@ pub fn offered(languages: bool, battery: bool) -> Vec<Status> {
 pub fn items(spot: Spot, right: bool, home: bool, offered: &[Status], tray: bool) -> Vec<Item> {
     let mut v = Vec::new();
     match spot {
+        Spot::Start => {
+            // (the panel's power menu asks "Emin misiniz?" inside the panel: it has no row here, the panel's power button has it)
+            let rows = super::sys_menu::rows();
+            let mut last = None;
+            for (i, r) in rows.iter().enumerate().filter(|(_, r)| r.act != super::sys_menu::Act::Power) {
+                if last.is_some_and(|g| g != r.group) {
+                    v.push(Item::Separator);
+                }
+                last = Some(r.group);
+                v.push(Item::Row(Row::Sys(i)));
+            }
+            return v;
+        }
         Spot::Status(s) => {
             if let Some(p) = page_of(s) {
                 v.push(Item::Row(Row::Page(p)));
@@ -551,6 +568,7 @@ impl MenuView {
                 super::actions::run_rustyfiles(vec!["--settings=dock".to_string()]);
             }
             Row::Page(p) => super::panel_parts::open_uri(p.uri()),
+            Row::Sys(i) => run_sys(i),
             Row::Quit => {
                 // the main app ends everything (`background::quit_all`); with no main app running the dock ends itself
                 std::thread::spawn(|| {
@@ -588,6 +606,44 @@ impl MenuView {
             _ => return,
         }
         cx.notify();
+    }
+}
+
+/// A row of the Start button's menu, run without the Start panel (the panel's own version is `StartView::sys_menu_do`).
+fn run_sys(i: usize) {
+    use super::sys_menu::Act;
+    let Some(row) = super::sys_menu::rows().into_iter().nth(i) else { return };
+    match row.act {
+        Act::Uri(uri) => super::panel_parts::open_uri(uri),
+        Act::Open(file) => {
+            rf_win::look::win::allow_any_foreground();
+            std::thread::spawn(move || {
+                if rf_win::sta::call(Duration::from_secs(15), move || rf_win::openrules::open(std::path::Path::new(file))).and_then(Result::ok).is_none() {
+                    log::warn!("start menu: a tool could not be opened");
+                }
+            });
+        }
+        Act::TerminalAdmin => {
+            // Windows shows its consent prompt: the user asked for it with this click
+            rf_win::look::win::allow_any_foreground();
+            std::thread::spawn(|| {
+                let terminal = rf_win::apps::App { name: "Terminal".to_string(), id: "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".to_string() };
+                if let Err(e) = rf_win::dock::startapps::launch_as_admin(&terminal) {
+                    log::warn!("start menu: terminal as administrator: {e:#}");
+                }
+            });
+        }
+        Act::TaskManager => super::actions::open_task_manager(),
+        Act::OwnSettings => {
+            rf_win::look::win::allow_any_foreground();
+            super::actions::run_rustyfiles(super::actions::settings_args());
+        }
+        Act::Files => {
+            rf_win::look::win::allow_any_foreground();
+            super::actions::run_rustyfiles(Vec::new());
+        }
+        // (no row for it in this menu)
+        Act::Power => {}
     }
 }
 
@@ -635,6 +691,10 @@ fn label(row: Row) -> (Option<L>, String, Option<&'static str>) {
         Row::Page(Page::DateTime) => (Some(L::Clock), t!("Tarih ve saat ayarları").to_string(), None),
         Row::Page(Page::Notifications) => (Some(L::Bell), t!("Bildirim ayarları").to_string(), None),
         Row::Hide(_) => (Some(L::EyeOff), t!("Bu simgeyi gizle").to_string(), None),
+        Row::Sys(i) => match super::sys_menu::rows().get(i) {
+            Some(r) => (Some(r.icon), r.label.to_string(), None),
+            None => (None, String::new(), None),
+        },
         Row::Quit => (Some(L::LogOut), t!("Çıkış").to_string(), None),
     }
 }

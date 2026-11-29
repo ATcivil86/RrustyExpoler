@@ -402,6 +402,11 @@ pub fn start_field_context_menu(screen_pos: Point<Pixels>, cx: &mut App) {
     hooks.field_context_menu(screen_pos, cx);
 }
 
+/// The Start panel is open on this monitor's dock.
+pub fn start_is_open_on(mon: MonId, cx: &App) -> bool {
+    panel(cx).is_some_and(|p| p.open == Some(PanelId::START)) && host::active(cx) == mon
+}
+
 /// A right click on the island's Start button: the Start panel with the button's own menu (`sys_menu.rs`) open in it. The panel is
 /// opened on this monitor's dock when it is not the open one there; a panel that is open gets the menu at once.
 pub fn start_system_menu_on(mon: MonId, cx: &mut App) {
