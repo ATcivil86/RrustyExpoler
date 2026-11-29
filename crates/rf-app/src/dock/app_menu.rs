@@ -791,7 +791,7 @@ impl Render for MenuView {
         let dark = pal.mix < 0.5;
         let fill = glass_watch::dock_panel_fill(dark, self.popup.as_ref().is_none_or(|g| g.fallback()));
         let frame = match self.anim {
-            Some((t, opening)) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),
+            Some((t, opening)) => geo::frame(rf_win::dock::frame_clock::ms_since(t) as u32, opening, crate::settings::animations()),
             None => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
         };
         if !frame.done {

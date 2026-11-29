@@ -357,8 +357,9 @@ pub struct Host {
 impl Global for Host {}
 
 impl Host {
+    /// The clock of the small dock's motion (`Dock::mini`), at the display's frame (`rf_win::dock::frame_clock`).
     fn now_ms(&self) -> u64 {
-        self.started.elapsed().as_millis() as u64
+        rf_win::dock::frame_clock::ms_since(self.started)
     }
 
     fn dock(&self, mon: MonId) -> Option<&Dock> {

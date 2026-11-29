@@ -314,8 +314,10 @@ impl MiddleIsland {
         me
     }
 
+    /// The clock of the island's own motions (the magnification, the answers to a click, the slides), at the display's frame
+    /// (`rf_win::dock::frame_clock`).
     fn now_ms(&self) -> u64 {
-        self.t0.elapsed().as_millis() as u64
+        rf_win::dock::frame_clock::ms_since(self.t0)
     }
 
     /// The island's width at rest (logical px).

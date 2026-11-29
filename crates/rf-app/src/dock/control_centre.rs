@@ -484,7 +484,7 @@ impl CcView {
     }
 
     fn now_ms(&self) -> u64 {
-        self.born.elapsed().as_millis() as u64
+        rf_win::dock::frame_clock::ms_since(self.born)
     }
 
     /// The detail that is out or on its way (in or out): `None` once it has folded back.
@@ -2261,7 +2261,7 @@ impl Render for CcView {
         let fill = glass_watch::dock_panel_fill(dark, grown.map_or_else(|| self.popup.as_ref().is_none_or(|g| g.fallback()), |g| g.plain));
         let frame = match (self.anim, grown) {
             (_, Some(_)) | (None, None) => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
-            (Some((t, opening)), None) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),
+            (Some((t, opening)), None) => geo::frame(rf_win::dock::frame_clock::ms_since(t) as u32, opening, crate::settings::animations()),
         };
         if !frame.done || grown.is_some_and(|g| g.moving) {
             window.request_animation_frame();

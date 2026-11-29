@@ -14,10 +14,12 @@ use rf_win::glass::{GlassOptions, GlassState, Shadow};
 use super::look::Palette;
 use super::tone::Tone;
 
-/// The clock of the islands' easing: milliseconds since the first look at it. One for the whole process, so the views and the host agree.
+/// The clock of the islands' easing: milliseconds since the first look at it, at the display's frame (`rf_win::dock::frame_clock`: the
+/// windows drawn for one refresh read the same moment, the next refresh one refresh later, whenever each is painted). One for the whole
+/// process, so the views and the host agree.
 pub fn now_ms() -> u64 {
     static START: LazyLock<Instant> = LazyLock::new(Instant::now);
-    START.elapsed().as_millis() as u64
+    rf_win::dock::frame_clock::ms_since(*START)
 }
 
 pub use crate::glass_watch::{Act, Machine, Phase};

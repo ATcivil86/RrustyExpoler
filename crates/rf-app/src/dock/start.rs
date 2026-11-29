@@ -1671,7 +1671,7 @@ impl Render for StartView {
         let fill = glass_watch::dock_panel_fill(dark, plain);
         let frame = match (self.anim, grown) {
             (_, Some(_)) => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
-            (Some((t, opening)), None) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),
+            (Some((t, opening)), None) => geo::frame(rf_win::dock::frame_clock::ms_since(t) as u32, opening, crate::settings::animations()),
             (None, None) => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
         };
         if !frame.done || grown.is_some_and(|g| g.moving) {

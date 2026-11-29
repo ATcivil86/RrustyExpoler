@@ -111,8 +111,9 @@ struct ThinHost {
 impl Global for ThinHost {}
 
 impl ThinHost {
+    /// The clock of the thin dock's motion, at the display's frame (`rf_win::dock::frame_clock`).
     fn now_ms(&self) -> u64 {
-        self.t0.elapsed().as_millis() as u64
+        rf_win::dock::frame_clock::ms_since(self.t0)
     }
 
     fn mon(&self, mon: MonId) -> Option<&MonThin> {
