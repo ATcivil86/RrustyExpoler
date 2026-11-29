@@ -2847,5 +2847,6 @@
  "b229d62f": "Kun näppäimistön kieli vaihtuu (Win+Välilyönti, Alt+Shift tai millä tahansa muulla tavalla), uuden kielen lyhenne näkyy hetken tekstikohdistimen vieressä tai hiiren osoittimen vieressä, jos kohdistinta ei löydy.",
  "371f6a77": "Järjestelmän äänet",
  "a6eabdbb": "Äänenvoimakkuuspainike avaa sovellusten mikserin",
- "b10b3ed5": "Napsautus Dockin äänenvoimakkuuspainikkeeseen avaa ohjauskeskuksen sovellusten äänenvoimakkuudet näkyvissä: jokainen toistolaite omalla tasollaan ja sen alla sovellukset, jotka toistavat ääntä kyseisellä laitteella, kukin kuvakkeineen ja omalla tasollaan. Hiiren rulla painikkeen päällä muuttaa edelleen järjestelmän äänenvoimakkuutta. Vain kun rustyfilesin ohjauskeskus on käytössä."
+ "b10b3ed5": "Napsautus Dockin äänenvoimakkuuspainikkeeseen avaa ohjauskeskuksen sovellusten äänenvoimakkuudet näkyvissä: jokainen toistolaite omalla tasollaan ja sen alla sovellukset, jotka toistavat ääntä kyseisellä laitteella, kukin kuvakkeineen ja omalla tasollaan. Hiiren rulla painikkeen päällä muuttaa edelleen järjestelmän äänenvoimakkuutta. Vain kun rustyfilesin ohjauskeskus on käytössä.",
+ "125e8b42": "Profiilit"
 }

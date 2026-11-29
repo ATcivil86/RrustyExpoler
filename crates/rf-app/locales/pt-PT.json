@@ -2847,5 +2847,6 @@
  "b229d62f": "Quando o idioma do teclado muda (Win+Espaço, Alt+Shift ou de qualquer outra forma), o nome abreviado do novo idioma aparece durante um momento junto ao cursor de texto, ou junto ao ponteiro do rato quando não é possível encontrar o cursor.",
  "371f6a77": "Sons do sistema",
  "a6eabdbb": "Botão de volume abre o misturador de aplicações",
- "b10b3ed5": "Um clique no botão de volume do Dock abre o centro de controlo com os volumes das aplicações à vista: cada dispositivo de saída com o seu próprio nível e, por baixo, as aplicações que reproduzem nesse dispositivo, cada uma com o seu ícone e o seu próprio nível. A roda do rato sobre o botão continua a alterar o volume do sistema. Apenas enquanto o centro de controlo do rustyfiles estiver em uso."
+ "b10b3ed5": "Um clique no botão de volume do Dock abre o centro de controlo com os volumes das aplicações à vista: cada dispositivo de saída com o seu próprio nível e, por baixo, as aplicações que reproduzem nesse dispositivo, cada uma com o seu ícone e o seu próprio nível. A roda do rato sobre o botão continua a alterar o volume do sistema. Apenas enquanto o centro de controlo do rustyfiles estiver em uso.",
+ "125e8b42": "Perfis"
 }

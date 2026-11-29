@@ -17253,5 +17253,11 @@
   "key": "Dock'taki ses simgesine tıklayınca denetim merkezi uygulama sesleri açık gelir: her çıkış aygıtı kendi ses düzeyiyle, altında o aygıtta çalan uygulamalar simgeleri ve kendi düzeyleriyle. Simgenin üstünde fare tekerleği yine sistemin sesini değiştirir. Yalnızca rustyfiles denetim merkezi kullanılırken.",
   "tr": "Dock'taki ses simgesine tıklayınca denetim merkezi uygulama sesleri açık gelir: her çıkış aygıtı kendi ses düzeyiyle, altında o aygıtta çalan uygulamalar simgeleri ve kendi düzeyleriyle. Simgenin üstünde fare tekerleği yine sistemin sesini değiştirir. Yalnızca rustyfiles denetim merkezi kullanılırken.",
   "en": "A click on the dock's volume button opens the control centre with the app volumes out: every output device with its own level, and under it the apps that play on that device, each with its icon and its own level. The mouse wheel over the button still changes the system volume. Only while the rustyfiles control centre is in use."
+ },
+ {
+  "id": "125e8b42",
+  "key": "Profiller",
+  "tr": "Profiller",
+  "en": "Profiles"
  }
 ]

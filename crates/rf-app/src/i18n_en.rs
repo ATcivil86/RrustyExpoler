@@ -2063,6 +2063,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Dock'taki bir uygulamanın simgesine sağ tıklayınca rustyfiles'ın kendi menüsü açılır: uygulamanın adı, Dock'a sabitle / Dock'tan kaldır ve pencereleri kapat. Dock'un sabitleme listesi kendisinindir; Windows'un görev çubuğu sabitlerine yazılmaz.", "A right click on an app's icon in the dock opens rustyfiles' own menu: the app's name, pin to / remove from the dock, and close windows. The dock keeps its own list of pins; the Windows taskbar's pins are never written."),
     ("Sık kullanılanlar", "Frequent"),
     ("Görevler", "Tasks"),
+    ("Profiller", "Profiles"),
     ("Silmek için Backspace", "Backspace clears"),
     ("Geri Dönüşüm Kutusu olan sürücü bulunamadı", "No drive with a Recycle Bin was found"),
     ("Özel boyut (en çok, MB)", "Custom size (maximum, MB)"),

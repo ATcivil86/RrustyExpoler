@@ -2847,5 +2847,6 @@
  "b229d62f": "Wenn sich die Tastatursprache ändert (Win+Leertaste, Alt+Shift oder auf andere Weise), wird das Kürzel der neuen Sprache kurz neben dem Textcursor angezeigt oder neben dem Mauszeiger, wenn der Textcursor nicht gefunden werden kann.",
  "371f6a77": "Systemsounds",
  "a6eabdbb": "Lautstärke-Schaltfläche öffnet den App-Mixer",
- "b10b3ed5": "Ein Klick auf die Lautstärke-Schaltfläche des Docks öffnet das Kontrollzentrum mit aufgeklappter App-Lautstärke: jedes Ausgabegerät mit eigenem Pegel und darunter die Apps, die auf diesem Gerät wiedergeben, jede mit ihrem Symbol und eigenem Pegel. Das Mausrad über der Schaltfläche ändert weiterhin die Systemlautstärke. Nur solange das rustyfiles-Kontrollzentrum verwendet wird."
+ "b10b3ed5": "Ein Klick auf die Lautstärke-Schaltfläche des Docks öffnet das Kontrollzentrum mit aufgeklappter App-Lautstärke: jedes Ausgabegerät mit eigenem Pegel und darunter die Apps, die auf diesem Gerät wiedergeben, jede mit ihrem Symbol und eigenem Pegel. Das Mausrad über der Schaltfläche ändert weiterhin die Systemlautstärke. Nur solange das rustyfiles-Kontrollzentrum verwendet wird.",
+ "125e8b42": "Profile"
 }

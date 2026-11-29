@@ -2847,5 +2847,6 @@
  "b229d62f": "Wanneer de toetsenbordtaal verandert (Win+Spatiebalk, Alt+Shift of op een andere manier), wordt de korte naam van de nieuwe taal even naast de tekstcursor getoond, of naast de muisaanwijzer als de cursor niet kan worden gevonden.",
  "371f6a77": "Systeemgeluiden",
  "a6eabdbb": "Volumeknop opent de app-mixer",
- "b10b3ed5": "Een klik op de volumeknop van het Dock opent het bedieningscentrum met de app-volumes uitgeklapt: elk uitvoerapparaat met een eigen niveau, en daaronder de apps die op dat apparaat afspelen, elk met een eigen pictogram en niveau. Het muiswiel boven de knop wijzigt nog steeds het systeemvolume. Alleen zolang het rustyfiles-bedieningscentrum in gebruik is."
+ "b10b3ed5": "Een klik op de volumeknop van het Dock opent het bedieningscentrum met de app-volumes uitgeklapt: elk uitvoerapparaat met een eigen niveau, en daaronder de apps die op dat apparaat afspelen, elk met een eigen pictogram en niveau. Het muiswiel boven de knop wijzigt nog steeds het systeemvolume. Alleen zolang het rustyfiles-bedieningscentrum in gebruik is.",
+ "125e8b42": "Profielen"
 }

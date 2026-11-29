@@ -2847,5 +2847,6 @@
  "b229d62f": "Når tastatursproget skifter (Win+Mellemrum, Alt+Shift eller på anden måde), vises det nye sprogs korte navn et øjeblik ved tekstmarkøren, eller ved musemarkøren, når tekstmarkøren ikke kan findes.",
  "371f6a77": "Systemlyde",
  "a6eabdbb": "Lydstyrkeknappen åbner appmixeren",
- "b10b3ed5": "Et klik på dockens lydstyrkeknap åbner kontrolcenteret med appenes lydstyrke foldet ud: hver uddataenhed med sit eget niveau og under den de apps, der afspiller på enheden, hver med sit ikon og sit eget niveau. Musehjulet over knappen ændrer stadig systemets lydstyrke. Kun mens rustyfiles' kontrolcenter bruges."
+ "b10b3ed5": "Et klik på dockens lydstyrkeknap åbner kontrolcenteret med appenes lydstyrke foldet ud: hver uddataenhed med sit eget niveau og under den de apps, der afspiller på enheden, hver med sit ikon og sit eget niveau. Musehjulet over knappen ændrer stadig systemets lydstyrke. Kun mens rustyfiles' kontrolcenter bruges.",
+ "125e8b42": "Profiler"
 }

@@ -79,6 +79,7 @@ pub mod appmenu;
 pub mod attention;
 pub mod badges;
 pub mod band;
+pub mod browser_profiles;
 pub mod calendar;
 pub mod clock;
 pub mod corners;

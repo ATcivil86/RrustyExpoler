@@ -2847,5 +2847,6 @@
  "b229d62f": "Keď sa zmení jazyk klávesnice (Win+Medzerník, Alt+Shift alebo akýmkoľvek iným spôsobom), krátky názov nového jazyka sa na chvíľu zobrazí vedľa textového kurzora alebo vedľa ukazovateľa myši, ak sa kurzor nedá nájsť.",
  "371f6a77": "Systémové zvuky",
  "a6eabdbb": "Tlačidlo hlasitosti otvorí zmiešavač aplikácií",
- "b10b3ed5": "Kliknutie na tlačidlo hlasitosti v Docku otvorí ovládacie centrum s rozbalenými hlasitosťami aplikácií: každé výstupné zariadenie s vlastnou úrovňou a pod ním aplikácie, ktoré na tomto zariadení prehrávajú, každá so svojou ikonou a vlastnou úrovňou. Koliesko myši nad tlačidlom naďalej mení hlasitosť systému. Iba keď sa používa ovládacie centrum rustyfiles."
+ "b10b3ed5": "Kliknutie na tlačidlo hlasitosti v Docku otvorí ovládacie centrum s rozbalenými hlasitosťami aplikácií: každé výstupné zariadenie s vlastnou úrovňou a pod ním aplikácie, ktoré na tomto zariadení prehrávajú, každá so svojou ikonou a vlastnou úrovňou. Koliesko myši nad tlačidlom naďalej mení hlasitosť systému. Iba keď sa používa ovládacie centrum rustyfiles.",
+ "125e8b42": "Profily"
 }

@@ -2847,5 +2847,6 @@
  "b229d62f": "När tangentbordsspråket ändras (Win+Blanksteg, Alt+Skift eller på något annat sätt) visas det nya språkets korta namn en stund bredvid textmarkören, eller bredvid muspekaren när markören inte går att hitta.",
  "371f6a77": "Systemljud",
  "a6eabdbb": "Volymknappen öppnar appmixern",
- "b10b3ed5": "Ett klick på volymknappen i Dock öppnar kontrollcentret med appvolymerna utfällda: varje utgångsenhet med sin egen nivå och under den apparna som spelar upp på den enheten, var och en med sin ikon och sin egen nivå. Mushjulet över knappen ändrar fortfarande systemvolymen. Bara när rustyfiles kontrollcenter används."
+ "b10b3ed5": "Ett klick på volymknappen i Dock öppnar kontrollcentret med appvolymerna utfällda: varje utgångsenhet med sin egen nivå och under den apparna som spelar upp på den enheten, var och en med sin ikon och sin egen nivå. Mushjulet över knappen ändrar fortfarande systemvolymen. Bara när rustyfiles kontrollcenter används.",
+ "125e8b42": "Profiler"
 }

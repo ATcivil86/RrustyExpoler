@@ -1,7 +1,7 @@
 //! The dock's app menu (shell plan increment B8): a right click on an app's icon in the middle island opens OUR menu on glass above the
-//! icon. Top to bottom: the jump-list sections of the app (`jump_source`), then the fixed part: the app's name (starts a new instance),
-//! "Dock'a sabitle" / "Dock'tan kaldır" (the dock's own pin list, `own_pins`) and, for a running app, "Pencereyi kapat" / "Tüm
-//! pencereleri kapat (n)". The rows, their order and the keyboard's walk are `rf_win::dock::appmenu` (pure, tested); this file is the
+//! icon. Top to bottom: the jump-list sections of the app (`jump_source`; a Chromium browser's other profiles after them), then the
+//! fixed part: the app's name (starts a new instance), "Dock'a sabitle" / "Dock'tan kaldır" (the dock's own pin list, `own_pins`)
+//! and, for a running app, "Pencereyi kapat" / "Tüm pencereleri kapat (n)". The rows, their order and the keyboard's walk are `rf_win::dock::appmenu` (pure, tested); this file is the
 //! window and what the rows do.
 //!
 //! THE MENU OPENS AT ONCE with the fixed part. The sections are asked for on a worker thread afterwards and appear when they arrive (the
@@ -181,6 +181,7 @@ fn open_now(req: MenuRequest, started: Instant, cx: &mut App) {
     // the previews step aside while a menu is open
     super::hover_preview::block(true, cx);
     let jump = JumpApp::of(&req.app);
+    let launch = req.app.launch.clone();
     let size = handle
         .update(cx, |v, window, cx| {
             v.on_open(req.app, req.icon, jump.clone(), serial, window, cx);
@@ -204,7 +205,15 @@ fn open_now(req: MenuRequest, started: Instant, cx: &mut App) {
     // the jump lists, off the UI thread; the menu is open already
     let named = jump.clone();
     cx.spawn(async move |cx| {
-        let sections = cx.background_executor().spawn(async move { jump_source::sections(&jump) }).await;
+        let sections = cx
+            .background_executor()
+            .spawn(async move {
+                let mut sections = jump_source::sections(&jump);
+                // (a browser's other profiles after its tasks, next to the name row that starts the browser)
+                sections.extend(jump_source::profiles(&jump, launch.as_ref()));
+                sections
+            })
+            .await;
         cx.update(|cx| sections_arrived(serial, sections, cx));
     })
     .detach();

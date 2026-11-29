@@ -2847,5 +2847,6 @@
  "b229d62f": "Amikor a billentyűzet nyelve megváltozik (Win+Szóköz, Alt+Shift vagy bármely más módon), az új nyelv rövid neve egy pillanatra megjelenik a szövegkurzor mellett, vagy az egérmutató mellett, ha a kurzor nem található.",
  "371f6a77": "Rendszerhangok",
  "a6eabdbb": "A hangerőgomb megnyitja az alkalmazások hangerőkeverőjét",
- "b10b3ed5": "A Dock hangerőgombjára kattintva a vezérlőközpont kinyitott alkalmazás-hangerőkkel nyílik meg: minden kimeneti eszköz a saját szintjével, alatta pedig az adott eszközön lejátszó alkalmazások, mindegyik a saját ikonjával és szintjével. A gomb fölött az egérgörgő továbbra is a rendszer hangerejét módosítja. Csak akkor, ha a rustyfiles vezérlőközpontja van használatban."
+ "b10b3ed5": "A Dock hangerőgombjára kattintva a vezérlőközpont kinyitott alkalmazás-hangerőkkel nyílik meg: minden kimeneti eszköz a saját szintjével, alatta pedig az adott eszközön lejátszó alkalmazások, mindegyik a saját ikonjával és szintjével. A gomb fölött az egérgörgő továbbra is a rendszer hangerejét módosítja. Csak akkor, ha a rustyfiles vezérlőközpontja van használatban.",
+ "125e8b42": "Profilok"
 }

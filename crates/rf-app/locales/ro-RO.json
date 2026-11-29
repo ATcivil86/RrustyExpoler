@@ -2847,5 +2847,6 @@
  "b229d62f": "Când se schimbă limba tastaturii (Win+Spațiu, Alt+Shift sau în orice alt mod), numele scurt al noii limbi apare o clipă lângă cursorul de text sau lângă indicatorul mouse-ului când cursorul nu poate fi găsit.",
  "371f6a77": "Sunete de sistem",
  "a6eabdbb": "Butonul de volum deschide mixerul de aplicații",
- "b10b3ed5": "Un clic pe butonul de volum din Dock deschide centrul de control cu volumele aplicațiilor desfășurate: fiecare dispozitiv de ieșire cu propriul nivel și, sub el, aplicațiile care redau pe acel dispozitiv, fiecare cu pictograma și nivelul său. Rotița mouse-ului deasupra butonului schimbă în continuare volumul sistemului. Doar cât timp este folosit centrul de control rustyfiles."
+ "b10b3ed5": "Un clic pe butonul de volum din Dock deschide centrul de control cu volumele aplicațiilor desfășurate: fiecare dispozitiv de ieșire cu propriul nivel și, sub el, aplicațiile care redau pe acel dispozitiv, fiecare cu pictograma și nivelul său. Rotița mouse-ului deasupra butonului schimbă în continuare volumul sistemului. Doar cât timp este folosit centrul de control rustyfiles.",
+ "125e8b42": "Profiluri"
 }

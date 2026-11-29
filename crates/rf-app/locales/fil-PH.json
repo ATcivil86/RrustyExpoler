@@ -2847,5 +2847,6 @@
  "b229d62f": "Kapag nagbago ang wika ng keyboard (Win+Space, Alt+Shift o anumang ibang paraan), sandaling lumalabas ang maikling pangalan ng bagong wika sa tabi ng text cursor, o sa tabi ng pointer ng mouse kapag hindi mahanap ang cursor.",
  "371f6a77": "Mga tunog ng system",
  "a6eabdbb": "Binubuksan ng volume button ang app mixer",
- "b10b3ed5": "Ang pag-click sa volume button ng Dock ay nagbubukas ng control centre na nakalabas ang volume ng mga app: bawat output device na may sariling level, at sa ilalim nito ang mga app na tumutugtog sa device na iyon, bawat isa ay may sariling icon at level. Binabago pa rin ng mouse wheel sa ibabaw ng button ang volume ng system. Habang ginagamit lang ang control centre ng rustyfiles."
+ "b10b3ed5": "Ang pag-click sa volume button ng Dock ay nagbubukas ng control centre na nakalabas ang volume ng mga app: bawat output device na may sariling level, at sa ilalim nito ang mga app na tumutugtog sa device na iyon, bawat isa ay may sariling icon at level. Binabago pa rin ng mouse wheel sa ibabaw ng button ang volume ng system. Habang ginagamit lang ang control centre ng rustyfiles.",
+ "125e8b42": "Mga profile"
 }

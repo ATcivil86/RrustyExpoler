@@ -2847,5 +2847,6 @@
  "b229d62f": "Kada se promijeni jezik tipkovnice (Win+razmaknica, Alt+Shift ili na bilo koji drugi način), kratki naziv novog jezika na trenutak se prikazuje uz kursor teksta, ili uz pokazivač miša kada se kursor ne može pronaći.",
  "371f6a77": "Zvukovi sustava",
  "a6eabdbb": "Gumb za glasnoću otvara mješač aplikacija",
- "b10b3ed5": "Klik na gumb za glasnoću na Docku otvara kontrolni centar s proširenom glasnoćom aplikacija: svaki izlazni uređaj s vlastitom razinom, a ispod njega aplikacije koje reproduciraju na tom uređaju, svaka sa svojom ikonom i vlastitom razinom. Kotačić miša iznad gumba i dalje mijenja glasnoću sustava. Samo dok se koristi kontrolni centar rustyfilesa."
+ "b10b3ed5": "Klik na gumb za glasnoću na Docku otvara kontrolni centar s proširenom glasnoćom aplikacija: svaki izlazni uređaj s vlastitom razinom, a ispod njega aplikacije koje reproduciraju na tom uređaju, svaka sa svojom ikonom i vlastitom razinom. Kotačić miša iznad gumba i dalje mijenja glasnoću sustava. Samo dok se koristi kontrolni centar rustyfilesa.",
+ "125e8b42": "Profili"
 }

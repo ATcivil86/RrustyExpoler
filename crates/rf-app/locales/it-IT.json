@@ -2847,5 +2847,6 @@
  "b229d62f": "Quando la lingua della tastiera cambia (Win+Spazio, Alt+Maiusc o in qualsiasi altro modo), il nome breve della nuova lingua compare per un attimo accanto al cursore di testo, o accanto al puntatore del mouse quando il cursore non viene trovato.",
  "371f6a77": "Suoni di sistema",
  "a6eabdbb": "Il pulsante del volume apre il mixer delle app",
- "b10b3ed5": "Un clic sul pulsante del volume del Dock apre il centro di controllo con i volumi delle app espansi: ogni dispositivo di output con il proprio livello e, sotto, le app che riproducono su quel dispositivo, ciascuna con la sua icona e il proprio livello. La rotellina del mouse sul pulsante continua a cambiare il volume di sistema. Solo quando è in uso il centro di controllo di rustyfiles."
+ "b10b3ed5": "Un clic sul pulsante del volume del Dock apre il centro di controllo con i volumi delle app espansi: ogni dispositivo di output con il proprio livello e, sotto, le app che riproducono su quel dispositivo, ciascuna con la sua icona e il proprio livello. La rotellina del mouse sul pulsante continua a cambiare il volume di sistema. Solo quando è in uso il centro di controllo di rustyfiles.",
+ "125e8b42": "Profili"
 }

@@ -2847,5 +2847,6 @@
  "b229d62f": "Gdy zmienia się język klawiatury (Win+Spacja, Alt+Shift lub w inny sposób), krótka nazwa nowego języka pojawia się na chwilę obok kursora tekstowego albo obok wskaźnika myszy, gdy nie można znaleźć kursora.",
  "371f6a77": "Dźwięki systemowe",
  "a6eabdbb": "Przycisk głośności otwiera mikser aplikacji",
- "b10b3ed5": "Kliknięcie przycisku głośności w Docku otwiera centrum sterowania z rozwiniętą głośnością aplikacji: każde urządzenie wyjściowe z własnym poziomem, a pod nim aplikacje odtwarzające dźwięk na tym urządzeniu, każda z ikoną i własnym poziomem. Kółko myszy nad przyciskiem nadal zmienia głośność systemu. Tylko gdy używane jest centrum sterowania rustyfiles."
+ "b10b3ed5": "Kliknięcie przycisku głośności w Docku otwiera centrum sterowania z rozwiniętą głośnością aplikacji: każde urządzenie wyjściowe z własnym poziomem, a pod nim aplikacje odtwarzające dźwięk na tym urządzeniu, każda z ikoną i własnym poziomem. Kółko myszy nad przyciskiem nadal zmienia głośność systemu. Tylko gdy używane jest centrum sterowania rustyfiles.",
+ "125e8b42": "Profile"
 }

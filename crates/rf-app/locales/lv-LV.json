@@ -2847,5 +2847,6 @@
  "b229d62f": "Kad mainās tastatūras valoda (Win+Atstarpe, Alt+Shift vai jebkādā citā veidā), jaunās valodas īsais nosaukums uz brīdi parādās blakus teksta kursoram vai blakus peles rādītājam, ja kursoru nevar atrast.",
  "371f6a77": "Sistēmas skaņas",
  "a6eabdbb": "Skaļuma poga atver lietotņu mikseri",
- "b10b3ed5": "Noklikšķinot uz Dock skaļuma pogas, tiek atvērts vadības centrs ar izvērstu lietotņu skaļumu: katra izvades ierīce ar savu līmeni, un zem tās lietotnes, kas atskaņo šajā ierīcē, katra ar savu ikonu un savu līmeni. Peles ritenītis virs pogas joprojām maina sistēmas skaļumu. Tikai tad, kad tiek izmantots rustyfiles vadības centrs."
+ "b10b3ed5": "Noklikšķinot uz Dock skaļuma pogas, tiek atvērts vadības centrs ar izvērstu lietotņu skaļumu: katra izvades ierīce ar savu līmeni, un zem tās lietotnes, kas atskaņo šajā ierīcē, katra ar savu ikonu un savu līmeni. Peles ritenītis virs pogas joprojām maina sistēmas skaļumu. Tikai tad, kad tiek izmantots rustyfiles vadības centrs.",
+ "125e8b42": "Profili"
 }
