@@ -101,6 +101,9 @@ impl Machine {
 /// 45 % in the light one. While there is no glass (starting, failed) it is a plain panel, dark `0x1C1C1E` at 82 % and light
 /// `0xF5F5F7` at 86 %: a popup is never see-through with nothing behind it.
 pub fn panel_fill(dark: bool, fallback: bool) -> gpui_kit::Hsla {
+    // the Dock's "solid background" switch is the panels' too (it was the islands' alone: the Start panel stayed see-through)
+    let solid = crate::dock::look::plain();
+    let fallback = fallback || solid;
     let (rgb, a) = match (dark, fallback) {
         (true, true) => (0x1C1C1E, 0.82),
         (false, true) => (0xF5F5F7, 0.86),
@@ -109,7 +112,12 @@ pub fn panel_fill(dark: bool, fallback: bool) -> gpui_kit::Hsla {
     };
     let mut c: gpui_kit::Hsla = gpui_kit::rgb(rgb).into();
     // where Windows has no materials the plain panel is all there ever is, with nothing blurred behind it: opaque, so that it reads
-    c.a = if fallback && !crate::settings::materials_available() { 1.0 } else { a };
+    c.a = if solid || (fallback && !crate::settings::materials_available()) { 1.0 } else { a };
+    // the Dock's veil lies over a panel's glass as it does over an island's
+    let veil = crate::dock::look::veil() * 0.95;
+    if veil > 0.0 {
+        c.a = 1.0 - (1.0 - c.a) * (1.0 - veil);
+    }
     c
 }
 

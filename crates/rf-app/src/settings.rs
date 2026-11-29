@@ -1227,6 +1227,10 @@ pub struct Settings {
     pub dock_autohide_desktop: bool,
     /// The dock's islands on a solid fill instead of the glass (off; issue 113).
     pub dock_opaque: bool,
+    /// How strongly the dock's islands and panels are veiled, 0 to 100 (0: the glass as it is): a layer of the theme's own tone over the
+    /// glass, so that what is on the dock reads on a busy wallpaper. The Start panel, the control centre and the other panels have it
+    /// too, so that the dock is one look. `dock_opaque` is the same thing at its end: nothing is see-through.
+    pub dock_veil: u8,
     /// The glass's tone follows what is behind it (on): light glass with dark text over a bright page. Off: the theme alone decides,
     /// glass or not (issue 388: "the dark theme randomly resets to light" over a bright window).
     pub dock_adaptive_tone: bool,
@@ -1619,6 +1623,7 @@ impl Default for Settings {
             dock_autohide_windows: false,
             dock_autohide_desktop: false,
             dock_opaque: false,
+            dock_veil: 0,
             dock_adaptive_tone: true,
             dock_performance: false,
             dock_show_desktop: false,
@@ -1689,6 +1694,12 @@ static ICON_THEME: AtomicU8 = AtomicU8::new(0);
 static ICON_PACK: std::sync::OnceLock<parking_lot::RwLock<String>> = std::sync::OnceLock::new();
 /// The surface value (0..=100) the palette reads on every call, cheaper than the settings struct.
 static HG_SURFACE: AtomicU8 = AtomicU8::new(HG_DEFAULT[4]);
+static DOCK_VEIL: AtomicU8 = AtomicU8::new(0);
+
+/// The dock's veil (`Settings::dock_veil`) as a fraction, in the Dock's process only: the other processes' popups keep their own look.
+pub fn dock_veil() -> f32 {
+    if crate::background::DOCK_PROCESS.load(Ordering::Relaxed) { f32::from(DOCK_VEIL.load(Ordering::Relaxed).min(100)) / 100.0 } else { 0.0 }
+}
 static SOLID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static HOME_RECENT_OWN_MENU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static WINDOWS_PLACEHOLDER_ICONS: AtomicU8 = AtomicU8::new(0);
@@ -2103,6 +2114,7 @@ impl Settings {
         SCROLLBAR_ALWAYS.store(self.scrollbar_always, Ordering::Relaxed);
         // HyperGlass: the engine redraws every glass window once when the look changes, and does nothing for the same look again
         HG_SURFACE.store(self.hg_surface.min(100), Ordering::Relaxed);
+        DOCK_VEIL.store(self.dock_veil.min(100), Ordering::Relaxed);
         rf_win::glass::set_look(self.hyperglass_look());
         rf_win::glass::set_freeze_when_behind(self.hg_freeze_behind);
         gpui_windows::SMOOTH_SCROLL.store(self.smooth_scroll, Ordering::Relaxed);
