@@ -230,6 +230,25 @@ impl TrayState {
         }
         changed
     }
+
+    /// An icon of the overflow panel was let go on another icon's cell of the same panel: it takes that cell's place, and the others
+    /// make room (a dragged icon only went into the panel or out of it until now, never to another place in it). The panel is the
+    /// strip's icons that did not fit, then the hidden ones, so the list the cell is in says where the icon is put.
+    fn move_onto(&mut self, icon: usize, onto: usize) -> bool {
+        if icon == onto {
+            return false;
+        }
+        let arr = self.order.arrange(&self.ids);
+        let hidden = arr.hidden_list();
+        let (dest, at) = match hidden.iter().position(|&i| i == onto) {
+            Some(p) => (Dest::Hidden, p),
+            None => match arr.strip().iter().position(|&i| i == onto) {
+                Some(p) => (Dest::Strip, p),
+                None => return false,
+            },
+        };
+        self.move_icon(icon, dest, at)
+    }
 }
 
 /// The picture the toolkit draws: its images hold blue first, the host's pixels have red first.
@@ -888,7 +907,7 @@ fn poll_once(cx: &mut App) -> bool {
             end_press(cx);
             if dragged {
                 if let Some(target) = drop_target_at(cursor, cx) {
-                    drop_icon(key, target, cx);
+                    drop_icon(key, target, cursor, cx);
                 }
             } else {
                 finish_click(&ps, cursor, cx);
@@ -922,10 +941,24 @@ fn drop_target_at(cursor: (i32, i32), cx: &App) -> Option<DropTarget> {
 }
 
 /// A dragged icon was let go on `target`: the order changes (and is written) when that moves something.
-fn drop_icon(key: IconKey, target: DropTarget, cx: &mut App) {
+fn drop_icon(key: IconKey, target: DropTarget, cursor: (i32, i32), cx: &mut App) {
     let Some(st) = cx.try_global::<TrayState>() else { return };
     let Some(icon) = st.index_of(key) else { return };
     let in_overflow = st.lay.overflow.contains(&icon);
+    // an icon of the panel let go on another cell of the panel: it takes that place (the tray can be arranged from inside the panel)
+    if in_overflow && target == DropTarget::Overflow {
+        let onto = (0..st.lay.overflow.len())
+            .find(|&k| source_rect(Source::Overflow(k), cx).is_some_and(|r| r.contains(cursor.0, cursor.1)))
+            .and_then(|k| st.lay.overflow.get(k).copied());
+        if let Some(onto) = onto {
+            let changed = cx.update_global::<TrayState, _>(|s, _| s.move_onto(icon, onto));
+            if changed {
+                save_order(cx);
+                after_change(cx);
+            }
+        }
+        return;
+    }
     let Some((dest, at)) = ts::drop_move(&st.lay.visible, icon, in_overflow, target, ts::capacity(st.limit)) else { return };
     let changed = cx.update_global::<TrayState, _>(|s, _| s.move_icon(icon, dest, at));
     if changed {
