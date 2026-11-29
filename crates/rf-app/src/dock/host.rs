@@ -2089,6 +2089,8 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
     }
     // the thin dock follows its switch (see thin.rs)
     super::thin::on_settings(cx);
+    // the language at the caret follows its switch (see lang_hint.rs)
+    super::lang_hint::on_settings(cx);
     cx.refresh_windows();
     // (the taskbar's hide may just have been switched: the slow watch would see it too)
     super::corners::refresh(cx);
@@ -2185,6 +2187,7 @@ pub fn shutdown(cx: &mut App) {
     // the desktop cover goes next: its windows close and Explorer's desktop is simply visible again
     crate::shell::cover::stop(cx);
     super::thin::shutdown(cx);
+    super::lang_hint::shutdown(cx);
     super::panel::shutdown(cx);
     rf_win::dock::system::watch_all_monitors(false);
     host.secondary_watch = None;
@@ -2385,6 +2388,8 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
     super::bin_feed::start(cx);
     // the thin dock (the setting's switch; nothing runs when it is off)
     super::thin::start(cx);
+    // the input language at the caret when it is switched (the setting's switch; nothing runs when it is off)
+    super::lang_hint::start(cx);
     // The other programs' tray icons (nothing at all without a tray source: see tray_source.rs). After the setup job above has been queued:
     // the strip asks for a wider right island at once, and that placement must come after the first one, which was worked out for the
     // island without a strip and would otherwise be the last word.

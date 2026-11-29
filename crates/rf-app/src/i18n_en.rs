@@ -2843,4 +2843,6 @@ pub const EN: &[(&str, &str)] = &[
     ("Küçük resimlerde uygulamanın simgesi", "The app's icon on thumbnails"),
     ("Izgarada küçük resmin köşesinde, dosyayı açan uygulamanın küçük simgesi", "In the grid, the small icon of the app that opens the file, in the corner of its thumbnail"),
     ("Yeni sekme  (Ctrl+T) · sağ tık: tüm sekmeler", "New tab  (Ctrl+T) · right-click: all tabs"),
+    ("Dil değişince göster", "Show the language when it changes"),
+    ("Klavye dili değişince (Win+Boşluk, Alt+Shift ya da başka bir yolla) yeni dilin kısa adı bir anlığına yazı imlecinin yanında, imleç bulunamazsa fare işaretçisinin yanında görünür.", "When the keyboard language changes (Win+Space, Alt+Shift or any other way), the new language's short name shows for a moment next to the text cursor, or next to the mouse pointer when the cursor cannot be found."),
 ];

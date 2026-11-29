@@ -1294,6 +1294,10 @@ pub struct Settings {
     pub dock_status_order: Vec<String>,
     /// Which of those buttons the user hid (the same keys); empty: all are shown.
     pub dock_status_hidden: Vec<String>,
+    /// When the input language is switched in the window the user types in, its short name ("ENG", "RUS") shows for a moment next to
+    /// the text caret, or the pointer when the window has no caret to find, as on a Mac (off; `dock/lang_hint.rs`). The dock shows it:
+    /// nothing runs while the dock is off.
+    pub dock_language_hint: bool,
     /// The left and the right island are as tall as the middle one (off: they are lower, as they always were). While the dock is thin
     /// under a maximised window all three are the thin height either way.
     pub dock_side_tall: bool,
@@ -1741,6 +1745,7 @@ impl Default for Settings {
             dock_own_notifications: true,
             dock_status_order: Vec::new(),
             dock_status_hidden: Vec::new(),
+            dock_language_hint: false,
             dock_side_tall: false,
             dock_autohide: crate::dock::hide_pref::DockHide::Shown,
             dock_autohide_windows: false,
@@ -2947,6 +2952,18 @@ mod dock_tests {
 dock_own_notifications = 3
 ").unwrap();
         assert!(wrong.dock_own_calendar && wrong.dock_own_notifications, "wrong values fall back to the default");
+    }
+
+    /// The language shown at the caret is new behaviour: off by default and for a file from before it, and on survives a save.
+    #[test]
+    fn the_language_at_the_caret_is_off_unless_asked_for() {
+        assert!(!Settings::default().dock_language_hint);
+        assert!(!Settings::parse_lenient("theme = \"dark\"
+").unwrap().dock_language_hint, "a file from before it: off");
+        let on = Settings { dock_language_hint: true, ..Default::default() };
+        assert!(Settings::parse_lenient(&toml::to_string_pretty(&on).unwrap()).unwrap().dock_language_hint);
+        assert!(!Settings::parse_lenient("dock_language_hint = \"yes\"
+").unwrap().dock_language_hint, "a wrong value: off");
     }
 
     /// The weather from the PC's position is a mode nobody gets without asking: off by default, off for a file from before it, and a

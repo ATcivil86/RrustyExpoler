@@ -40,6 +40,7 @@
 //! | `winops` | a window's title, minimised or not, a posted request to close it | - |
 //! | `tray_order` | the tray strip's order and hidden set (`tray-order.json`): an icon is known by its GUID or its program and id, never by its tip; the file form | all of it |
 //! | `tray_strip` | the tray strip and its overflow panel: how many cells fit, where each lies, where a dragged icon lands, which click a pointer or key means, the keyboard's walk | all of it |
+//! | `lang_hint` | the input language shown where the user types when it was switched: a switch told from a focus change, the caret (Win32, then the one magnifiers get), where the sign goes, its fade | the rules, the placing |
 //! | `tray_tip` | a tray icon's tooltip: the 400 ms dwell, swap and close rules, the text's cleaning, its window's size and place | all of it |
 //! | `size_live` | the dock's size as a slider value (%75 to %150): the range, old names and numbers, the percent text, the message the settings window sends while it is dragged, what a drag redoes and what waits for the release, the dock's once-a-frame pacing | all of it |
 //! | `size` | the dock's size setting: the four sizes (0.85, 1.0, 1.2, 1.4) and the one product, the monitor's scale times the size, that every pure layout function takes in place of the monitor's scale | all of it |
@@ -93,6 +94,7 @@ pub mod iconpick;
 pub mod icons;
 pub mod identity;
 pub mod island;
+pub mod lang_hint;
 pub mod launch;
 pub mod layout;
 pub mod magnify;
