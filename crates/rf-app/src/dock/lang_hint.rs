@@ -21,6 +21,8 @@
 //! system calls as the right island's look; every few seconds only, while the user has one layout). The caret is read only for a
 //! switch. With the setting off nothing runs.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
@@ -48,8 +50,9 @@ struct Made {
 
 struct HintHost {
     on: bool,
-    /// Bumped whenever the looking starts or stops: a worker of an earlier one ends.
-    looking: u64,
+    /// Bumped whenever the looking starts or stops (the setting, the dock's end): a worker of an earlier one ends. Shared with the
+    /// worker, which looks at it before every reading: switched off, it stops at once and asks no program for its caret any more.
+    looking: Arc<AtomicU64>,
     made: Option<Made>,
     /// Bumped at every showing: the fade of an earlier one stops.
     shown: u64,
@@ -60,7 +63,7 @@ impl Global for HintHost {}
 /// The dock starts: the looking begins if the setting is on.
 pub fn start(cx: &mut App) {
     if !cx.has_global::<HintHost>() {
-        cx.set_global(HintHost { on: false, looking: 0, made: None, shown: 0 });
+        cx.set_global(HintHost { on: false, looking: Arc::new(AtomicU64::new(0)), made: None, shown: 0 });
     }
     on_settings(cx);
 }
@@ -74,10 +77,10 @@ pub fn on_settings(cx: &mut App) {
     }
     let h = cx.global_mut::<HintHost>();
     h.on = want;
-    h.looking += 1;
-    let looking = h.looking;
+    let looking = h.looking.fetch_add(1, Ordering::AcqRel) + 1;
+    let live = h.looking.clone();
     if want {
-        watch(looking, cx);
+        watch(looking, live, cx);
     } else {
         hide(cx);
     }
@@ -94,13 +97,14 @@ pub fn shutdown(cx: &mut App) {
         return;
     }
     let host = cx.remove_global::<HintHost>();
+    host.looking.fetch_add(1, Ordering::AcqRel);
     if let Some(m) = host.made {
         let _ = m.handle.update(cx, |_, window, _| window.remove_window());
     }
 }
 
 fn still_looking(looking: u64, cx: &App) -> bool {
-    cx.try_global::<HintHost>().is_some_and(|h| h.on && h.looking == looking)
+    cx.try_global::<HintHost>().is_some_and(|h| h.on && h.looking.load(Ordering::Acquire) == looking)
 }
 
 /// A switch that was seen, with what the sign needs: the name, where it goes, and that place's monitor.
@@ -111,17 +115,21 @@ struct Seen {
 }
 
 /// The looking: a worker reads the keyboard and comes back with a switch (or after [`ROUND`], to ask whether it is still wanted).
-fn watch(looking: u64, cx: &mut App) {
+fn watch(looking: u64, live: Arc<AtomicU64>, cx: &mut App) {
     cx.spawn(async move |cx| {
         let t0 = Instant::now();
         let mut switches = SwitchWatch::new();
         loop {
-            let timers = cx.background_executor().clone();
+            let (timers, live) = (cx.background_executor().clone(), live.clone());
             let (back, seen) = cx
                 .background_executor()
                 .spawn(async move {
                     let began = Instant::now();
                     loop {
+                        // (switched off, or the dock is ending: no more reading, no program asked for its caret)
+                        if live.load(Ordering::Acquire) != looking {
+                            return (switches, None);
+                        }
                         let layouts = rf_win::inputlang::layouts().len();
                         let reading = if layouts >= 2 { rules::read() } else { None };
                         if let Some(layout) = switches.see(t0.elapsed().as_millis() as u64, layouts, reading) {

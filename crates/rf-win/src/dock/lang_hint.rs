@@ -12,6 +12,10 @@
 //! * A window that has just got the keyboard is given [`SETTLE_MS`] before a change of its layout counts. With one input method for
 //!   every window (Windows' default), a thread takes up the layout chosen elsewhere only when its window is activated, a moment after
 //!   the focus moved: read in that moment, the new window's layout changes under the same window, and that is still the focus change.
+//! * A thread that is busy when its window gets the keyboard (Office, Visual Studio, Photoshop at work) takes up that layout later
+//!   than [`SETTLE_MS`], up to a few seconds. So the FIRST change of a new window's layout, within [`PICKUP_MS`] of it getting the
+//!   keyboard, TO the layout the window before it had, is that pick-up too, however late it comes. What is given up: going to a
+//!   window and switching it, within those two seconds, to the language of the window just left shows nothing.
 //! * A reading whose window in front is a PASSING one (another program's always-on-top tool window: a shell flyout, a switcher) is
 //!   left out, as a reading with no window in front is: the window that had the keyboard before it is still the one compared. If
 //!   Windows' own language flyout (Win+Space) takes the front while it is up, the switch is still seen in the window the user went
@@ -20,9 +24,10 @@
 //! WHERE IT GOES. Next to the text caret of the window with the keyboard, the way macOS puts it: under the caret, or above it at the
 //! bottom of the screen. The caret is the one Win32 keeps for the window's thread (`GetGUIThreadInfo`), read in that window's own DPI
 //! context and turned into device px with the system's own conversion (a program that is not DPI aware reports its caret in its own
-//! scaled coordinates). Many programs (browsers, Electron, newer toolkits) keep no Win32 caret; most of them give the caret to the
-//! accessibility interface that magnifiers follow (`OBJID_CARET`, MSAA), which is asked next: one call into the program, only when a
-//! switch was seen. A caret that is empty or lies outside its window is not believed. Without one the pointer stands in: the user's
+//! scaled coordinates). Many programs keep no Win32 caret; some give the caret to the accessibility interface that magnifiers follow
+//! (`OBJID_CARET`, MSAA), which is asked next: one call into the program, only when a switch was seen, on a thread of its own and
+//! waited for 150 ms at most (`ask_magnifier_caret`). Chromium's windows (browsers, Electron) are not asked: answering it turns their
+//! accessibility on (`asks_magnifier_caret`). A caret that is empty or lies outside its window is not believed. Without one the pointer stands in: the user's
 //! eyes are often there too. UI Automation's text pattern was weighed and left out: it needs a COM client of its own, a walk to the
 //! focused element and its text range for every switch, and its calls into a program that hangs wait for many seconds.
 //!
@@ -34,6 +39,9 @@ use super::system::MonitorInfo;
 
 /// How long a window that has just got the keyboard is given before a change of its layout is a switch (see the module docs).
 pub const SETTLE_MS: u64 = 400;
+/// How long after a window got the keyboard its first change to the layout of the window before it is taken for a late pick-up of that
+/// layout, not a switch (see the module docs).
+pub const PICKUP_MS: u64 = 2_000;
 /// How long the sign stays fully visible, then how long it takes to fade out.
 pub const HOLD_MS: u64 = 900;
 pub const FADE_MS: u64 = 250;
@@ -63,6 +71,9 @@ struct Held {
     layout: isize,
     /// When this window got the keyboard (ms on the caller's clock).
     since: u64,
+    /// The layout the window before it had when the keyboard left it, until this window's layout first changes: what a late pick-up
+    /// changes it to.
+    before: Option<isize>,
 }
 
 /// Tells a switch of the input language from a focus change (pure; the rules are the module docs').
@@ -85,20 +96,23 @@ impl SwitchWatch {
         if layouts != self.layouts {
             // the first reading, or a layout added or removed: only learnt
             self.layouts = layouts;
-            self.last = reading.map(|r| Held { window: r.window, layout: r.layout, since: now_ms });
+            self.last = reading.map(|r| Held { window: r.window, layout: r.layout, since: now_ms, before: None });
             return None;
         }
         let r = reading?;
         let Some(last) = self.last.as_mut().filter(|l| l.window == r.window) else {
             // another window has the keyboard: its language may differ, and that is not a switch
-            self.last = Some(Held { window: r.window, layout: r.layout, since: now_ms });
+            let before = self.last.map(|l| l.layout).filter(|l| *l != r.layout);
+            self.last = Some(Held { window: r.window, layout: r.layout, since: now_ms, before });
             return None;
         };
         if last.layout == r.layout {
             return None;
         }
+        let waited = now_ms.saturating_sub(last.since);
+        let picked_up = last.before.take() == Some(r.layout) && waited < PICKUP_MS;
         last.layout = r.layout;
-        (layouts >= 2 && now_ms.saturating_sub(last.since) >= SETTLE_MS).then_some(r.layout)
+        (layouts >= 2 && waited >= SETTLE_MS && !picked_up).then_some(r.layout)
     }
 }
 
@@ -208,16 +222,11 @@ pub fn read() -> Option<Reading> {
 }
 
 /// Where the caret of `window` (the window with the keyboard, from [`read`]) is on the screen, device px: the Win32 caret of its
-/// thread, else the one it gives magnifiers. `None` when it has neither that can be believed. Calls into the program (the second
-/// way): for a worker thread.
+/// thread, else the one it gives magnifiers. `None` when it has neither that can be believed, or the program did not answer within
+/// [`ASK_WAIT`]. Waits at most that long: for a worker thread.
 pub fn caret(window: isize) -> Option<Rect> {
-    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
     let _aware = super::system::aware_thread();
-    let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(hwnd_of(window), Some(&mut pid as *mut u32)) };
-    // (this process's own windows are not sent the request: the caller is a worker of the same process, and its toolkit's
-    // accessibility would be woken for it)
-    win32_caret(window).or_else(|| (pid != std::process::id()).then(|| magnifier_caret(window)).flatten())
+    win32_caret(window).or_else(|| asks_magnifier_caret(window).then(|| ask_magnifier_caret(window)).flatten())
 }
 
 /// The thread's Win32 caret. Read in the window's own DPI context, so that the caret, its window's client origin and the conversion to
@@ -252,17 +261,96 @@ fn win32_caret(window: isize) -> Option<Rect> {
     }
 }
 
-/// The caret a program gives magnifiers and screen readers (`OBJID_CARET`: Chromium and Electron windows, among others), in screen
-/// coordinates. One request into the program.
+/// Whether a window is one of Chromium's (Chrome, Edge, Electron programs such as VS Code, Teams, Discord): the top-level frame or
+/// the web content's own window.
+pub fn chromium_class(class: &str) -> bool {
+    class.starts_with("Chrome_WidgetWin_") || class == "Chrome_RenderWidgetHostHWND"
+}
+
+/// Whether the caret magnifiers get is asked of `window` and its program at all.
+///
+/// NOT THIS PROCESS'S windows: the request would be answered by this process's own toolkit, whose accessibility it would wake.
+///
+/// NOT CHROMIUM'S (Chrome, Edge and every Electron program). Read in Chromium's source (2026-11): the window answers `WM_GETOBJECT`
+/// with `OBJID_CARET` by handing out its caret object and nothing more (`HWNDMessageHandler::OnGetObject`,
+/// `LegacyRenderWidgetHostHWND::OnGetObject`; it is the `OBJID_CLIENT` and UI Automation requests that note an accessibility client),
+/// but the caret's `accLocation` (`AXPlatformNodeWin::accLocation`) calls `AXPlatform::OnMinimalPropertiesUsed`, which turns on
+/// `AXMode::kNativeAPIs` for the whole browser (`BrowserAccessibilityStateImpl::OnMinimalPropertiesUsed`) for the rest of its session.
+/// An Electron program hears of that as accessibility support turned on (VS Code then asks "Are you using a screen reader?"), and
+/// every Chromium program does the work of accessibility nobody asked for. Chromium keeps its caret for magnifiers only there, so a
+/// Chromium window gets the sign at the pointer.
+fn asks_magnifier_caret(window: isize) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetClassNameW, GetWindowThreadProcessId};
+    let h = hwnd_of(window);
+    let class_of = |w: HWND| {
+        let mut buf = [0u16; 64];
+        let n = unsafe { GetClassNameW(w, &mut buf) };
+        String::from_utf16_lossy(&buf[..n.max(0) as usize])
+    };
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid as *mut u32)) };
+    pid != 0 && pid != std::process::id() && !chromium_class(&class_of(h)) && !chromium_class(&class_of(unsafe { GetAncestor(h, GA_ROOT) }))
+}
+
+/// How long a worker waits for the program to say where its caret is (a request into a program whose window does not answer would
+/// otherwise wait for as long as it hangs).
+pub const ASK_WAIT: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// A request to the caret thread: the window, and where its answer goes.
+type Ask = (isize, std::sync::mpsc::SyncSender<Option<Rect>>);
+
+/// The caret thread's requests; `None` when the thread could not be started.
+static ASKS: std::sync::OnceLock<Option<std::sync::Mutex<std::sync::mpsc::Sender<Ask>>>> = std::sync::OnceLock::new();
+/// A request is with the caret thread and has not been answered yet.
+static ASKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// [`magnifier_caret`] on the caret thread, waited for at most [`ASK_WAIT`].
+///
+/// WHY A THREAD OF ITS OWN (`rf-caret`). The request goes into the other program and is answered by ITS user-interface thread: a program
+/// that hangs (VS Code, a browser at work) keeps the asking thread for as long as it hangs. And the request needs COM: initialised on
+/// one of the app's pool threads it would stay there in the multithreaded apartment, and a later job on that thread that needs the
+/// single-threaded one (the shell's calls) would be refused. So one long-lived thread initialises COM once and asks; the worker waits
+/// for its answer a short while and then takes the pointer. One request at a time: while one hangs nothing more is asked (no queue of
+/// requests to a program that does not answer), and the pointer stands in until it has come back.
+fn ask_magnifier_caret(window: isize) -> Option<Rect> {
+    use std::sync::atomic::Ordering;
+    let asks = ASKS
+        .get_or_init(|| {
+            let (tx, rx) = std::sync::mpsc::channel::<Ask>();
+            let started = std::thread::Builder::new().name("rf-caret".into()).spawn(move || {
+                let _aware = super::system::aware_thread();
+                unsafe {
+                    let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+                }
+                while let Ok((window, answer)) = rx.recv() {
+                    let caret = magnifier_caret(window);
+                    ASKING.store(false, Ordering::Release);
+                    let _ = answer.try_send(caret);
+                }
+            });
+            started.map_err(|e| log::warn!("dock: the caret thread did not start: {e}")).ok().map(|_| std::sync::Mutex::new(tx))
+        })
+        .as_ref()?;
+    if ASKING.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        return None;
+    }
+    let (answer, answered) = std::sync::mpsc::sync_channel(1);
+    if asks.lock().unwrap_or_else(|p| p.into_inner()).send((window, answer)).is_err() {
+        ASKING.store(false, Ordering::Release);
+        return None;
+    }
+    answered.recv_timeout(ASK_WAIT).ok().flatten()
+}
+
+/// The caret a program gives magnifiers and screen readers (`OBJID_CARET`), in screen coordinates. One request into the program: only
+/// on the caret thread ([`ask_magnifier_caret`]), which has COM.
 fn magnifier_caret(window: isize) -> Option<Rect> {
-    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
     use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::UI::Accessibility::{AccessibleObjectFromWindow, IAccessible};
     use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, OBJID_CARET};
     use windows::core::Interface;
     let h = hwnd_of(window);
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let mut raw: *mut core::ffi::c_void = std::ptr::null_mut();
         AccessibleObjectFromWindow(h, OBJID_CARET.0 as u32, &IAccessible::IID, &mut raw).ok()?;
         if raw.is_null() {
@@ -343,6 +431,29 @@ mod tests {
         assert_eq!(w.see(1_000 + SETTLE_MS - 1, 2, at(2, RUS)), None);
         // after the settling time a change is the user's
         assert_eq!(w.see(1_000 + SETTLE_MS + 500, 2, at(2, ENG)), Some(ENG));
+    }
+
+    #[test]
+    fn a_pick_up_after_600_ms_shows_nothing() {
+        let mut w = SwitchWatch::new();
+        w.see(0, 2, at(1, RUS));
+        // a busy program gets the keyboard and takes up RUS only 600 ms later
+        assert_eq!(w.see(1_000, 2, at(2, ENG)), None);
+        assert_eq!(w.see(1_600, 2, at(2, RUS)), None, "the layout of the window before: a late pick-up");
+        // the next change is the user's, however soon
+        assert_eq!(w.see(1_700, 2, at(2, ENG)), Some(ENG));
+    }
+
+    #[test]
+    fn only_the_first_change_to_the_layout_before_counts_as_a_pick_up_and_only_for_a_while() {
+        let mut w = SwitchWatch::new();
+        w.see(0, 3, at(1, RUS));
+        w.see(1_000, 3, at(2, ENG));
+        assert_eq!(w.see(1_600, 3, at(2, UKR)), Some(UKR), "another layout than the window before had: a switch");
+        assert_eq!(w.see(1_800, 3, at(2, RUS)), Some(RUS), "the pick-up is only ever the first change");
+        // a window whose layout first changes after the pick-up time: a switch, to any layout
+        w.see(5_000, 3, at(3, ENG));
+        assert_eq!(w.see(5_000 + PICKUP_MS, 3, at(3, RUS)), Some(RUS));
     }
 
     #[test]
@@ -429,6 +540,17 @@ mod tests {
         assert!(!caret_believable(Rect::from_xywh(300, 300, 1, 0), win), "no height");
         assert!(!caret_believable(Rect::from_xywh(0, 0, 1, 18), win), "outside its window");
         assert!(!caret_believable(Rect::from_xywh(300, 300, 1, 18), Rect::new(0, 0, 0, 0)), "a window with no size");
+    }
+
+    #[test]
+    fn chromium_windows_are_known_by_their_class() {
+        assert!(chromium_class("Chrome_WidgetWin_1"), "Chrome, Edge, an Electron program's frame");
+        assert!(chromium_class("Chrome_WidgetWin_0"));
+        assert!(chromium_class("Chrome_RenderWidgetHostHWND"), "the web content's own window");
+        assert!(!chromium_class("Notepad"));
+        assert!(!chromium_class("MozillaWindowClass"));
+        assert!(!chromium_class("Chrome_Something"));
+        assert!(!chromium_class(""));
     }
 
     #[test]
