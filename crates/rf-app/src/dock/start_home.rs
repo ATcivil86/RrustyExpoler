@@ -19,6 +19,15 @@ use crate::dock::cc_model::Words;
 /// The account picture's size on the screen.
 const AVATAR: f32 = 28.0;
 
+/// What a place of the classic Start menu does.
+#[derive(Clone, Copy)]
+enum ClassicSide {
+    /// A folder, a tool or a shell address the shell opens.
+    Shell(&'static str),
+    /// Windows' Settings.
+    Settings,
+}
+
 /// A recommended entry as the panel draws it: what it opens and its second line, worked out when the reading came.
 #[derive(Clone)]
 pub(super) struct RecEntry {
@@ -158,7 +167,7 @@ impl StartView {
     // ------------------------------------------------------------------ the buttons that change the page
 
     /// "Tümü" (home to all apps) or "Geri" (back): a small soft button with a chevron and a keyboard stop.
-    fn page_button(&self, id: &'static str, label: &'static str, back: bool, pal: Palette, theme: ThemePalette, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn page_button(&self, id: &'static str, label: &'static str, back: bool, pal: Palette, theme: ThemePalette, cx: &mut Context<Self>) -> Stateful<Div> {
         let (hover, pressed, ring) = (pal.hover_fill().hsla(), pal.pressed_fill().hsla(), theme.accent);
         let secondary = pal.text_secondary().hsla();
         let target = if back { Page::Home } else { Page::All };
@@ -419,6 +428,123 @@ impl StartView {
             .child(grid)
             .children(recommended)
             .into_any_element()
+    }
+
+    // ------------------------------------------------------------------ the classic menu
+
+    /// The classic Start menu (Settings > Dock > "Klasik Başlat menüsü"), as StartAllBack has it: the pinned apps as a list at the
+    /// left with "Tüm uygulamalar" under it, the places at the right. It shows the pins the grid has (the same file, the same menu on a
+    /// right click); the grid's bookkeeping (`layout`, the page) is kept as the home page has it, for the keyboard.
+    pub(super) fn render_classic(&mut self, pal: Palette, theme: ThemePalette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if !self.apps_ready {
+            let text = if self.apps_failed && !self.loading { t!("Uygulama listesi okunamadı. Yeniden denemek için paneli kapatıp açın.") } else { t!("Uygulamalar yükleniyor…") };
+            return div().px(px(PAD)).text_color(pal.text_secondary().hsla()).child(text).into_any_element();
+        }
+        let (secondary, hover, sel_fill) = (pal.text_secondary().hsla(), pal.hover_fill().hsla(), theme.selection);
+        let panel_h = f32::from(window.viewport_size().height) - crate::dock::grow_host::extra_bottom(cx) + crate::dock::grow_host::own_row_given_up(cx);
+        self.layout = page::home_layout(page::page_room(panel_h, self.notice.is_some()), self.pin_cells.len(), 0);
+        self.grid_page = page::clamp_page(self.grid_page, self.layout.pages);
+        if let Some(Spot::Rec(_)) = self.spot {
+            self.spot = None;
+        }
+
+        // ---- the pinned apps, one under the other
+        let apps: Vec<(usize, AppEntry)> = (0..self.pin_cells.len()).filter_map(|i| self.pin_cells.get(i).and_then(|&a| self.apps.get(a)).cloned().map(|app| (i, app))).collect();
+        let mut list = v_flex().id("classic-pins").flex_1().min_h_0().overflow_y_scroll();
+        if apps.is_empty() {
+            list = list.child(div().min_h(px(44.)).flex().items_center().px(px(10.)).text_color(secondary).child(t!("Henüz sabitlenmiş uygulama yok. Bir uygulamaya sağ tıklayıp (ya da Menü tuşuna basıp) “Başlat'a sabitle”yi seçin.")));
+        }
+        for (i, app) in apps {
+            let selected = self.spot == Some(Spot::Pin(i));
+            let icon = self.app_picture(&app, 24.0, pal, cx);
+            let (a1, a2) = (app.clone(), app.clone());
+            list = list.child(
+                h_flex()
+                    .id(("classic-pin", i))
+                    .relative()
+                    .h(px(ROW_H))
+                    .flex_shrink_0()
+                    .px(px(10.))
+                    .gap_3()
+                    .items_center()
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .when(selected, |d| d.bg(sel_fill).child(theme::selection_pill(&theme)))
+                    .when(!selected, |d| d.hover(move |s| s.bg(hover)))
+                    .child(icon)
+                    .child(div().flex_1().min_w_0().truncate().text_sm().child(app.name.clone()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.click_allowed() {
+                            this.launch_app(a1.clone(), cx)
+                        }
+                    }))
+                    .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.open_menu(a2.clone(), ev.position, cx))),
+            );
+        }
+        let all = h_flex()
+            .id("classic-all")
+            .h(px(ROW_H))
+            .flex_shrink_0()
+            .px(px(10.))
+            .gap_3()
+            .items_center()
+            .rounded(px(8.))
+            .cursor_pointer()
+            .hover(move |s| s.bg(hover))
+            .child(Icon::new(L::ChevronRight).size(px(16.)).text_color(secondary))
+            .child(div().text_sm().child(t!("Tüm uygulamalar")))
+            .on_click(cx.listener(|this, _, window, cx| this.set_page(Page::All, window, cx)));
+
+        // ---- the places, at the right
+        let places: [(&'static str, L, ClassicSide); 8] = [
+            (t!("Belgeler"), L::FileText, ClassicSide::Shell("shell:Personal")),
+            (t!("Resimler"), L::Image, ClassicSide::Shell("shell:My Pictures")),
+            (t!("Müzik"), L::Music, ClassicSide::Shell("shell:My Music")),
+            (t!("İndirilenler"), L::Download, ClassicSide::Shell("shell:Downloads")),
+            (t!("Bu bilgisayar"), L::Monitor, ClassicSide::Shell("shell:MyComputerFolder")),
+            (t!("Denetim Masası"), L::SlidersHorizontal, ClassicSide::Shell("control.exe")),
+            (t!("Ayarlar"), L::Settings, ClassicSide::Settings),
+            (t!("Çalıştır"), L::Play, ClassicSide::Shell("shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}")),
+        ];
+        let mut side = v_flex().w(px(180.)).flex_shrink_0().h_full().pl(px(8.)).border_l_1().border_color(pal.separator().hsla());
+        for (i, (label, icon, what)) in places.into_iter().enumerate() {
+            side = side.child(
+                h_flex()
+                    .id(("classic-place", i))
+                    .h(px(36.))
+                    .flex_shrink_0()
+                    .px(px(10.))
+                    .gap_3()
+                    .items_center()
+                    .rounded(px(8.))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .child(Icon::new(icon).size(px(16.)).text_color(secondary))
+                    .child(div().flex_1().min_w_0().truncate().text_sm().child(label))
+                    .on_click(cx.listener(move |this, _, _, cx| this.classic_side(what, cx))),
+            );
+        }
+        h_flex()
+            .size_full()
+            .px(px(PAD))
+            .gap_2()
+            .child(v_flex().flex_1().min_w_0().h_full().child(list).child(all))
+            .child(side)
+            .into_any_element()
+    }
+
+    /// A place of the classic menu was chosen.
+    fn classic_side(&mut self, what: ClassicSide, cx: &mut Context<Self>) {
+        if !self.live() {
+            return;
+        }
+        match what {
+            ClassicSide::Shell(target) => {
+                Self::open_in_shell(PathBuf::from(target));
+                self.finish(cx);
+            }
+            ClassicSide::Settings => self.open_settings(cx),
+        }
     }
 
     // ------------------------------------------------------------------ the all-apps page
