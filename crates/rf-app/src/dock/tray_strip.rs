@@ -638,7 +638,14 @@ pub fn strip_element(pal: Palette, cx: &App) -> Option<AnyElement> {
         row = row.child(wire(cell, Source::Strip(j)));
     }
     // where a dragged icon would land
-    if let Some(DropTarget::Strip(drop_at)) = target {
+    // (an icon from the overflow panel over the rest of the island goes to the strip's end: the mark says so there)
+    let from_panel = dragging.and_then(|key| st.index_of(key)).is_some_and(|i| st.lay.overflow.contains(&i));
+    let mark = match target {
+        Some(DropTarget::Strip(at)) => Some(at),
+        Some(DropTarget::Island) if from_panel => Some(n),
+        _ => None,
+    };
+    if let Some(drop_at) = mark {
         // (at the cell it goes before; after the last cell, at that cell's right edge)
         let [bx, by, bw, bh] = if drop_at < n { ts::cell_box(drop_at) } else { n.checked_sub(1).map(ts::cell_box).map_or([0.0, 0.0, 0.0, ts::CELL], |b| [b[0] + b[2], b[1], 0.0, b[3]]) };
         let _ = bw;

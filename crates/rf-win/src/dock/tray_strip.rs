@@ -182,6 +182,10 @@ pub enum DropTarget {
     Strip(usize),
     /// On the chevron: into the overflow.
     Chevron,
+    /// Elsewhere on the right island's glass (the separator, the status symbols, the clock). Windows 11 takes an icon from its overflow
+    /// anywhere on the tray area, and the strip is often only a cell or two wide: an icon from the panel let go here goes to the strip's
+    /// end. An icon of the strip let go here stays where it was.
+    Island,
     /// On the open overflow panel: into the overflow.
     Overflow,
     /// Nowhere: the icon stays where it was.
@@ -231,6 +235,9 @@ pub fn drop_target(g: &Geometry, cursor: (i32, i32)) -> DropTarget {
     if g.chevron && x >= end && x < end + px(CHEVRON_W, g.scale) {
         return DropTarget::Chevron;
     }
+    if x >= g.glass.left && x < g.glass.right {
+        return DropTarget::Island;
+    }
     DropTarget::Nowhere
 }
 
@@ -264,12 +271,13 @@ pub fn drop_move(visible: &[usize], icon: usize, in_overflow: bool, target: Drop
         // An icon dragged OUT of the panel and let go on the chevron is meant for the strip: it becomes the strip's last cell. Since
         // new icons start in the panel the strip is often empty, and an empty strip is only its padding wide: without this there was
         // no place to drop the first icon (icons could not be brought from the panel to the bar).
-        DropTarget::Chevron if in_overflow => {
+        // (the rest of the island likewise: see `DropTarget::Island`)
+        DropTarget::Chevron | DropTarget::Island if in_overflow => {
             let at = visible.len();
             Some((Dest::Strip, if cap > 0 { at.min(cap - 1) } else { at }))
         }
         DropTarget::Chevron | DropTarget::Overflow => Some((Dest::Hidden, usize::MAX)),
-        DropTarget::Nowhere => None,
+        DropTarget::Island | DropTarget::Nowhere => None,
     }
 }
 
@@ -962,13 +970,15 @@ mod tests {
     }
 
     #[test]
-    fn the_chevron_takes_a_drop_and_the_rest_of_the_island_does_not() {
+    fn the_chevron_and_the_rest_of_the_island_take_a_drop() {
         let g = geometry(4, None);
         let end = 2156 + 96;
         assert_eq!(drop_target(&g, (end, 1350)), DropTarget::Chevron);
         assert_eq!(drop_target(&g, (end + 23, 1350)), DropTarget::Chevron);
-        assert_eq!(drop_target(&g, (end + 24, 1350)), DropTarget::Nowhere, "the separator and the symbols");
-        assert_eq!(drop_target(&g, (end + 200, 1350)), DropTarget::Nowhere);
+        assert_eq!(drop_target(&g, (end + 24, 1350)), DropTarget::Island, "the separator and the symbols");
+        assert_eq!(drop_target(&g, (end + 200, 1350)), DropTarget::Island);
+        assert_eq!(drop_target(&g, (g.glass.right - 1, 1350)), DropTarget::Island, "the clock");
+        assert_eq!(drop_target(&g, (g.glass.right, 1350)), DropTarget::Nowhere, "right of the island");
         // above or below the island
         assert_eq!(drop_target(&g, (2160, 1300)), DropTarget::Nowhere);
         assert_eq!(drop_target(&g, (2160, 1382)), DropTarget::Nowhere);
@@ -977,9 +987,9 @@ mod tests {
     }
 
     #[test]
-    fn with_no_chevron_there_is_no_chevron_drop() {
+    fn with_no_chevron_the_place_after_the_strip_is_the_island() {
         let g = Geometry { chevron: false, ..geometry(2, None) };
-        assert_eq!(drop_target(&g, (2156 + 48, 1350)), DropTarget::Nowhere);
+        assert_eq!(drop_target(&g, (2156 + 48, 1350)), DropTarget::Island);
     }
 
     #[test]
@@ -1024,6 +1034,11 @@ mod tests {
         assert_eq!(drop_move(&[5, 7, 9], 2, true, DropTarget::Chevron, 9), Some((Dest::Strip, 3)));
         assert_eq!(drop_move(&[], 4, true, DropTarget::Chevron, 6), Some((Dest::Strip, 0)));
         assert_eq!(drop_move(&[1, 2, 3], 4, true, DropTarget::Chevron, 3), Some((Dest::Strip, 2)), "a full strip: the last place");
+        // the rest of the island: an icon from the panel goes to the strip's end, one of the strip stays
+        assert_eq!(drop_move(&[5, 7, 9], 2, true, DropTarget::Island, 9), Some((Dest::Strip, 3)));
+        assert_eq!(drop_move(&[], 4, true, DropTarget::Island, 6), Some((Dest::Strip, 0)));
+        assert_eq!(drop_move(&[1, 2, 3], 4, true, DropTarget::Island, 3), Some((Dest::Strip, 2)));
+        assert_eq!(drop_move(&[5, 7, 9], 7, false, DropTarget::Island, 9), None);
     }
 
     #[test]
