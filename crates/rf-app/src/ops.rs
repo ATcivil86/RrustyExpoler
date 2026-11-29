@@ -38,6 +38,7 @@ const MENU_OTHER_MOVE: u32 = 20;
 const MENU_EXTRACT_SMART: u32 = 21;
 const MENU_EXTRACT_PICK: u32 = 22;
 const MENU_TERMINAL_ADMIN: u32 = 23;
+const MENU_REMOVE_TAG: u32 = 24;
 
 /// "photos.tar.gz" → "photos" (pure string work; the unique folder is chosen at extract time).
 pub(crate) fn archive_stem(p: &std::path::Path) -> String {
@@ -288,7 +289,11 @@ impl FolderView {
         cx.spawn_in(window, async move |this, cx| {
             let errors = task.await;
             let _ = this.update_in(cx, |v, window, cx| {
-                v.soft_reload(cx);
+                if matches!(v.location(), rf_core::Location::Tag(_)) {
+                    v.refresh(cx);
+                } else {
+                    v.soft_reload(cx);
+                }
                 if !errors.is_empty() {
                     log::warn!("rotate: {}", errors.join("; "));
                     crate::prompt::show(
@@ -655,15 +660,21 @@ impl FolderView {
             DeletePref::PermanentOnly => permanent,
             DeletePref::Never => false,
         };
-        // a WSL distribution's folder sends no change notices: the view is read again when the deletion is over (Discord, 2026-11-23:
-        // "After deleting files from a WSL drive, they remain visible")
+        // a WSL distribution's folder and a Tag view have no directory watcher: the view is read again when the deletion is over
+        // (Discord, 2026-11-23: "After deleting files from a WSL drive, they remain visible"; issue 469)
         let view = cx.entity().downgrade();
-        let unwatched = paths.first().is_some_and(|p| rf_win::fastcopy::on_wsl(p));
+        let unwatched = matches!(self.location(), rf_core::Location::Tag(_)) || paths.first().is_some_and(|p| rf_win::fastcopy::on_wsl(p));
         let run = move |cx: &mut App, paths: Vec<PathBuf>| {
             if unwatched {
                 let view = view.clone();
                 crate::status_center::delete_then(cx, paths, permanent, move |cx| {
-                    let _ = view.update(cx, |v, cx| v.soft_reload(cx));
+                    let _ = view.update(cx, |v, cx| {
+                        if matches!(v.location(), rf_core::Location::Tag(_)) {
+                            v.refresh(cx);
+                        } else {
+                            v.soft_reload(cx);
+                        }
+                    });
                 });
             } else {
                 crate::status_center::delete(cx, paths, permanent);
@@ -998,11 +1009,18 @@ impl FolderView {
 
     /// The classic Explorer context menu (Shift+right-click) for the selection or background.
     pub fn show_native_menu(&mut self, background: bool, cx: &mut Context<Self>) {
-        let Some(dir) = self.current_dir() else { return };
+        let dir = self.current_dir();
         let items = if background { Vec::new() } else { self.selection_paths() };
         let background = background || items.is_empty();
+        if background && dir.is_none() {
+            return;
+        }
         // From the listing, not the disk: a stat here could hang on an offline network path.
         let single_dir = items.len() == 1 && self.selected_is_single_dir();
+        let tag_view_id = match *self.location() {
+            rf_core::Location::Tag(id) => Some(id),
+            _ => None,
+        };
         let item = |id: u32, label: &str| ExtraItem { id, label: label.to_string(), enabled: true };
         let extra: Vec<ExtraItem> = if background {
             vec![
@@ -1040,6 +1058,9 @@ impl FolderView {
             }
             v.push(item(MENU_ZIP, t!("ZIP olarak sıkıştır")));
             v.push(item(MENU_7Z, t!("7z olarak sıkıştır")));
+            if tag_view_id.is_some() {
+                v.push(item(MENU_REMOVE_TAG, t!("Etiketi kaldır")));
+            }
             v.push(item(MENU_TAGS, t!("Etiketle…")));
             v.push(item(MENU_SHELF, t!("Rafa ekle\tCtrl+Shift+S")));
             if self.dual {
@@ -1051,10 +1072,10 @@ impl FolderView {
             }
             v
         };
-        let target_dir = if single_dir { items[0].clone() } else { dir.clone() };
+        let target_dir = if single_dir { Some(items[0].clone()) } else { dir.clone() };
         // (no terminal rows where no terminal can start, as in the right-click menu)
         let mut extra = extra;
-        if !crate::ctx_menu::can_open_terminal(&target_dir) {
+        if !target_dir.as_deref().is_some_and(crate::ctx_menu::can_open_terminal) {
             extra.retain(|i| i.id != MENU_TERMINAL && i.id != MENU_TERMINAL_ADMIN);
         }
         let tag_items = items.clone();
@@ -1071,7 +1092,12 @@ impl FolderView {
                 let _ = GetCursorPos(&mut pt);
             }
             let r = if background {
-                rf_win::ctxmenu::show_for_background(owner, &dir, (pt.x, pt.y), extended, &extra)
+                match dir.as_deref() {
+                    Some(d) => rf_win::ctxmenu::show_for_background(owner, d, (pt.x, pt.y), extended, &extra),
+                    None => Ok(MenuOutcome::Dismissed),
+                }
+            } else if items.len() == 1 && items[0].parent().is_none() {
+                rf_win::ctxmenu::show_for_one(owner, &items[0], (pt.x, pt.y), extended, &extra)
             } else {
                 rf_win::ctxmenu::show_for_items(owner, &items, (pt.x, pt.y), extended, &extra)
             };
@@ -1095,10 +1121,12 @@ impl FolderView {
             });
             let _ = this.update(cx, |v, cx| match outcome {
                 MenuOutcome::Custom(MENU_PASTE) => {
-                    if let Some((paths, kind)) = clip {
-                        crate::status_center::transfer(cx, kind, paths, paste_dir_ui.clone());
-                    } else if rf_win::vfiles::clipboard_has() {
-                        crate::status_center::paste_virtual(cx, paste_dir_ui.clone(), |_, _| {});
+                    if let Some(paste_dir) = paste_dir_ui.as_ref() {
+                        if let Some((paths, kind)) = clip {
+                            crate::status_center::transfer(cx, kind, paths, paste_dir.clone());
+                        } else if rf_win::vfiles::clipboard_has() {
+                            crate::status_center::paste_virtual(cx, paste_dir.clone(), |_, _| {});
+                        }
                     }
                 }
                 MenuOutcome::Rename => {
@@ -1108,12 +1136,26 @@ impl FolderView {
                 MenuOutcome::Custom(MENU_NEW_FOLDER) => v.create_new(true, cx),
                 MenuOutcome::Custom(MENU_NEW_TEXT) => v.create_new(false, cx),
                 MenuOutcome::Custom(MENU_COPY_PATH) => v.copy_path(cx),
-                MenuOutcome::Custom(MENU_TERMINAL) => crate::ctx_menu::open_terminal(target_dir.clone()),
-                MenuOutcome::Custom(MENU_TERMINAL_ADMIN) => crate::ctx_menu::open_terminal_admin(target_dir.clone()),
-                MenuOutcome::Custom(MENU_NEW_TAB) => {
-                    cx.emit(crate::folder_view::FolderEvent::OpenInNewTab(rf_core::Location::Path(target_dir.clone())))
+                MenuOutcome::Custom(MENU_TERMINAL) => {
+                    if let Some(d) = target_dir.as_ref() {
+                        crate::ctx_menu::open_terminal(d.clone());
+                    }
                 }
-                MenuOutcome::Custom(MENU_PIN) => v.pin(target_dir.clone(), cx),
+                MenuOutcome::Custom(MENU_TERMINAL_ADMIN) => {
+                    if let Some(d) = target_dir.as_ref() {
+                        crate::ctx_menu::open_terminal_admin(d.clone());
+                    }
+                }
+                MenuOutcome::Custom(MENU_NEW_TAB) => {
+                    if let Some(d) = target_dir.as_ref() {
+                        cx.emit(crate::folder_view::FolderEvent::OpenInNewTab(rf_core::Location::Path(d.clone())));
+                    }
+                }
+                MenuOutcome::Custom(MENU_PIN) => {
+                    if let Some(d) = target_dir.as_ref() {
+                        v.pin(d.clone(), cx);
+                    }
+                }
                 MenuOutcome::Custom(id @ (MENU_EXTRACT_HERE | MENU_EXTRACT_TO | MENU_EXTRACT_SMART)) => {
                     use crate::status_center::ExtractTo;
                     let to = match id {
@@ -1137,10 +1179,18 @@ impl FolderView {
                         crate::status_center::compress(cx, tag_items.clone(), dest, format);
                     }
                 }
+                MenuOutcome::Custom(MENU_REMOVE_TAG) => {
+                    if let Some(id) = tag_view_id {
+                        crate::tags::update(cx, |t| t.untag(&tag_items, id));
+                        cx.notify();
+                    }
+                }
                 MenuOutcome::Custom(MENU_TAGS) => v.tag_menu(tag_items.clone(), cx),
                 MenuOutcome::Custom(MENU_SHELF) => cx.emit(crate::folder_view::FolderEvent::AddToShelf(tag_items.clone())),
                 MenuOutcome::Custom(MENU_OTHER_OPEN) => {
-                    cx.emit(crate::folder_view::FolderEvent::OpenInOtherPane(rf_core::Location::Path(target_dir.clone())))
+                    if let Some(d) = target_dir.as_ref() {
+                        cx.emit(crate::folder_view::FolderEvent::OpenInOtherPane(rf_core::Location::Path(d.clone())));
+                    }
                 }
                 MenuOutcome::Custom(id @ (MENU_OTHER_COPY | MENU_OTHER_MOVE)) => {
                     let kind = if id == MENU_OTHER_COPY { Transfer::Copy } else { Transfer::Move };
@@ -1154,6 +1204,9 @@ impl FolderView {
                             v.navigate(rf_core::Location::Path(parent.to_path_buf()), cx);
                         }
                     }
+                }
+                MenuOutcome::Invoked(verb) if tag_view_id.is_some() && verb.eq_ignore_ascii_case("delete") => {
+                    v.refresh(cx);
                 }
                 _ => {}
             });

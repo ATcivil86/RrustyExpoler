@@ -124,6 +124,23 @@ impl TagStore {
         }
     }
 
+    /// Removes `id` from every path in `paths`, dropping entries that have no tags left.
+    pub fn untag(&mut self, paths: &[PathBuf], id: u32) {
+        for p in paths {
+            let k = key(p);
+            let empty = match self.items.get_mut(&k) {
+                Some(v) => {
+                    v.tags.retain(|t| *t != id);
+                    v.tags.is_empty()
+                }
+                None => false,
+            };
+            if empty {
+                self.items.remove(&k);
+            }
+        }
+    }
+
     /// The tagged items that lie directly in `dir` (not deeper), without looking at the others: for a list that wants to know what
     /// its tag column will show. `dir` in any letter case, with or without a trailing separator.
     pub fn tagged_in(&self, dir: &Path) -> impl Iterator<Item = &Tagged> + '_ {
@@ -237,5 +254,30 @@ mod tests {
 
         s.toggle(&[folder.clone()], 3);
         assert_eq!(s.first_color(&folder), Some(0x0A84FF));
+    }
+
+    #[test]
+    fn untag_removes_only_that_tag_from_given_paths() {
+        let mut s = TagStore::default();
+        let a = PathBuf::from(r"C:\Work\A.txt");
+        let b = PathBuf::from(r"C:\Work\Folder");
+        let c = PathBuf::from(r"C:\Work\Untagged.txt");
+        s.toggle(&[a.clone(), b.clone()], 1);
+        s.toggle(&[a.clone()], 2);
+
+        // Removing tag 1 from a and c (where c doesn't have it) never adds tag 1 to c,
+        // keeps tag 2 on a, and leaves tag 1 on b untouched.
+        s.untag(&[PathBuf::from(r"c:\work\a.txt"), c.clone()], 1);
+        assert!(!s.has(&a, 1));
+        assert!(s.has(&a, 2));
+        assert!(s.has(&b, 1));
+        assert!(!s.has(&c, 1));
+        assert!(!s.items.contains_key(&key(&c)));
+
+        // Removing the last tag from a folder (matched with a trailing slash) prunes its entry.
+        s.untag(&[PathBuf::from(r"c:\work\folder\")], 1);
+        assert!(!s.has(&b, 1));
+        assert!(s.paths_with(1).is_empty());
+        assert_eq!(s.paths_with(2), vec![a]);
     }
 }

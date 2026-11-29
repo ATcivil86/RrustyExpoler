@@ -773,6 +773,8 @@ pub struct FolderView {
     collapsed: HashSet<String>,
     /// Tagged paths → (order, name) of their first tag, as of the last grouping by tag.
     tag_snap: Arc<std::collections::HashMap<PathBuf, (u32, String)>>,
+    /// Paths listed by the current `Location::Tag` view, so tag updates only reload it when its own members change.
+    tag_paths: Vec<PathBuf>,
     /// Details rows (headers + items) when grouping; empty = identity with `visible`.
     rows: Vec<Row>,
     /// visible index → row index (grouping only).
@@ -947,12 +949,21 @@ impl FolderView {
     pub fn new(location: Location, places: Entity<Places>, images: Entity<ImageCache>, cx: &mut Context<Self>) -> Self {
         cx.observe(&places, |_, _, cx| cx.notify()).detach();
         cx.observe(&images, |_, _, cx| cx.notify()).detach();
-        // a tag given or taken: the groups by tag follow
+        // a tag given or taken: the groups by tag (and an open tag view) follow
         cx.observe_global::<crate::tags::Tags>(|this, cx| {
             // (a sort by tag makes its ranks again; any other key: one comparison)
             this.sortx_tags_changed(cx);
             if this.group == GroupBy::Tag {
                 this.refresh_tag_snap(cx);
+            }
+            if let Location::Tag(id) = *this.location() {
+                // a tag view lists the tag's own paths: reload when an item is added, untagged or renamed (issue 469)
+                if cx.global::<crate::tags::Tags>().0.paths_with(id) != this.tag_paths {
+                    this.load(cx);
+                    return;
+                }
+            }
+            if this.group == GroupBy::Tag {
                 this.rebuild_visible();
             }
             cx.notify();
@@ -1035,6 +1046,7 @@ impl FolderView {
             group: GroupBy::None,
             collapsed: HashSet::new(),
             tag_snap: Default::default(),
+            tag_paths: Vec::new(),
             rows: Vec::new(),
             row_of_vi: Vec::new(),
             filter: Filter {
@@ -1816,6 +1828,7 @@ impl FolderView {
             self.shell_title = None;
             self.shell_trail.clear();
             self.search_stage = None;
+            self.tag_paths.clear();
             self.visible.clear();
             self.selected.clear();
             self.cursor = None;
@@ -1939,6 +1952,7 @@ impl FolderView {
         }
         if let Location::Tag(id) = self.location().clone() {
             let paths = cx.global::<crate::tags::Tags>().0.paths_with(id);
+            self.tag_paths = paths.clone();
             self.loading = true;
             self.load_started = Instant::now();
             let generation = self.generation;

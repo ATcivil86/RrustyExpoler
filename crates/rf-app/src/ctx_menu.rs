@@ -67,6 +67,42 @@ fn cursor() -> (i32, i32) {
     (pt.x, pt.y)
 }
 
+/// Locations that show a file list whose items (and empty space) open our context menu, even when
+/// there is no single backing folder (`Location::Tag`, a Home-started search, or an unresolved
+/// library — issue 469).
+fn has_file_list_menu(loc: &Location) -> bool {
+    matches!(loc, Location::Path(_) | Location::Search { .. } | Location::Tag(_) | Location::Library { .. })
+}
+
+/// The shell menu target for a context menu: `None` on empty space with no backing folder (e.g.
+/// empty space in a Tag view or a Home-started search), `ShellTarget::One` for a single item with
+/// no parent folder (a tagged drive root like `C:\`), and `ShellTarget::Items` otherwise.
+fn context_shell_target(background: bool, dir: Option<&std::path::Path>, items: &[PathBuf]) -> Option<ShellTarget> {
+    if background {
+        return dir.map(|d| ShellTarget::Background(d.to_path_buf()));
+    }
+    match items {
+        [] => None,
+        [one] if one.parent().is_none() => Some(ShellTarget::One(one.clone())),
+        _ => Some(ShellTarget::Items(items.to_vec())),
+    }
+}
+
+/// Whether the item menu can offer Paste: into the current folder when there is one, or into a
+/// single selected folder (works in Tag view too, where `current_dir()` is `None`).
+fn can_paste_for_items(has_dir: bool, single_dir: bool) -> bool {
+    has_dir || single_dir
+}
+
+/// The tag id offered by the direct "Remove tag" row (only in a Tag view, and never on members
+/// inside an archive — issue 469).
+fn direct_remove_tag_id(loc: &Location, in_archive: bool) -> Option<u32> {
+    match *loc {
+        Location::Tag(id) if !in_archive => Some(id),
+        _ => None,
+    }
+}
+
 impl FolderView {
     /// Opens our context menu for the selection (or the folder background) at the mouse.
     pub fn show_context_menu(&mut self, background: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -78,6 +114,9 @@ impl FolderView {
             }
             return;
         }
+        if !has_file_list_menu(self.location()) {
+            return;
+        }
         let shift = unsafe {
             use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
             GetKeyState(VK_SHIFT.0 as i32) < 0
@@ -87,11 +126,19 @@ impl FolderView {
             self.show_native_menu(background, cx);
             return;
         }
-        let Some(dir) = self.current_dir() else { return };
+        let dir = self.current_dir();
         let items = if background { Vec::new() } else { self.selection_paths() };
         let background = background || items.is_empty();
         let me = cx.entity().downgrade();
-        let menu = if background { self.background_menu(&me, &dir, cx) } else { self.items_menu(&me, &dir, &items, cx) };
+        let menu = if background {
+            self.background_menu(&me, dir.as_deref(), cx)
+        } else {
+            self.items_menu(&me, dir.as_deref(), &items, cx)
+        };
+        let Some(target) = context_shell_target(background, dir.as_deref(), &items) else {
+            fluent_menu::show_context(menu, window.mouse_position(), window, cx);
+            return;
+        };
         // "Show more options": held back where it came back empty the last time for the same kind of item, so that it does not show
         // for a moment and go (issue 368); it is added when something comes after all. (Not with the shell's items in the menu
         // itself: there is no row to hold back.) It is taken out before the menu's window is made: taken out after, the window
@@ -105,7 +152,6 @@ impl FolderView {
         };
 
         // Shell items in the background: QueryContextMenu can take a second with slow extensions.
-        let target = if background { ShellTarget::Background(dir.clone()) } else { ShellTarget::Items(items.clone()) };
         // The user's own programs for the first selected file's type (Settings > File types): the first rows of "Open with". Their
         // icons are read on the worker, with the shell's items: never on the UI thread.
         let own: Vec<String> = if background { Vec::new() } else { items.first().map(|f| rf_win::openrules::programs_for(f)).unwrap_or_default() };
@@ -114,7 +160,7 @@ impl FolderView {
         let drives = if send_to { self.send_to_drives(cx) } else { Vec::new() };
         let send_items = items.clone();
         // the packaged apps' commands of Windows 11's new menu (issue 107), read on the worker with their icons
-        let pkg_items = if background { vec![dir.clone()] } else { items.clone() };
+        let pkg_items = if background { dir.into_iter().collect() } else { items.clone() };
         let (tx, rx) = oneshot::channel();
         rf_win::sta::run(move |owner| {
             let packaged = packaged_commands(rf_win::pkgverbs::for_items(&pkg_items, background));
@@ -177,21 +223,25 @@ impl FolderView {
         .detach();
     }
 
-    fn quick_clipboard(&self, me: &Me, with_items: bool) -> Vec<Quick> {
+    fn quick_clipboard(&self, me: &Me, with_items: bool, has_dir: bool) -> Vec<Quick> {
         let paste_ok = rf_win::clipboard::can_paste();
         if !with_items {
+            if !has_dir {
+                return Vec::new();
+            }
             return vec![
                 Quick::new(L::ClipboardPaste, t!("Yapıştır  (Ctrl+V)"), paste_ok, act(me, |v, w, cx| v.paste(w, cx))),
                 Quick::new(L::Wrench, t!("Özellikler  (Alt+Enter)"), true, act(me, |v, _, cx| v.folder_properties(cx))),
             ];
         }
+        let paste_here = paste_ok && can_paste_for_items(has_dir, self.selected_is_single_dir());
         vec![
             Quick::new(L::Scissors, t!("Kes  (Ctrl+X)"), true, act(me, |v, w, cx| v.copy_to_clipboard(Transfer::Move, w, cx))),
             Quick::new(L::Copy, t!("Kopyala  (Ctrl+C)"), true, act(me, |v, w, cx| v.copy_to_clipboard(Transfer::Copy, w, cx))),
             Quick::new(
                 L::ClipboardPaste,
                 t!("Yapıştır  (Ctrl+V)"),
-                paste_ok,
+                paste_here,
                 act(me, |v, w, cx| if v.selected_is_single_dir() { v.paste_into_selected(w, cx) } else { v.paste(w, cx) }),
             ),
             Quick::new(L::TextCursorInput, t!("Yeniden adlandır  (F2)"), true, act(me, |v, w, cx| v.rename_selection(w, cx))),
@@ -201,7 +251,7 @@ impl FolderView {
         ]
     }
 
-    fn items_menu(&self, me: &Me, dir: &std::path::Path, items: &[PathBuf], cx: &mut Context<Self>) -> Menu {
+    fn items_menu(&self, me: &Me, dir: Option<&std::path::Path>, items: &[PathBuf], cx: &mut Context<Self>) -> Menu {
         let single_dir = items.len() == 1 && self.selected_is_single_dir();
         // one archive that opens like a folder: it can open in a new tab or window too (Discord, 2026-11-20)
         let single_archive = items.len() == 1
@@ -210,7 +260,7 @@ impl FolderView {
             && items[0].exists()
             && crate::archive_view::is_browsable(&items[0]);
         let has_files = !self.selected_is_single_dir() || items.len() > 1;
-        let target_dir = if single_dir { items[0].clone() } else { dir.to_path_buf() };
+        let single_folder = single_dir.then(|| items[0].as_path());
         let prefs = cx.global::<crate::settings::Settings>();
         let (mp, show_flatten, explorer_theme) = (prefs.menu.clone(), prefs.show_flatten, prefs.windows_file_explorer_theme);
         // Members of an archive (ZIP, 7z, RAR... opened like a folder) have no file of their own: the rows that need one are left out
@@ -242,8 +292,8 @@ impl FolderView {
         // the commands of the file's own type go here, right below Open (see `raise`)
         let mut type_at = v.len();
         if single_dir || single_archive {
-            let opened = if single_archive { items[0].clone() } else { target_dir.clone() };
-            let (a, b) = (opened.clone(), opened);
+            let opened = items[0].clone();
+            let (a, b, c) = (opened.clone(), opened.clone(), opened);
             if mp.open_in_new_tab {
                 v.push(Item::action(t!("Yeni sekmede aç"), icon(L::SquarePlus), act(me, move |_, _, cx| {
                     cx.emit(FolderEvent::OpenInNewTab(Location::Path(a.clone())))
@@ -255,7 +305,6 @@ impl FolderView {
                 })));
             }
             if self.dual {
-                let c = target_dir.clone();
                 v.push(Item::action(t!("Diğer panelde aç"), icon(L::Columns2), act(me, move |_, _, cx| {
                     cx.emit(FolderEvent::OpenInOtherPane(Location::Path(c.clone())))
                 })));
@@ -270,7 +319,7 @@ impl FolderView {
                 click: None,
             });
         }
-        if explorer_theme && rf_win::clipboard::can_paste() {
+        if explorer_theme && can_paste_for_items(dir.is_some(), single_dir) && rf_win::clipboard::can_paste() {
             v.push(
                 Item::action(
                     t!("Yapıştır"),
@@ -298,7 +347,9 @@ impl FolderView {
             v.push(Item::action(t!("Öğe yolunu kopyala"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path(cx))).hint("Ctrl+Shift+C"));
         }
         if !in_archive {
-            v.push(Item::action(t!("Çoğalt"), icon(L::CopyPlus), act(me, |v, _, cx| v.duplicate_selected(cx))).hint("Ctrl+Alt+D"));
+            if dir.is_some() {
+                v.push(Item::action(t!("Çoğalt"), icon(L::CopyPlus), act(me, |v, _, cx| v.duplicate_selected(cx))).hint("Ctrl+Alt+D"));
+            }
             // which programs hold these open (the reason a delete or a move says another program uses a file)
             let held = items.to_vec();
             v.push(Item::action(t!("Kullanan programlar"), icon(L::Lock), act(me, move |v, w, cx| v.show_lockers(held.clone(), w, cx))));
@@ -313,25 +364,25 @@ impl FolderView {
             let sel = items.to_vec();
             v.push(Item::action(t!("Seçimle klasör oluştur"), icon(L::FolderInput), act(me, move |v, _, cx| v.folder_with_selection(sel.clone(), cx))));
         }
-        if single_dir && crate::archive_view::split(&target_dir).is_none() && !rf_win::ftp::is_ftp(&target_dir) {
-            let d = target_dir.clone();
+        if let Some(d) = single_folder && crate::archive_view::split(d).is_none() && !rf_win::ftp::is_ftp(d) {
+            let d = d.to_path_buf();
             v.push(Item::action(t!("Disk kullanımını göster"), icon(L::ChartPie), act(me, move |_, _, cx| {
                 cx.emit(FolderEvent::OpenInNewTab(Location::DiskUsage(d.clone())))
             })));
         }
-        if single_dir && mp.pin {
-            let d = target_dir.clone();
+        if let Some(d) = single_folder && mp.pin {
+            let d = d.to_path_buf();
             v.push(Item::action(t!("Kenar çubuğuna sabitle"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
         }
         // a folder of the user's own in the sidebar's Drives section (issue 408)
-        if single_dir && crate::archive_view::split(&target_dir).is_none() && target_dir.parent().is_some() {
-            let d = target_dir.clone();
+        if let Some(d) = single_folder && crate::archive_view::split(d).is_none() && d.parent().is_some() {
+            let d = d.to_path_buf();
             let listed = cx.global::<crate::settings::Settings>().drive_places.contains(&d);
             let label = if listed { t!("Sürücüler bölümünden kaldır") } else { t!("Sürücüler bölümüne ekle") };
             v.push(Item::action(label, icon(L::HardDrive), move |_, cx| crate::places::toggle_drive_place(d.clone(), cx)));
         }
-        if single_dir && crate::archive_view::split(&target_dir).is_none() {
-            let d = target_dir.clone();
+        if let Some(d) = single_folder && crate::archive_view::split(d).is_none() {
+            let d = d.to_path_buf();
             let label = match crate::aliases::name_of(&d) {
                 Some(n) => format!("{} (@{n})…", t!("Takma adı düzenle")),
                 None => format!("{}…", t!("Takma ad ver")),
@@ -339,8 +390,8 @@ impl FolderView {
             v.push(Item::action(label, icon(L::AtSign), move |w, cx| crate::aliases::edit_dialog(d.clone(), w, cx)));
         }
         // leave a folder (a build output, a huge cache) out of the search index
-        if single_dir && cx.global::<crate::settings::Settings>().name_index && crate::archive_view::split(&target_dir).is_none() {
-            let key = target_dir.to_string_lossy().trim_end_matches('\\').to_string();
+        if let Some(d) = single_folder && cx.global::<crate::settings::Settings>().name_index && crate::archive_view::split(d).is_none() {
+            let key = d.to_string_lossy().trim_end_matches('\\').to_string();
             let out = cx.global::<crate::settings::Settings>().index_excluded.iter().any(|e| e.eq_ignore_ascii_case(&key));
             v.push(
                 Item::action(t!("Aramada dizine alma"), icon(L::SearchSlash), move |_, cx| {
@@ -356,8 +407,8 @@ impl FolderView {
                 .checked(out),
             );
         }
-        if single_dir && show_flatten && !in_archive {
-            let d = target_dir.clone();
+        if let Some(d) = single_folder && show_flatten && !in_archive {
+            let d = d.to_path_buf();
             v.push(Item::action(t!("Klasörü düzleştir"), icon(L::FolderTree), act(me, move |v, w, cx| v.flatten_folder(d.clone(), w, cx))));
         }
         // type-specific actions (Files: rotate, set as background, install font, run as administrator)
@@ -509,6 +560,17 @@ impl FolderView {
             ));
         }
         raise(&mut v, extract_from, &mut type_at);
+        if let Some(tag_id) = direct_remove_tag_id(self.location(), in_archive) {
+            let paths = items.to_vec();
+            v.push(Item::action(
+                t!("Etiketi kaldır"),
+                icon(L::X),
+                act(me, move |_, _, cx| {
+                    crate::tags::update(cx, |t| t.untag(&paths, tag_id));
+                    cx.notify();
+                }),
+            ));
+        }
         if mp.tags && !in_archive {
             v.push(Item::sub(t!("Etiketler"), icon(L::Tag), tag_items(me, items, cx)));
         }
@@ -528,12 +590,12 @@ impl FolderView {
             v.push(Item::action(t!("Diğer panele kopyala"), icon(L::CopyPlus), act(me, move |_, _, cx| cx.emit(FolderEvent::ToOtherPane(Transfer::Copy, c.clone())))).hint("Shift+F5"));
             v.push(Item::action(t!("Diğer panele taşı"), icon(L::MoveRight), act(me, move |_, _, cx| cx.emit(FolderEvent::ToOtherPane(Transfer::Move, m.clone())))).hint("Shift+F6"));
         }
-        if single_dir && mp.terminal && can_open_terminal(&target_dir) {
+        if let Some(d) = single_folder && mp.terminal && can_open_terminal(d) {
             v.push(Item::Separator);
-            let d = target_dir.clone();
-            v.push(Item::action(t!("Terminalde aç"), icon(L::SquareTerminal), move |_, _| open_terminal(d.clone())).hint("Ctrl+Shift+`"));
-            let d = target_dir.clone();
-            v.push(Item::action(t!("Terminalde yönetici olarak aç"), icon(L::ShieldCheck), move |_, _| open_terminal_admin(d.clone())));
+            let d1 = d.to_path_buf();
+            v.push(Item::action(t!("Terminalde aç"), icon(L::SquareTerminal), move |_, _| open_terminal(d1.clone())).hint("Ctrl+Shift+`"));
+            let d2 = d.to_path_buf();
+            v.push(Item::action(t!("Terminalde yönetici olarak aç"), icon(L::ShieldCheck), move |_, _| open_terminal_admin(d2.clone())));
         }
         v.push(Item::Separator);
         v.push(Item::Sub {
@@ -545,7 +607,7 @@ impl FolderView {
         if explorer_theme {
             v.push(Item::action(t!("Özellikler"), icon(L::Wrench), act(me, |v, _, cx| v.properties(cx))).hint("Alt+Enter"));
         }
-        let mut quick = self.quick_clipboard(me, true);
+        let mut quick = self.quick_clipboard(me, true, dir.is_some());
         if explorer_theme {
             quick.retain(|q| !matches!(q.icon, L::ClipboardPaste | L::Wrench));
         }
@@ -553,10 +615,10 @@ impl FolderView {
             // (Windows' share sheet needs real files)
             quick.retain(|q| q.icon != L::Share2);
         }
-        Menu { quick, items: v }
+        Menu { quick, items: fluent_menu::without_stray_separators(v) }
     }
 
-    fn background_menu(&self, me: &Me, dir: &std::path::Path, cx: &mut Context<Self>) -> Menu {
+    fn background_menu(&self, me: &Me, dir: Option<&std::path::Path>, cx: &mut Context<Self>) -> Menu {
         let mode = self.view_mode;
         let sort = self.sort;
         let group = self.group;
@@ -576,54 +638,58 @@ impl FolderView {
         if redo.is_some() {
             v.push(Item::action(redo_text(redo), icon(L::Redo2), |_, cx| crate::undo::redo(cx)).hint("Ctrl+Y"));
         }
-        let fallback = Rc::new(own_new_items(me));
-        v.push(Item::Sub { label: t!("Yeni").into(), icon: icon(L::CirclePlus), items: Sub::Pending { key: "new", fallback: Some(fallback) }, click: None });
-        // (the archive's top level is the archive FILE, which exists: only a real folder is not inside one, issue 447)
-        let in_archive = crate::archive_view::split(dir).is_some() && !dir.is_dir();
-        if !in_archive {
-            v.push(Item::action(t!("Kısayol yapıştır"), icon(L::ClipboardPaste), act(me, |v, w, cx| v.paste_shortcuts(w, cx))).enabled(rf_win::clipboard::has_files()));
-        }
-        // HyperDownload installed: a link downloaded into this folder (it was only in the command palette)
-        if !in_archive && !rf_win::ftp::is_ftp(dir) && crate::addons::installed(crate::hyperdownload::ID).is_some() {
-            v.push(Item::action(t!("Bağlantıdan indir…"), icon(L::Download), act(me, |v, w, cx| v.download_from_link(w, cx))));
-        }
-        let d = dir.to_path_buf();
-        v.push(Item::action(t!("Kenar çubuğuna sabitle"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
-        v.push(Item::action(t!("Yolu kopyala"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path(cx))));
-        if !self.is_search() && !crate::archive_view::is_browsable_path(dir) && !rf_win::ftp::is_ftp(dir) {
+        if let Some(dir) = dir {
+            let fallback = Rc::new(own_new_items(me));
+            v.push(Item::Sub { label: t!("Yeni").into(), icon: icon(L::CirclePlus), items: Sub::Pending { key: "new", fallback: Some(fallback) }, click: None });
+            // (the archive's top level is the archive FILE, which exists: only a real folder is not inside one, issue 447)
+            let in_archive = crate::archive_view::split(dir).is_some() && !dir.is_dir();
+            if !in_archive {
+                v.push(Item::action(t!("Kısayol yapıştır"), icon(L::ClipboardPaste), act(me, |v, w, cx| v.paste_shortcuts(w, cx))).enabled(rf_win::clipboard::has_files()));
+            }
+            // HyperDownload installed: a link downloaded into this folder (it was only in the command palette)
+            if !in_archive && !rf_win::ftp::is_ftp(dir) && crate::addons::installed(crate::hyperdownload::ID).is_some() {
+                v.push(Item::action(t!("Bağlantıdan indir…"), icon(L::Download), act(me, |v, w, cx| v.download_from_link(w, cx))));
+            }
             let d = dir.to_path_buf();
-            v.push(Item::action(t!("Disk kullanımını göster"), icon(L::ChartPie), act(me, move |_, _, cx| {
-                cx.emit(FolderEvent::OpenInNewTab(Location::DiskUsage(d.clone())))
-            })));
+            v.push(Item::action(t!("Kenar çubuğuna sabitle"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
+            v.push(Item::action(t!("Yolu kopyala"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path(cx))));
+            if !self.is_search() && !crate::archive_view::is_browsable_path(dir) && !rf_win::ftp::is_ftp(dir) {
+                let d = dir.to_path_buf();
+                v.push(Item::action(t!("Disk kullanımını göster"), icon(L::ChartPie), act(me, move |_, _, cx| {
+                    cx.emit(FolderEvent::OpenInNewTab(Location::DiskUsage(d.clone())))
+                })));
+            }
         }
         let show_hidden = self.filter.show_hidden;
         v.push(Item::action(t!("Gizli öğeleri göster"), icon(L::Eye), act(me, |v, _, cx| v.toggle_hidden(cx))).checked(show_hidden).hint("Ctrl+H"));
-        v.push(Item::Separator);
-        if can_open_terminal(dir) {
-            let d = dir.to_path_buf();
-            v.push(Item::action(t!("Terminalde aç"), icon(L::SquareTerminal), move |_, _| open_terminal(d.clone())).hint("Ctrl+Shift+`"));
-            let d = dir.to_path_buf();
-            v.push(Item::action(t!("Terminalde yönetici olarak aç"), icon(L::ShieldCheck), move |_, _| open_terminal_admin(d.clone())));
-        }
-        // the folder organizer: only where the folder has rules
-        if !self.is_search() && crate::organizer::has_rules_for(dir, cx) {
-            let d = dir.to_path_buf();
-            v.push(Item::action(t!("Klasörü düzenle"), icon(L::WandSparkles), move |w, cx| crate::organizer::organize_folder(d.clone(), w, cx)));
-        }
-        // Git (Files: initialize / clone from the folder background)
-        if !self.is_search() && !crate::archive_view::is_browsable_path(dir) {
-            let mut git_items = Vec::new();
-            if self.git.is_none() {
-                let (m, d) = (me.clone(), dir.to_path_buf());
-                git_items.push(Item::action(t!("Git deposu başlat"), icon(L::GitBranchPlus), move |_, cx| crate::git_ui::init_repo(m.clone(), d.clone(), cx)));
+        if let Some(dir) = dir {
+            v.push(Item::Separator);
+            if can_open_terminal(dir) {
+                let d = dir.to_path_buf();
+                v.push(Item::action(t!("Terminalde aç"), icon(L::SquareTerminal), move |_, _| open_terminal(d.clone())).hint("Ctrl+Shift+`"));
+                let d = dir.to_path_buf();
+                v.push(Item::action(t!("Terminalde yönetici olarak aç"), icon(L::ShieldCheck), move |_, _| open_terminal_admin(d.clone())));
             }
-            let (m, d) = (me.clone(), dir.to_path_buf());
-            git_items.push(Item::action(t!("Depoyu klonla…"), icon(L::GitFork), move |w, cx| crate::git_ui::clone_dialog(m.clone(), d.clone(), w, cx)));
-            v.push(Item::sub("Git", icon(L::GitBranch), git_items));
+            // the folder organizer: only where the folder has rules
+            if !self.is_search() && crate::organizer::has_rules_for(dir, cx) {
+                let d = dir.to_path_buf();
+                v.push(Item::action(t!("Klasörü düzenle"), icon(L::WandSparkles), move |w, cx| crate::organizer::organize_folder(d.clone(), w, cx)));
+            }
+            // Git (Files: initialize / clone from the folder background)
+            if !self.is_search() && !crate::archive_view::is_browsable_path(dir) {
+                let mut git_items = Vec::new();
+                if self.git.is_none() {
+                    let (m, d) = (me.clone(), dir.to_path_buf());
+                    git_items.push(Item::action(t!("Git deposu başlat"), icon(L::GitBranchPlus), move |_, cx| crate::git_ui::init_repo(m.clone(), d.clone(), cx)));
+                }
+                let (m, d) = (me.clone(), dir.to_path_buf());
+                git_items.push(Item::action(t!("Depoyu klonla…"), icon(L::GitFork), move |w, cx| crate::git_ui::clone_dialog(m.clone(), d.clone(), w, cx)));
+                v.push(Item::sub("Git", icon(L::GitBranch), git_items));
+            }
+            v.push(Item::Separator);
+            v.push(Item::Sub { label: t!("Diğer seçenekleri göster").into(), icon: icon(L::Ellipsis), items: Sub::Pending { key: "more", fallback: None }, click: None });
         }
-        v.push(Item::Separator);
-        v.push(Item::Sub { label: t!("Diğer seçenekleri göster").into(), icon: icon(L::Ellipsis), items: Sub::Pending { key: "more", fallback: None }, click: None });
-        Menu { quick: self.quick_clipboard(me, false), items: v }
+        Menu { quick: self.quick_clipboard(me, false, dir.is_some()), items: fluent_menu::without_stray_separators(v) }
     }
 
     /// F2 from the menu: bulk rename for several items, inline for one.
@@ -1779,5 +1845,56 @@ mod more_tests {
         assert!(more_is_empty(&s), "every command on the bar and Exit off");
         s.show_toolbar = false;
         assert!(!more_is_empty(&s), "with the bar hidden the menu has them all");
+    }
+}
+
+#[cfg(test)]
+mod tag_menu_tests {
+    use std::path::{Path, PathBuf};
+
+    use rf_core::Location;
+    use rf_win::ctxmenu::ShellTarget;
+
+    use super::{can_paste_for_items, context_shell_target, direct_remove_tag_id, has_file_list_menu};
+
+    #[test]
+    fn tag_and_virtual_file_lists_allow_context_menus() {
+        assert!(has_file_list_menu(&Location::Tag(1)));
+        assert!(has_file_list_menu(&Location::Path(PathBuf::from(r"C:\Work"))));
+        assert!(has_file_list_menu(&Location::Search { root: PathBuf::new(), query: "fav".into() }));
+        assert!(has_file_list_menu(&Location::Library { file: PathBuf::from("Docs.library-ms"), name: "Documents".into() }));
+
+        assert!(!has_file_list_menu(&Location::Home));
+        assert!(!has_file_list_menu(&Location::Settings));
+        assert!(!has_file_list_menu(&Location::RecycleBin));
+        assert!(!has_file_list_menu(&Location::DiskUsage(PathBuf::from(r"C:\"))));
+        assert!(!has_file_list_menu(&Location::Downloads));
+        assert!(!has_file_list_menu(&Location::Shell { parsing: "::shell".into(), name: "Phone".into() }));
+    }
+
+    #[test]
+    fn shell_target_handles_missing_dir_and_tagged_drive_roots() {
+        let dir = Path::new(r"C:\Work");
+        let file = PathBuf::from(r"C:\Work\a.txt");
+        let drive = PathBuf::from(r"D:\");
+
+        assert!(context_shell_target(true, None, &[]).is_none(), "Tag view empty space has no shell background");
+        assert!(matches!(context_shell_target(true, Some(dir), &[]), Some(ShellTarget::Background(p)) if p == dir));
+        assert!(matches!(context_shell_target(false, None, std::slice::from_ref(&file)), Some(ShellTarget::Items(v)) if v == vec![file.clone()]));
+        assert!(matches!(context_shell_target(false, None, std::slice::from_ref(&drive)), Some(ShellTarget::One(p)) if p == drive));
+        assert!(context_shell_target(false, None, &[]).is_none());
+    }
+
+    #[test]
+    fn item_paste_and_remove_tag_rules_match_tag_view() {
+        assert!(!can_paste_for_items(false, false), "cannot paste onto a file when there is no current folder");
+        assert!(can_paste_for_items(false, true), "can paste into a single selected folder in Tag view");
+        assert!(can_paste_for_items(true, false));
+        assert!(can_paste_for_items(true, true));
+
+        assert_eq!(direct_remove_tag_id(&Location::Tag(4), false), Some(4));
+        assert_eq!(direct_remove_tag_id(&Location::Tag(4), true), None);
+        assert_eq!(direct_remove_tag_id(&Location::Path(PathBuf::from(r"C:\Work")), false), None);
+        assert_eq!(direct_remove_tag_id(&Location::Search { root: PathBuf::new(), query: "q".into() }, false), None);
     }
 }
