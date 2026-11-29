@@ -22,6 +22,17 @@ pub fn meets(a: Rect, b: Rect) -> bool {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }
 
+/// The part of `area` that `frame` covers is at least `fill` of it (always true for 0).
+fn covers_enough(frame: Rect, area: Rect, fill: f32) -> bool {
+    if fill <= 0.0 {
+        return true;
+    }
+    let w = (frame.right.min(area.right) - frame.left.max(area.left)).max(0) as f32;
+    let h = (frame.bottom.min(area.bottom) - frame.top.max(area.top)).max(0) as f32;
+    let whole = ((area.right - area.left).max(1) as f32) * ((area.bottom - area.top).max(1) as f32);
+    w * h >= whole * fill
+}
+
 /// The classes of the desktop's own windows, which cover the whole screen and are never "a window over the dock".
 fn is_desktop_class(class: &str) -> bool {
     matches!(class, "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
@@ -29,6 +40,8 @@ fn is_desktop_class(class: &str) -> bool {
 
 struct Walk<'a> {
     areas: &'a [Rect],
+    /// 0: any window that meets an area counts; else the window must cover at least this fraction of the area (a maximised window).
+    fill: f32,
     own_pid: u32,
     found: bool,
 }
@@ -38,7 +51,20 @@ pub fn window_over(areas: &[Rect]) -> bool {
     if areas.is_empty() {
         return false;
     }
-    let mut walk = Walk { areas, own_pid: std::process::id(), found: false };
+    walk_over(areas, 0.0)
+}
+
+/// Whether a window of another program covers at least `fill` (0 to 1) of `area`: a maximised one, or nearly. A window that floats
+/// in the middle of the screen does not count (what "the desktop is bare" means for the dock's auto-hide).
+pub fn window_filling(area: Rect, fill: f32) -> bool {
+    walk_over(&[area], fill.clamp(0.01, 1.0))
+}
+
+fn walk_over(areas: &[Rect], fill: f32) -> bool {
+    if areas.is_empty() {
+        return false;
+    }
+    let mut walk = Walk { areas, fill, own_pid: std::process::id(), found: false };
     // SAFETY: `walk` lives on this stack frame through EnumWindows, which calls back on this thread only.
     unsafe {
         let _ = EnumWindows(Some(each), LPARAM(&mut walk as *mut Walk<'_> as isize));
@@ -77,7 +103,7 @@ unsafe extern "system" fn each(h: HWND, lparam: LPARAM) -> BOOL {
             return BOOL(1);
         }
         let frame = Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-        if walk.areas.iter().any(|a| meets(frame, *a)) {
+        if walk.areas.iter().any(|a| meets(frame, *a) && covers_enough(frame, *a, walk.fill)) {
             walk.found = true;
             // (stops the walk)
             return BOOL(0);
