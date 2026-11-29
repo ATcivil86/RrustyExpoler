@@ -140,19 +140,21 @@ pub fn animating(mon: MonId, cx: &App) -> bool {
     cx.try_global::<ThinHost>().and_then(|h| h.mon(mon).map(|m| !m.grow.settled(h.now_ms()))).unwrap_or(false)
 }
 
-/// The band the dock reserves is the thin one right now. The band is the home dock's.
-pub fn band_is_thin(cx: &App) -> bool {
-    band_is_thin_on(MonId::HOME, cx)
-}
-
 /// The band the dock on this monitor reserves is the thin one right now: the setting is on (every dock's band follows it alone). Asked
 /// before the thin dock has started (the host sets its first band earlier), the answer is the setting's too, so that the first band is
 /// the one that stays and no window is moved twice at the dock's start.
 pub fn band_is_thin_on(_mon: MonId, cx: &App) -> bool {
     match cx.try_global::<ThinHost>() {
         Some(h) => h.enabled,
-        None => cx.try_global::<Settings>().is_some_and(|s| s.dock_thin_when_maximized),
+        None => cx.try_global::<Settings>().is_some_and(wanted),
     }
+}
+
+/// Whether the thin dock runs with these settings: its switch is on, and the small dock is not chosen. The small dock is smaller than
+/// the thin one whenever a window would make the dock thin, and grows to the full dock, not the thin one, when the pointer comes; its
+/// band is its own (`host::band_px`).
+fn wanted(s: &Settings) -> bool {
+    s.dock_thin_when_maximized && s.dock_autohide != super::hide_pref::DockHide::Mini
 }
 
 /// The picture of a frame of the middle island at this squeeze: the glass lowers its top edge and keeps its bottom edge, the icons
@@ -254,7 +256,7 @@ pub fn docks_changed(cx: &mut App) {
 
 /// The settings were read: follow the switch.
 pub fn on_settings(cx: &mut App) {
-    let want = cx.try_global::<Settings>().is_some_and(|s| s.dock_thin_when_maximized);
+    let want = cx.try_global::<Settings>().is_some_and(wanted);
     let Some(h) = me(cx) else { return };
     if h.enabled == want {
         return;
@@ -716,6 +718,16 @@ mod tests {
         assert!(!back.dock_thin_when_maximized);
         assert!(Settings::parse_lenient_pub("dock_thin_when_maximized = 3
 ").unwrap().dock_thin_when_maximized, "a wrong value falls back to the default");
+    }
+
+    #[test]
+    fn the_small_dock_turns_the_thin_one_off_and_auto_hide_does_not() {
+        use crate::dock::hide_pref::DockHide;
+        use crate::settings::Settings;
+        assert!(super::wanted(&Settings::default()));
+        assert!(super::wanted(&Settings { dock_autohide: DockHide::Hide, ..Default::default() }), "auto-hide keeps the thin dock, as before");
+        assert!(!super::wanted(&Settings { dock_autohide: DockHide::Mini, ..Default::default() }), "the small dock is smaller than the thin one");
+        assert!(!super::wanted(&Settings { dock_thin_when_maximized: false, ..Default::default() }));
     }
 
     #[test]

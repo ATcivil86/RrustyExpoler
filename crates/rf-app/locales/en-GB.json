@@ -2016,7 +2016,6 @@
  "b2599e37": "Show past folders in the command palette",
  "406f55f2": "As you type, folders you went to before are listed with the commands. Ctrl+P always searches past folders only.",
  "0b29da65": "Hide the dock automatically",
- "4ce6c2e0": "The dock waits below the bottom of the screen, comes up when the pointer reaches the bottom edge and goes away again when the pointer leaves it. While on, it reserves no room for windows.",
  "ef865654": "Solid background",
  "7a4a3b5f": "The islands are drawn on a solid, opaque fill instead of glass: icons stand out better over a busy wallpaper or windows.",
  "d40ed9c8": "Tabs as wide as their names",

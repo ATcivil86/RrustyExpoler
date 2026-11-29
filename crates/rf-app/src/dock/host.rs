@@ -47,6 +47,7 @@ use super::control::{self, Command};
 use super::left::LeftIsland;
 use super::look::{Env, Palette};
 use super::middle::MiddleIsland;
+use super::hide_pref::DockHide;
 use super::plan;
 use super::right::RightIsland;
 use crate::settings::Settings;
@@ -104,8 +105,8 @@ pub struct Prefs {
     pub search: crate::settings::DockSearch,
     /// Start is the main screen's only (`Settings::dock_start_main_only`).
     pub start_main_only: bool,
-    /// The dock hides at the bottom edge until the pointer reaches it.
-    pub autohide: bool,
+    /// What the dock does while the pointer is away: stays, hides at the bottom edge until the pointer reaches it, or goes small.
+    pub autohide: DockHide,
     /// The islands on a solid fill, without glass.
     pub opaque: bool,
     /// The islands' corner radius (logical px).
@@ -133,9 +134,10 @@ impl Prefs {
         }
     }
 
-    /// Whether the dock keeps windows from going under it: never while it hides itself (it comes up over them).
+    /// Whether the dock keeps windows from going under it: never while it hides itself (it comes up over them). The small dock does:
+    /// its small band (`rf_win::dock::mini`).
     pub fn reserves(&self) -> bool {
-        self.reserve && !self.autohide
+        self.reserve && self.autohide != DockHide::Hide
     }
 }
 
@@ -297,7 +299,7 @@ struct Dock {
     /// The bands (device px) told to this monitor's work area lately, newest first (`monitors::remember_band`); empty for the home dock,
     /// whose band is the desktop toolbar's.
     told_bands: Vec<i32>,
-    /// Auto-hide: the islands are away below the screen's edge ([`autohide_step`]).
+    /// Auto-hide: the islands are away below the screen's edge, or small where they stand for the mini dock ([`autohide_step`]).
     tucked: bool,
     /// Auto-hide: when the pointer was last over the dock (or a panel of it was open).
     inside_at: Option<Instant>,
@@ -307,6 +309,11 @@ struct Dock {
     sliding: bool,
     /// Where the slide under way has got to (0 up, 1 away): a slide the other way begins there, not at its own start.
     slide_p: f32,
+    /// The small dock (`rf_win::dock::mini`): 1 is the full dock, 0 the small one, eased between on the host's clock. Full and at rest
+    /// unless the small dock is chosen; `tucked` is what sends it down while it is.
+    mini: rf_win::dock::magnify::Presence,
+    /// How far grown the side islands' glass was last set for (`set_side_squeeze`), as `side_drop` is for the thin dock.
+    side_grow: f32,
 }
 
 impl Dock {
@@ -338,6 +345,8 @@ pub struct Host {
     secondary_watch: Option<Task<()>>,
     /// Auto-hide: watches the pointer at the screen's bottom edge; there only while the setting is on.
     autohide_watch: Option<Task<()>>,
+    /// What the watch was started for: hiding or the small dock (a change between the two starts it again).
+    autohide_for: DockHide,
     /// The primary monitor as the last layout saw it: a layout event that comes from another monitor's change does not move the home
     /// dock, and a panel open on the home dock stays where it is for it.
     last_primary: Option<MonitorInfo>,
@@ -728,10 +737,36 @@ struct Frame<V: Render + 'static> {
 }
 
 impl<V: Render + 'static> Render for Frame<V> {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let [l, t, r, b] = if self.inset { insets_on(self.mon, self.kind, cx).margins } else { [0.0; 4] };
-        div().size_full().pl(px(l)).pt(px(t)).pr(px(r)).pb(px(b)).child(self.inner.clone())
+        // The small dock (`rf_win::dock::mini`): a side island's contents fade out as it shrinks and in as it grows, and an island that
+        // paints its own fill instead of the glass (the solid background, a Windows without materials) paints the pill too. The view is
+        // laid out in its full glass all the while, so nothing in it moves or wraps; the middle island does all of this in its own frame.
+        let grow = if self.inset { mini_grow_on(self.mon, cx) } else { 1.0 };
+        let content = rf_win::dock::mini::content_opacity(grow);
+        let pill = if grow < 1.0 { pill_fill(self.mon, self.kind, grow, window, cx) } else { None };
+        div()
+            .size_full()
+            .relative()
+            .children(pill)
+            .child(div().size_full().pl(px(l)).pt(px(t)).pr(px(r)).pb(px(b)).when(content < 1.0, |d| d.opacity(content)).child(self.inner.clone()))
     }
+}
+
+/// The pill a side island with no glass paints for the small dock (`None` while its glass runs, which draws the pill itself): the small
+/// glass in its window, logical px, in the island's own fill at the small dock's opacity.
+fn pill_fill(mon: MonId, kind: Kind, grow: f32, window: &mut Window, cx: &App) -> Option<Div> {
+    let host = cx.try_global::<Host>()?;
+    let dock = host.dock(mon)?;
+    let (geo, glass) = (dock.geo?, dock.placed_of(kind)?.glass.clone());
+    let (pal, fallback) = frame_palette(&glass, window);
+    if !fallback {
+        return None;
+    }
+    let [x, y, w, h] = side_glass(&geo.placement(kind), dock.side_drop, host.prefs.position, grow).map(|v| v / geo.scale);
+    let mut fill = pal.fallback_fill().hsla();
+    fill.a *= rf_win::dock::mini::glass_opacity(grow);
+    Some(div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).rounded(px((radius() * geo.unit / geo.scale).min(h / 2.0))).bg(fill))
 }
 
 /// Runs `job` from the message loop, outside any update of the app (see the module docs).
@@ -769,12 +804,19 @@ struct Job {
 
 /// The pieces of a window that take the pointer when nothing sticks out of the glass: the glass itself.
 fn rest_parts(pl: &Placement, unit: f32) -> Vec<hit::Part> {
-    side_parts(pl, unit, 0, DockEdge::Bottom)
+    side_parts(pl, unit, 0, DockEdge::Bottom, 1.0)
 }
 
-/// [`rest_parts`] for a side island whose glass is lowered by `drop` device px.
-fn side_parts(pl: &Placement, unit: f32, drop: i32, edge: DockEdge) -> Vec<hit::Part> {
-    hit::parts(lowered_on_edge(pl.glass_in_window(), drop, edge), layout::px(radius(), unit) as f32, &[], pl.window.width(), pl.window.height())
+/// A side island's glass in its window as it is drawn now: lowered by `drop` device px (a tall side island of a thin dock) and made
+/// small by `grow` (the mini dock, `rf_win::dock::mini`; 1 is the full glass).
+fn side_glass(pl: &Placement, drop: i32, edge: DockEdge, grow: f32) -> [f32; 4] {
+    rf_win::dock::mini::shrink(lowered_on_edge(pl.glass_in_window(), drop, edge), grow)
+}
+
+/// [`rest_parts`] for a side island whose glass is lowered by `drop` device px and grown to `grow`: the small dock takes the pointer
+/// on its pills only, and a click beside one reaches the window behind.
+fn side_parts(pl: &Placement, unit: f32, drop: i32, edge: DockEdge, grow: f32) -> Vec<hit::Part> {
+    hit::parts(side_glass(pl, drop, edge, grow), layout::px(radius(), unit) as f32, &[], pl.window.width(), pl.window.height())
 }
 
 /// A glass rectangle (x, y, w, h) with its top `drop` px lower and its bottom where it was.
@@ -806,33 +848,41 @@ pub fn side_drop(tall: bool, full_px: i32, unit: f32, sq: &Squeeze) -> i32 {
 }
 
 /// The middle island of this dock is drawn at this squeeze (called with every frame of it): side islands that are as tall as the dock
-/// get their glass, the part of their window that takes the pointer and their view's box for it. Nothing is done when the height is the
-/// one they have. Like the middle island's frame, the region and the glass go in one task from the message loop, the region first.
+/// get their glass, the part of their window that takes the pointer and their view's box for it. The mini dock's growing and shrinking
+/// (`mini_grow_on`) comes along the same way, for every side island: its glass, its opacity, its region, and its view, whose contents
+/// fade (`Frame`). Nothing is done when the height and the growth are the ones they have. Like the middle island's frame, the region and
+/// the glass go in one task from the message loop, the region first.
 pub fn set_side_squeeze(mon: MonId, sq: &Squeeze, cx: &mut App) {
     let Some(host) = host_mut(cx) else { return };
     let edge = host.prefs.position;
     let tall = host.prefs.side_tall || edge == DockEdge::Right;
+    let now = host.now_ms();
     let Some(dock) = host.dock_mut(mon) else { return };
     let Some(geo) = dock.geo else { return };
     let drop = side_drop(tall, layout::edge_axes(geo.glass(Kind::Left), edge).height(), geo.unit, sq);
-    if drop == dock.side_drop {
+    let grow = dock.mini.value(now);
+    if drop == dock.side_drop && grow == dock.side_grow {
         return;
     }
     dock.side_drop = drop;
+    dock.side_grow = grow;
+    let opacity = rf_win::dock::mini::glass_opacity(grow);
     let jobs: Vec<(isize, Rc<RefCell<IslandGlass>>, [f32; 4], Vec<hit::Part>)> = dock
         .placed
         .iter()
         .filter(|p| p.kind != Kind::Middle)
         .map(|p| {
             let pl = geo.placement(p.kind);
-            (p.hwnd, p.glass.clone(), lowered_on_edge(pl.glass_in_window(), drop, edge), side_parts(&pl, geo.unit, drop, edge))
+            (p.hwnd, p.glass.clone(), side_glass(&pl, drop, edge, grow), side_parts(&pl, geo.unit, drop, edge, grow))
         })
         .collect();
     let (left, right) = (dock.left.clone(), dock.right.clone());
     cx.spawn(async move |cx| {
         for (hwnd, glass, shape, parts) in jobs {
             hit::set_region(hwnd, &parts);
-            glass.borrow_mut().set_shape(shape);
+            let mut g = glass.borrow_mut();
+            g.set_shape(shape);
+            g.set_opacity(opacity);
         }
         // the views are laid out in the glass as it is now (`insets_on`): they draw again
         cx.update(|cx| {
@@ -859,6 +909,7 @@ pub fn request_layout(cx: &mut App) {
     let Some(host) = host_mut(cx) else { return };
     let edge = host.prefs.position;
     let tall = host.prefs.side_tall || edge == DockEdge::Right;
+    let now = host.now_ms();
     let mut jobs: Vec<Job> = Vec::new();
     for (id, sq) in squeezes {
         // (what the dock holds depends on the room it has, and the layout on what it holds: the content first)
@@ -871,14 +922,17 @@ pub fn request_layout(cx: &mut App) {
             }
             dock.geo = Some(geo);
             let drop = side_drop(tall, layout::edge_axes(geo.glass(Kind::Left), edge).height(), geo.unit, &sq);
+            // (a small dock stays small through a new layout: its side islands' glass is the small one for the new rectangles)
+            let grow = dock.mini.value(now);
             dock.side_drop = drop;
+            dock.side_grow = grow;
             for p in &dock.placed {
                 let pl = geo.placement(p.kind);
                 let own = p.kind != Kind::Middle;
                 if own {
-                    p.glass.borrow_mut().set_shape(lowered_on_edge(pl.glass_in_window(), drop, edge));
+                    p.glass.borrow_mut().set_shape(side_glass(&pl, drop, edge, grow));
                 }
-                jobs.push(Job { hwnd: p.hwnd, window: pl.window, parts: own.then(|| side_parts(&pl, geo.unit, drop, edge)) });
+                jobs.push(Job { hwnd: p.hwnd, window: pl.window, parts: own.then(|| side_parts(&pl, geo.unit, drop, edge, grow)) });
             }
             dock.region = None;
         }
@@ -905,11 +959,11 @@ pub fn request_layout(cx: &mut App) {
 /// pointer. Called for every frame while the icons are magnified (and when the layout changes). Nothing is sent when neither differs
 /// from what was sent last. What is sent goes in ONE task from the message loop, the region first and then the glass: the window's
 /// region only ever lags the scene by the task, and never lets the system clip a glass or an icon that has just grown (the region is
-/// only a pixel larger than they are).
-pub fn set_middle_frame(mon: MonId, glass: &Rc<RefCell<IslandGlass>>, shape: [f32; 4], parts: Vec<hit::Part>, cx: &mut App) {
+/// only a pixel larger than they are). `opacity` is the glass's (`rf_win::dock::mini::glass_opacity`: 1 but for the small dock).
+pub fn set_middle_frame(mon: MonId, glass: &Rc<RefCell<IslandGlass>>, shape: [f32; 4], opacity: f32, parts: Vec<hit::Part>, cx: &mut App) {
     let (hwnd, shape_moved) = {
         let g = glass.borrow();
-        (g.hwnd(), g.shape() != shape)
+        (g.hwnd(), g.shape() != shape || g.opacity() != opacity)
     };
     if hwnd == 0 {
         return;
@@ -927,7 +981,9 @@ pub fn set_middle_frame(mon: MonId, glass: &Rc<RefCell<IslandGlass>>, shape: [f3
         if region_moved {
             hit::set_region(hwnd, &parts);
         }
-        glass.borrow_mut().set_shape(shape);
+        let mut g = glass.borrow_mut();
+        g.set_shape(shape);
+        g.set_opacity(opacity);
     });
 }
 
@@ -937,7 +993,8 @@ fn region_differs(last: Option<&[hit::Part]>, parts: &[hit::Part]) -> bool {
     last != Some(parts)
 }
 
-/// Shows or hides the islands of one dock (a full-screen application is in front on its monitor, or left it).
+/// Shows or hides the islands of one dock (a full-screen application is in front on its monitor, or left it), and makes it small or full
+/// again for the mini dock: a dock that auto-hide put away is hidden when hiding is chosen and small when the small dock is.
 fn apply_visibility(mon: MonId, cx: &mut App) {
     // a slide under way stops here, and its windows go back to their places
     let stopped = host_mut(cx).and_then(|h| h.dock_mut(mon)).map(|d| {
@@ -946,10 +1003,13 @@ fn apply_visibility(mon: MonId, cx: &mut App) {
     });
     let Some(host) = cx.try_global::<Host>() else { return };
     let Some(dock) = host.dock(mon) else { return };
-    let visible = !dock.fullscreen && !dock.tucked;
+    let mode = host.prefs.autohide;
+    let visible = !dock.fullscreen && !(dock.tucked && mode == DockHide::Hide);
+    let small = dock.tucked && mode == DockHide::Mini;
     let hwnds: Vec<isize> = dock.placed.iter().map(|p| p.hwnd).collect();
     let home: Vec<(isize, Rect)> = if stopped == Some(true) { island_windows(dock) } else { Vec::new() };
     let panel_here = host.active_dock().id == mon;
+    set_small(mon, small, cx);
     on_message_loop(cx, move || {
         for (h, r) in home {
             island::place(h, r);
@@ -964,6 +1024,65 @@ fn apply_visibility(mon: MonId, cx: &mut App) {
     }
     // (a full-screen program takes the screen's corners too)
     super::corners::refresh(cx);
+}
+
+/// A presence that is the full dock and at rest: what every dock starts with (a dock is never seen growing out of a small size it never had).
+fn full_presence() -> rf_win::dock::magnify::Presence {
+    let mut p = rf_win::dock::magnify::Presence::new(0);
+    p.enter(0);
+    p
+}
+
+/// The mini dock (`rf_win::dock::mini`): makes `mon`'s dock small (`true`) or full, eased like the thin dock (Settings > Appearance >
+/// Animations: in one frame when they are off). The middle island draws the motion (it asks for the frames while `mini_animating`) and
+/// takes the side islands along (`set_side_squeeze`); nothing is done when the dock is going that way already.
+fn set_small(mon: MonId, small: bool, cx: &mut App) {
+    let Some(host) = host_mut(cx) else { return };
+    let now = host.now_ms();
+    let Some(dock) = host.dock_mut(mon) else { return };
+    if dock.mini.is_in() != small {
+        return;
+    }
+    dock.mini.set_duration(plan::hover_duration(crate::settings::animations()));
+    if small {
+        dock.mini.leave(now);
+    } else {
+        dock.mini.enter(now);
+    }
+    let views = (dock.middle.clone(), dock.left.clone(), dock.right.clone());
+    // (a view that is being updated right now must not be updated again: after the current effects)
+    cx.defer(move |cx| {
+        if let Some(v) = &views.0 {
+            v.update(cx, |_, cx| cx.notify());
+        }
+        if let Some(v) = &views.1 {
+            v.update(cx, |_, cx| cx.notify());
+        }
+        if let Some(v) = &views.2 {
+            v.update(cx, |_, cx| cx.notify());
+        }
+    });
+}
+
+/// How far this monitor's dock is grown out of its small size at this moment (`rf_win::dock::mini`): 1 is the full dock, which it always
+/// is unless the small dock is chosen, 0 the small one.
+pub fn mini_grow_on(mon: MonId, cx: &App) -> f32 {
+    cx.try_global::<Host>().and_then(|h| h.dock(mon).map(|d| d.mini.value(h.now_ms()))).unwrap_or(1.0)
+}
+
+/// The dock on this monitor is growing or shrinking: another frame is wanted.
+pub fn mini_animating(mon: MonId, cx: &App) -> bool {
+    cx.try_global::<Host>().and_then(|h| h.dock(mon).map(|d| !d.mini.settled(h.now_ms()))).unwrap_or(false)
+}
+
+/// The band a dock reserves, device px for its dock unit: the small band while the small dock is chosen, whatever the pointer does (as
+/// the thin band follows its setting alone: a window is never resized because the pointer passed), else the thin or the full one.
+fn band_px(unit: f32, mon: MonId, cx: &App) -> i32 {
+    if cx.try_global::<Host>().is_some_and(|h| h.prefs.autohide == DockHide::Mini) {
+        rf_win::dock::mini::reserved_thickness(unit)
+    } else {
+        rf_win::dock::thin::reserved_thickness(unit, super::thin::band_is_thin_on(mon, cx))
+    }
 }
 
 /// The monitors whose bottom corners are ours now (see `rf_win::dock::corners`): each as `(dock id, monitor rect, DPI scale)`. An
@@ -1038,7 +1157,7 @@ pub(super) fn apply_secondary_bands(cx: &mut App) {
                     let name = d.name.clone()?;
                     let (scale, size) = host.scale_size_of(d)?;
                     let unit = rf_win::dock::size::unit(scale, size);
-                    Some((name, rf_win::dock::thin::reserved_thickness(unit, super::thin::band_is_thin_on(d.id, cx))))
+                    Some((name, band_px(unit, d.id, cx)))
                 })
                 .collect()
         }
@@ -1074,8 +1193,8 @@ fn apply_home_reserve(cx: &mut App) {
     let band = if host.prefs.reserves() {
         // the band is the dock's own height and margins: it follows the size too
         let unit = host.area().map_or(1.0, |(m, _)| rf_win::dock::size::unit(m.scale(), fitted_factor(host.prefs.size, &m, host.prefs.position)));
-        // (the thin band while the thin dock's setting is on, whatever the windows do: see thin.rs)
-        let thickness = rf_win::dock::thin::reserved_thickness(unit, super::thin::band_is_thin(cx));
+        // (the thin band while the thin dock's setting is on, whatever the windows do: see thin.rs; the small one for the mini dock)
+        let thickness = band_px(unit, MonId::HOME, cx);
         system.reserve_on(Some(thickness), host.prefs.position);
         Some(thickness)
     } else {
@@ -1254,6 +1373,8 @@ fn open_dock(d: &monitors::Display, cx: &mut App) {
         sliding: false,
         slide_p: 0.0,
         inside_at: None,
+        mini: full_presence(),
+        side_grow: 1.0,
         region: None,
         side_drop: 0,
         told_bands: Vec::new(),
@@ -1446,15 +1567,17 @@ const AUTOHIDE_AFTER: Duration = Duration::from_millis(900);
 /// Auto-hide: how often the pointer is looked at (only while the setting is on).
 const AUTOHIDE_EVERY: Duration = Duration::from_millis(80);
 
-/// Auto-hide (Settings > Dock, issue 112): the watch runs only while the setting is on. Turned on, the docks stay up until the pointer
-/// has been away from them for [`AUTOHIDE_AFTER`]; turned off, every dock comes back up.
+/// Auto-hide (Settings > Dock, issue 112) and the small dock (`rf_win::dock::mini`): the watch runs only while one of them is chosen.
+/// Turned on, the docks stay up until the pointer has been away from them for [`AUTOHIDE_AFTER`]; turned off, every dock comes back up
+/// (and grows back to its full size). From one to the other, the docks come back first and the watch starts again for the new choice.
 fn sync_autohide(cx: &mut App) {
     let Some(host) = cx.try_global::<Host>() else { return };
     let want = host.prefs.autohide;
-    if want == host.autohide_watch.is_some() {
+    let running = host.autohide_watch.is_some();
+    if want.watches() == running && (!running || want == host.autohide_for) {
         return;
     }
-    if !want {
+    if running {
         let tucked: Vec<MonId> = host.docks.iter().filter(|d| d.tucked).map(|d| d.id).collect();
         if let Some(h) = host_mut(cx) {
             h.autohide_watch = None;
@@ -1466,10 +1589,13 @@ fn sync_autohide(cx: &mut App) {
         for id in tucked {
             apply_visibility(id, cx);
         }
+    }
+    if !want.watches() {
         return;
     }
     let now = Instant::now();
     if let Some(h) = host_mut(cx) {
+        h.autohide_for = want;
         for d in &mut h.docks {
             d.inside_at = Some(now);
         }
@@ -1487,9 +1613,10 @@ fn sync_autohide(cx: &mut App) {
     }
 }
 
-/// What auto-hide does with one dock: `Some(true)` puts it away, `Some(false)` brings it up, `None` leaves it as it is. `at_edge`: the
-/// pointer touches its monitor's bottom edge; `near`: the pointer is over the dock's band; `kept`: a panel, the app menu or a preview of
-/// this dock is open; `covered`: a window lies where the dock stands (always true unless the dock hides only for windows,
+/// What auto-hide does with one dock: `Some(true)` puts it away (below the edge, or small for the mini dock), `Some(false)` brings it up,
+/// `None` leaves it as it is. `at_edge`: the pointer touches its monitor's bottom edge, or (the mini dock) is on a pill or near it
+/// (`rf_win::dock::mini::reveals`); `near`: the pointer is over the dock's band; `kept`: a panel, a menu or a hover preview of this dock
+/// is open; `covered`: a window lies where the dock stands (always true unless the dock hides only for windows,
 /// `Settings::dock_autohide_windows`: then it stays up while nothing covers it and comes back when the last window there goes);
 /// `away_since`: since when the pointer has been away from it.
 fn autohide_decision(tucked: bool, at_edge: bool, near: bool, kept: bool, covered: bool, away_since: Instant, now: Instant, after: Duration) -> Option<bool> {
@@ -1549,7 +1676,7 @@ fn slide_time_at(down: bool, p: f32) -> f32 {
 /// The windows are moved from the message loop, frame by frame; a later slide, or any show or hide at once ([`apply_visibility`]),
 /// stops this one.
 fn slide_tuck(mon: MonId, cx: &mut App) {
-    let on = cx.try_global::<Settings>().is_some_and(|s| s.dock_autohide_slide);
+    let on = cx.try_global::<Settings>().is_some_and(|s| s.dock_autohide_slide && s.dock_autohide == DockHide::Hide);
     let active = cx.try_global::<Host>().map(|h| h.active_dock().id);
     let Some(host) = host_mut(cx) else { return };
     let edge = host.prefs.position;
@@ -1631,15 +1758,17 @@ fn cursor_px() -> Option<(i32, i32)> {
 /// One look at the pointer for auto-hide (see [`autohide_decision`]). False when the watch is to stop.
 fn autohide_step(cx: &mut App) -> bool {
     let Some(host) = cx.try_global::<Host>() else { return false };
-    if !host.prefs.autohide {
+    if !host.prefs.autohide.watches() {
         return false;
     }
+    let mini = host.prefs.autohide == DockHide::Mini;
     let Some((x, y)) = cursor_px() else { return true };
     let active = host.active_dock().id;
-    let busy = super::panel::is_open(cx) || super::app_menu::is_open(cx) || super::island_menu::is_open(cx);
+    // (a hover preview too: the pointer goes up into it, away from the band, and the dock under it must not go meanwhile)
+    let busy = super::panel::is_open(cx) || super::app_menu::is_open(cx) || super::island_menu::is_open(cx) || super::hover_preview::is_shown(cx);
     let for_windows = cx.try_global::<Settings>().is_some_and(|s| s.dock_autohide_windows);
     let after = cx.try_global::<Settings>().map_or(AUTOHIDE_AFTER, |s| Duration::from_millis(u64::from(s.dock_autohide_delay) * 100));
-    let looks: Vec<(MonId, rf_win::dock::layout::Rect, i32, bool)> = host
+    let looks: Vec<(MonId, rf_win::dock::layout::Rect, i32, bool, bool)> = host
         .docks
         .iter()
         .map(|d| {
@@ -1647,19 +1776,21 @@ fn autohide_step(cx: &mut App) -> bool {
             let rect = host.area_of(d).map_or(d.monitor.rect, |(m, _)| m.rect);
             // (where the islands stand when they are up: a window there covers the dock)
             let covered = !for_windows || d.geo.as_ref().is_none_or(|g| rf_win::dock::covered::window_over(&[g.islands.left, g.islands.middle, g.islands.right]));
-            (d.id, rect, rf_win::dock::thin::reserved_thickness(unit, false), covered)
+            // (the small dock's pills are there to be aimed at: the pointer on one or near it brings the dock, as the edge does)
+            let on_pill = mini && d.geo.as_ref().is_some_and(|g| rf_win::dock::mini::reveals(x, y, &[g.islands.left, g.islands.middle, g.islands.right], rect, unit));
+            (d.id, rect, rf_win::dock::thin::reserved_thickness(unit, false), covered, on_pill)
         })
         .collect();
     let now = Instant::now();
     let mut changed = Vec::new();
     let Some(h) = host_mut(cx) else { return false };
-    for (id, r, band, covered) in looks {
+    for (id, r, band, covered, on_pill) in looks {
         let Some(d) = h.docks.iter_mut().find(|d| d.id == id) else { continue };
         let edge = h.prefs.position;
         let r = layout::edge_axes(r, edge);
         let (x, y) = if edge == DockEdge::Right { (y, x) } else { (x, y) };
         let in_x = x >= r.left && x < r.right;
-        let (at_edge, near, kept) = (in_x && y >= r.bottom - 2, in_x && y >= r.bottom - band - 16, busy && id == active);
+        let (at_edge, near, kept) = ((in_x && y >= r.bottom - 2) || on_pill, in_x && y >= r.bottom - band - 16, busy && id == active);
         if !d.tucked && (near || kept) {
             d.inside_at = Some(now);
         }
@@ -1886,6 +2017,11 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
     } else if size_verdict == Some(SizeFile::Take { settle: true }) {
         // the sizes agree but the end-of-drag work was never done (its timers were lost)
         perform(size_live::AT_REST, cx);
+    }
+    if ch.autohide {
+        // the small dock turns the thin one off and on again (`thin::wanted`), and the band follows both: the thin dock first, so that
+        // the band below is set once, for the choice as it now is
+        super::thin::on_settings(cx);
     }
     if (ch.reserve || ch.autohide) && !ch.size {
         apply_reserve(cx);
@@ -2164,6 +2300,8 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
         sliding: false,
         slide_p: 0.0,
         inside_at: None,
+        mini: full_presence(),
+        side_grow: 1.0,
         region: None,
         side_drop: 0,
         told_bands: Vec::new(),
@@ -2203,6 +2341,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
         live: SizeLive::new(prefs.size.permille()),
         secondary_watch: None,
         autohide_watch: None,
+        autohide_for: DockHide::Shown,
         last_primary: rf_win::dock::primary_monitor(),
         hide_in_force: false,
     };
@@ -2405,7 +2544,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Changes, Geo, Kind, MonId, Prefs, Settings, changes, file_changed, lowered, lowered_rect, panel_is_hit, region_differs, side_drop, slide_offset, slide_progress, slide_time_at, switch_stops};
+    use super::{Changes, DockHide, Geo, Kind, MonId, Prefs, Settings, changes, file_changed, lowered, lowered_rect, panel_is_hit, region_differs, side_drop, slide_offset, slide_progress, slide_time_at, switch_stops};
     use super::DockEdge;
 
     /// A dock hides for a full-screen program, except in the moment after it was brought up over one for the Start panel.
@@ -2456,7 +2595,7 @@ mod tests {
     }
 
     fn prefs(reserve: bool, city: &str) -> Prefs {
-        Prefs { reserve, position: rf_win::dock::layout::DockEdge::Bottom, city: city.into(), location: false, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, pins_left: false, side_tall: false, status: Default::default(), search: Default::default(), start_main_only: false, autohide: false, opaque: false, radius: 24 }
+        Prefs { reserve, position: rf_win::dock::layout::DockEdge::Bottom, city: city.into(), location: false, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, pins_left: false, side_tall: false, status: Default::default(), search: Default::default(), start_main_only: false, autohide: DockHide::Shown, opaque: false, radius: 24 }
     }
 
     #[test]
@@ -2500,8 +2639,54 @@ mod tests {
         // and with the setting on it reserves no band
         let mut p = prefs(true, "");
         assert!(p.reserves());
-        p.autohide = true;
+        p.autohide = DockHide::Hide;
         assert!(!p.reserves());
+        // the small dock reserves its small band (`band_px`), and nothing without the setting
+        p.autohide = DockHide::Mini;
+        assert!(p.reserves());
+        assert!(!prefs(false, "").reserves());
+    }
+
+    /// The small dock is what auto-hide does with the dock away, and it comes back the same ways plus one: the pointer on a pill. What
+    /// brings it up and what sends it down are the decisions above; the host only tells the pill apart from the edge.
+    #[test]
+    fn the_small_dock_grows_for_the_edge_or_a_pill_and_goes_small_like_auto_hide() {
+        use super::{AUTOHIDE_AFTER, autohide_decision};
+        use rf_win::dock::mini;
+        use std::time::Instant;
+        let t0 = Instant::now();
+        let monitor = Rect::new(0, 0, 2560, 1440);
+        let i = layout::islands(Rect::new(0, 0, 2560, 1414), 1.0, Widths { left: 330.0, middle: 600.0, right: 280.0 });
+        let full = [i.left, i.middle, i.right];
+        let m = mini::pill(i.middle);
+        // small, the pointer on the middle pill: brought up, as by the edge
+        let on_pill = mini::reveals((m.left + m.right) / 2, m.top + 2, &full, monitor, 1.0);
+        assert_eq!(autohide_decision(true, on_pill, true, false, true, t0, t0, AUTOHIDE_AFTER), Some(false));
+        // small, the pointer passing over where the full glass would be, away from the pills: it stays small
+        let passing = mini::reveals(i.middle.left + 4, i.middle.top + 4, &full, monitor, 1.0);
+        assert_eq!(autohide_decision(true, passing, true, false, true, t0, t0 + AUTOHIDE_AFTER * 3, AUTOHIDE_AFTER), None);
+        // grown, it stays while the pointer is over the band or a preview is open, and goes small once the pointer has been away
+        assert_eq!(autohide_decision(false, false, true, false, true, t0, t0 + AUTOHIDE_AFTER * 3, AUTOHIDE_AFTER), None);
+        assert_eq!(autohide_decision(false, false, false, true, true, t0, t0 + AUTOHIDE_AFTER * 3, AUTOHIDE_AFTER), None);
+        assert_eq!(autohide_decision(false, false, false, false, true, t0, t0 + AUTOHIDE_AFTER, AUTOHIDE_AFTER), Some(true));
+    }
+
+    #[test]
+    fn a_dock_starts_full_and_at_rest_and_its_side_islands_follow_the_small_dock() {
+        let p = super::full_presence();
+        assert!(p.is_in() && p.settled(0) && p.value(0) == 1.0, "never seen growing out of a size it never had");
+        // a side island's glass and the part of its window that takes the pointer: the full glass at 1, the pill at 0
+        let i = layout::islands(Rect::new(0, 0, 2560, 1414), 1.25, Widths { left: 330.0, middle: 600.0, right: 280.0 });
+        let pl = layout::placements(&i, Rect::new(0, 0, 2560, 1440), 1.25, false).left;
+        assert_eq!(super::side_glass(&pl, 0, DockEdge::Bottom, 1.0), pl.glass_in_window());
+        let small = super::side_glass(&pl, 0, DockEdge::Bottom, 0.0);
+        let g = pl.glass_in_window();
+        assert!((small[2] - g[2] / 4.0).abs() < 1e-3 && (small[1] + small[3] - (g[1] + g[3])).abs() < 1e-3);
+        let parts = super::side_parts(&pl, 1.25, 0, DockEdge::Bottom, 0.0);
+        let (cx, cy) = ((small[0] + small[2] / 2.0) as i32, (small[1] + small[3] / 2.0) as i32);
+        assert!(hit::takes_pointer(&parts, cx, cy), "the pill takes the pointer");
+        assert!(!hit::takes_pointer(&parts, (g[0] + 6.0) as i32, (g[1] + 6.0) as i32), "beside it, where the full glass was, the window behind does");
+        assert_eq!(super::side_parts(&pl, 1.25, 0, DockEdge::Bottom, 1.0), super::rest_parts(&pl, 1.25));
     }
 
     #[test]

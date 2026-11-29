@@ -12156,12 +12156,6 @@
   "note": "A switch in Settings > Dock: the dock hides itself and comes up when the pointer reaches the screen's bottom edge (like the Windows taskbar's auto-hide)."
  },
  {
-  "id": "4ce6c2e0",
-  "key": "Dock ekranın altında saklanır, imleç alt kenara gelince çıkar ve imleç ayrılınca yeniden saklanır. Açıkken pencereler için yer ayırmaz.",
-  "tr": "Dock ekranın altında saklanır, imleç alt kenara gelince çıkar ve imleç ayrılınca yeniden saklanır. Açıkken pencereler için yer ayırmaz.",
-  "en": "The dock waits below the bottom of the screen, comes up when the pointer reaches the bottom edge and goes away again when the pointer leaves it. While on, it reserves no room for windows."
- },
- {
   "id": "ef865654",
   "key": "Düz arka plan",
   "tr": "Düz arka plan",
@@ -17217,5 +17211,17 @@
   "key": "Adı kopyala",
   "tr": "Adı kopyala",
   "en": "Copy name"
+ },
+ {
+  "id": "781d7d7b",
+  "key": "Kapalı: Dock her zaman görünür. Gizle: Dock ekranın altında saklanır, imleç alt kenara gelince çıkar ve imleç ayrılınca yeniden saklanır; pencereler için yer ayırmaz. Küçülsün: Dock yerinde kalır, dörtte bir boyuna küçülür ve yarı saydam olur; imleç yaklaşınca tam boyuna büyür ve pencereler için yalnızca küçük şeridi ayırır.",
+  "tr": "Kapalı: Dock her zaman görünür. Gizle: Dock ekranın altında saklanır, imleç alt kenara gelince çıkar ve imleç ayrılınca yeniden saklanır; pencereler için yer ayırmaz. Küçülsün: Dock yerinde kalır, dörtte bir boyuna küçülür ve yarı saydam olur; imleç yaklaşınca tam boyuna büyür ve pencereler için yalnızca küçük şeridi ayırır.",
+  "en": "Off: the dock is always shown. Hide: the dock waits below the bottom of the screen, comes up when the pointer reaches the bottom edge and goes away again when the pointer leaves it; it reserves no room for windows. Shrink: the dock stays where it is, shrinks to a quarter of its size and turns half transparent; it grows back to full size when the pointer comes near, and reserves only its small strip for windows."
+ },
+ {
+  "id": "668300b4",
+  "key": "Küçülsün",
+  "tr": "Küçülsün",
+  "en": "Shrink"
  }
 ]

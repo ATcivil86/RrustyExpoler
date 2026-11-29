@@ -64,6 +64,9 @@ pub struct IconInfo {
     pub anchor_x: f32,
     /// The middle island's glass (its tone is the preview's).
     pub glass: Rc<RefCell<IslandGlass>>,
+    /// How far the icon reaches over the glass's top edge at its peak, dock units (`preview::icon_reach`: the magnification and the
+    /// names under the icons decide): the preview stays clear of it.
+    pub reach: f32,
 }
 
 // ---------------------------------------------------------------- the host side
@@ -329,9 +332,12 @@ fn show_now(key: String, started: Instant, cx: &mut App) {
     let unknown = sources.iter().take(cards.len()).filter(|s| s.is_none()).count();
     let probe_took = probe_started.elapsed();
     // Never taller than the room above the dock: a layout that would not fit has its boxes capped (the rows are not cut off).
-    let layout = preview::layout_in(&sources, work.width() as f32 / scale, if host::vertical(cx) { work.height() as f32 / scale } else { preview::room_above(glass.top, scale, host::size_on(host::active(cx), cx), work) });
+    // a small step over the glass, clear of the grown icon (`preview::preview_gap`). The glass is the island's FULL glass at rest, also
+    // while a thin or a small dock is growing back: the pointer on the island grows it, and the preview opens over the dock it grows into.
+    let gap = preview::preview_gap(info.reach, host::size_on(host::active(cx), cx));
+    let layout = preview::layout_in(&sources, work.width() as f32 / scale, if host::vertical(cx) { work.height() as f32 / scale } else { preview::room_above(glass.top, scale, gap, work) });
     let size = layout.size();
-    let rect = if host::vertical(cx) { preview::beside_icon(info.anchor_x.round() as i32, glass.left, size, scale, host::size_on(host::active(cx), cx), work) } else { preview::above_icon(info.anchor_x.round() as i32, glass.top, size, scale, host::size_on(host::active(cx), cx), work) };
+    let rect = if host::vertical(cx) { preview::beside_icon(info.anchor_x.round() as i32, glass.left, size, scale, host::size_on(host::active(cx), cx), work) } else { preview::above_icon(info.anchor_x.round() as i32, glass.top, size, scale, gap, work) };
     let dark = info.glass.borrow().dark();
     let (count, hidden, anchor) = (cards.len(), grid.hidden, info.anchor_x.round() as i32);
     let _ = handle.update(cx, |v, _, cx| v.set_cards(cards, layout, info.icon.clone(), info.icon_small.clone(), scale, cx));

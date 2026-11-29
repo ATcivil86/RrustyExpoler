@@ -799,7 +799,10 @@ impl MiddleIsland {
             self.hover_ix = Some(ix);
             let info = match (self.items.get(ix), self.icon_anchor_x(ix, cx)) {
                 (Some(DockItem::App(a)), Some(anchor_x)) if a.running() => {
-                    Some(hover_preview::IconInfo { app: a.clone(), icon: self.icon_for(ix, 48.0, cx), icon_small: self.icon_for(ix, 16.0, cx), anchor_x, glass: self.glass.clone() })
+                    // (how far this icon reaches over the glass at its peak: the preview stands clear of it)
+                    let s = cx.global::<Settings>();
+                    let reach = rf_win::dock::preview::icon_reach(s.dock_magnify.strength().peak(), BASELINE + if s.dock_labels { LABEL_H } else { 0.0 });
+                    Some(hover_preview::IconInfo { app: a.clone(), icon: self.icon_for(ix, 48.0, cx), icon_small: self.icon_for(ix, 16.0, cx), anchor_x, glass: self.glass.clone(), reach })
                 }
                 _ => None,
             };
@@ -1313,6 +1316,12 @@ impl Render for MiddleIsland {
         if super::thin::animating(mon, cx) {
             window.request_animation_frame();
         }
+        // how far the dock is grown out of its small size (1: the full dock, always unless the small dock is chosen: `rf_win::dock::mini`);
+        // this island draws the motion for all three (the side islands follow in `host::set_side_squeeze`)
+        let mini = host::mini_grow_on(mon, cx);
+        if host::mini_animating(mon, cx) {
+            window.request_animation_frame();
+        }
         let mut inset = host::insets_on(mon, Kind::Middle, cx);
         inset.margins = inset.margins.map(|v| v / k);
         if vertical { inset.margins = [inset.margins[1], inset.margins[0], inset.margins[3], inset.margins[2]]; }
@@ -1332,8 +1341,8 @@ impl Render for MiddleIsland {
             None => (self.pointer_x, self.presence.value(now)),
         };
         self.bell_x = pointer;
-        // (no bell while the dock is thin; it comes in with the growth)
-        let height = sq.bell(height);
+        // (no bell while the dock is thin or small; it comes in with the growth)
+        let height = sq.bell(height) * mini;
         let frame = match pointer {
             Some(x) if height > 0.0 && strength != magnify::Strength::Off => {
                 magnify::frame(&self.slots, &rest, rest_width, x, height, strength, rest_width + 2.0 * inset.growth)
@@ -1435,9 +1444,14 @@ impl Render for MiddleIsland {
             super::thin::fit_glass(&mut glass_px, bottom_px, &sq, scale, full_px);
             glass_px[3] / env.scale
         };
+        // the small dock: the glass made small about the middle of its bottom edge and let through, and the pill alone takes the pointer
+        // (a click beside it reaches the window behind; the icons are faded out, nothing of them stands out of the glass)
+        let glass_px = rf_win::dock::mini::shrink(glass_px, mini);
+        let glass_h = if mini < 1.0 { glass_px[3] / env.scale } else { glass_h };
+        let boxes = if mini < 1.0 { Vec::new() } else { boxes };
         let physical_glass = physical(glass_px);
         let parts = hit::parts(physical_glass, rf_win::dock::layout::px(radius(), scale) as f32, &boxes, (physical_w * scale).round() as i32, (physical_h * scale).round() as i32);
-        host::set_middle_frame(mon, &self.glass, physical_glass, parts, cx);
+        host::set_middle_frame(mon, &self.glass, physical_glass, rf_win::dock::mini::glass_opacity(mini), parts, cx);
         // side islands that are as tall as the dock (a setting) are as low as it is while it is thin
         host::set_side_squeeze(mon, &sq, cx);
 
@@ -1619,14 +1633,19 @@ impl Render for MiddleIsland {
 
         // The glass paints its own fill only while the engine's glass is not running. The window is bigger than the glass, so the fill is
         // the glass's rectangle in it (`pic.glass`), not the whole view; its colours are the tone's, as on main.
+        // (the small dock's pill is the shrunken glass, in the fill let through as the glass would be)
         let fill = fallback.then(|| {
+            let [x, y, w] = if mini < 1.0 { [glass_px[0], glass_px[1], glass_px[2]].map(|v| px(v / env.scale)) } else { [u(pic.glass[0]), u(pic.glass[1]), u(pic.glass[2])] };
+            let mut color = pal.fallback_fill().hsla();
+            color.a *= rf_win::dock::mini::glass_opacity(mini);
             div()
                 .absolute()
-                .when(!vertical, |d| d.left(u(pic.glass[0])).top(u(pic.glass[1])).w(u(pic.glass[2])).h(px(glass_h)))
-                .when(vertical, |d| d.top(u(pic.glass[0])).left(u(pic.glass[1])).h(u(pic.glass[2])).w(px(glass_h)))
-                .rounded(u(radius()))
-                .bg(pal.fallback_fill().hsla())
+                .when(!vertical, |d| d.left(x).top(y).w(w).h(px(glass_h)))
+                .when(vertical, |d| d.top(x).left(y).h(w).w(px(glass_h)))
+                .rounded(if mini < 1.0 { px((radius() * k).min(glass_h / 2.0)) } else { u(radius()) })
+                .bg(color)
         });
+        let content = rf_win::dock::mini::content_opacity(mini);
         div()
             .size_full()
             .text_size(u(13.))
@@ -1669,6 +1688,7 @@ impl Render for MiddleIsland {
                         }
                     }))
                     // files dragged over the dock: the icons grow under them as under the pointer
+                    .when(content < 1.0, |d| d.opacity(content))
                     .on_drag_move::<ExternalPaths>(cx.listener(move |me, ev: &DragMoveEvent<ExternalPaths>, _, cx| {
                         if !ev.bounds.contains(&ev.event.position) {
                             if std::mem::take(&mut me.drag_over) {
@@ -1885,5 +1905,8 @@ mod tests {
         let over = grown_top - rf_win::dock::layout::MIDDLE_HEIGHT;
         assert!(over > 0.0 && over + 1.0 <= rf_win::dock::layout::HEADROOM, "the grown icon reaches {over} px over the glass; the headroom is {}", rf_win::dock::layout::HEADROOM);
         assert!(BASELINE - DOT_DROP - look::running_dot_size(true).1 >= 0.0, "the mark stays inside the island");
+        // the hover preview is told the same reach (`preview::icon_reach`) and stands clear of it: what it is told is what is drawn
+        assert_eq!(rf_win::dock::preview::icon_reach(magnify::MAX_PEAK, BASELINE), over);
+        assert_eq!(rf_win::dock::preview::icon_reach(1.0, BASELINE), 0.0, "an icon at rest stays inside the glass");
     }
 }

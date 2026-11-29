@@ -350,7 +350,7 @@ fn open_now(req: MenuRequest, cx: &mut App) {
     }
     let h = height(&items);
     let _ = handle.update(cx, |v, _, cx| v.on_open(items, req.glass.clone(), cx));
-    let rect = if host::vertical(cx) { let y = geo::cursor().map_or(req.anchor_x.round() as i32, |(_, y)| y); place::beside_icon(y, glass_top, (WIDTH, h), scale, host::size_on(req.mon, cx), work) } else { place::above_icon(req.anchor_x.round() as i32, glass_top, (WIDTH, h), scale, host::size_on(req.mon, cx), work) };
+    let rect = if host::vertical(cx) { let y = geo::cursor().map_or(req.anchor_x.round() as i32, |(_, y)| y); place::beside_icon(y, glass_top, (WIDTH, h), scale, host::size_on(req.mon, cx), work) } else { place::above_icon(req.anchor_x.round() as i32, glass_top, (WIDTH, h), scale, place::icon_gap(host::size_on(req.mon, cx)), work) };
     host_g(cx).rect = rect;
     cx.spawn(async move |cx| {
         rf_win::window::set_dark_mode(hwnd, dark);
@@ -542,7 +542,7 @@ impl MenuView {
             Row::DesktopStrip => crate::settings::update(cx, |st| st.dock_show_desktop = !st.dock_show_desktop),
             Row::TrayCompact => crate::settings::update(cx, |st| st.dock_tray_compact = !st.dock_tray_compact),
             Row::TrayTwoRows => crate::settings::update(cx, |st| st.dock_tray_two_rows = !st.dock_tray_two_rows),
-            Row::AutoHide => crate::settings::update(cx, |st| st.dock_autohide = !st.dock_autohide),
+            Row::AutoHide => crate::settings::update(cx, |st| st.dock_autohide = st.dock_autohide.toggled()),
             Row::LockIcons => crate::settings::update(cx, |st| st.dock_lock_icons = !st.dock_lock_icons),
             Row::Labels => crate::settings::update(cx, |st| st.dock_labels = !st.dock_labels),
             Row::Magnify(m) => crate::settings::update(cx, move |st| st.dock_magnify = m),
@@ -604,7 +604,8 @@ fn ticked(row: Row, cx: &App) -> Option<bool> {
         Row::DesktopStrip => Some(st.is_some_and(|s| s.dock_show_desktop)),
         Row::TrayCompact => Some(st.is_some_and(|s| s.dock_tray_compact)),
         Row::TrayTwoRows => Some(st.is_some_and(|s| s.dock_tray_two_rows)),
-        Row::AutoHide => Some(st.is_some_and(|s| s.dock_autohide)),
+        // (ticked for the small dock too: it is the other way of getting the dock out of the way, and the click turns either off)
+        Row::AutoHide => Some(st.is_some_and(|s| s.dock_autohide.watches())),
         Row::LockIcons => Some(st.is_some_and(|s| s.dock_lock_icons)),
         Row::Labels => Some(st.is_some_and(|s| s.dock_labels)),
         Row::Magnify(m) => Some(st.is_some_and(|s| s.dock_magnify == m)),

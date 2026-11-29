@@ -42,6 +42,7 @@ fn shipped(dark: bool) -> Look {
             shadow_dy: 1.5,
             shadow_blur: 8.0,
         },
+        opacity: 1.0,
     }
 }
 

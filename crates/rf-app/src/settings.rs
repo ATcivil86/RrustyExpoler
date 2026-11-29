@@ -1297,11 +1297,13 @@ pub struct Settings {
     /// The left and the right island are as tall as the middle one (off: they are lower, as they always were). While the dock is thin
     /// under a maximised window all three are the thin height either way.
     pub dock_side_tall: bool,
-    /// The dock hides at the bottom of the screen and comes up when the pointer reaches the edge (off; issue 112). It reserves no
-    /// band then: windows use the whole screen.
-    pub dock_autohide: bool,
-    /// With auto-hide on: the dock hides only while a window lies where it stands, and comes back up when that window is minimised,
-    /// closed or moved away (off: it hides whenever the pointer leaves it). A user on Discord, 2026-11-20.
+    /// What the dock does while the pointer is away from it (`dock/hide_pref.rs`; still the field and the booleans of the old switch):
+    /// it stays shown (the default); it hides at the bottom of the screen and comes up when the pointer reaches the edge (issue 112),
+    /// reserving no band, so windows use the whole screen; or it stays where it is a quarter of its size and half transparent, grows
+    /// back when the pointer comes near, and reserves only its small band (`rf_win::dock::mini`).
+    pub dock_autohide: crate::dock::hide_pref::DockHide,
+    /// With auto-hide or the small dock on: the dock hides (or goes small) only while a window lies where it stands, and comes back up
+    /// when that window is minimised, closed or moved away (off: whenever the pointer leaves it). A user on Discord, 2026-11-20.
     pub dock_autohide_windows: bool,
     /// With auto-hide on: how long the pointer may be away before the dock goes down, in tenths of a second (9 = 0.9 s, as before;
     /// 0 = at once). Pa.One1 on Discord, 2026-12-05: "remove the 1 sec wait after moving cursor away from the taskbar".
@@ -1740,7 +1742,7 @@ impl Default for Settings {
             dock_status_order: Vec::new(),
             dock_status_hidden: Vec::new(),
             dock_side_tall: false,
-            dock_autohide: false,
+            dock_autohide: crate::dock::hide_pref::DockHide::Shown,
             dock_autohide_windows: false,
             dock_autohide_delay: 9,
             dock_autohide_slide: false,

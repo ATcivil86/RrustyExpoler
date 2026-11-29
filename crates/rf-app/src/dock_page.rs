@@ -17,6 +17,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::dock::{parts, parts_status};
+use crate::dock::hide_pref::DockHide;
 use crate::dock::size_pref::DockSizePref;
 use crate::settings::{self, DockAppsWhere, DockMagnify, Settings};
 use crate::settings_view::{button, card_body, dropdown, section, shell, sw, switch};
@@ -108,6 +109,8 @@ pub(crate) enum Control {
     /// The size slider (`dock::size_slider`, which writes the field itself): the setter is what ties the entry to its field in the tests.
     Size(fn(&Settings) -> DockSizePref, #[cfg_attr(not(test), allow(dead_code))] fn(&mut Settings, DockSizePref)),
     Magnify(fn(&Settings) -> DockMagnify, fn(&mut Settings, DockMagnify)),
+    /// What the dock does while the pointer is away: shown, hidden or small (a dropdown).
+    Hide(fn(&Settings) -> DockHide, fn(&mut Settings, DockHide)),
     /// Which dock shows which running app (a dropdown).
     AppsWhere(fn(&Settings) -> DockAppsWhere, fn(&mut Settings, DockAppsWhere)),
     /// The left island's search (a dropdown).
@@ -160,6 +163,11 @@ impl Entry {
 /// What the size slider does, under its title.
 pub(crate) fn size_desc() -> &'static str {
     t!("Dock'un tamamı kaydırıcıyla seçtiğiniz oranda büyür ya da küçülür: adalar, simgeler, arama alanı, saat, tepsi simgeleri ve aralıklar. %100, Dock'un her zamanki boyutudur. Kaydırırken çalışan Dock sizinle birlikte değişir; ekranda ayrılan şerit ve simgelerin keskinliği bıraktığınızda güncellenir.")
+}
+
+/// What the three choices of "Dock'u otomatik gizle" do, under its title.
+pub(crate) fn hide_desc() -> &'static str {
+    t!("Kapalı: Dock her zaman görünür. Gizle: Dock ekranın altında saklanır, imleç alt kenara gelince çıkar ve imleç ayrılınca yeniden saklanır; pencereler için yer ayırmaz. Küçülsün: Dock yerinde kalır, dörtte bir boyuna küçülür ve yarı saydam olur; imleç yaklaşınca tam boyuna büyür ve pencereler için yalnızca küçük şeridi ayırır.")
 }
 
 /// The intro at the top of the page.
@@ -243,8 +251,8 @@ pub(crate) fn entries() -> Vec<Entry> {
             dock,
             L::ArrowDownToLine,
             t!("Dock'u otomatik gizle"),
-            Some(t!("Dock ekranın altında saklanır, imleç alt kenara gelince çıkar ve imleç ayrılınca yeniden saklanır. Açıkken pencereler için yer ayırmaz.")),
-            Control::Switch(|s| s.dock_autohide, |s, v| s.dock_autohide = v),
+            Some(hide_desc()),
+            Control::Hide(|s| s.dock_autohide, |s, v| s.dock_autohide = v),
         ),
         e(
             "dock-autohide-windows",
@@ -793,6 +801,10 @@ fn radius_choices() -> Vec<(u8, String)> {
     vec![(0, t!("Köşeli").into()), (8, t!("Az yuvarlak").into()), (16, t!("Yuvarlak").into()), (24, t!("Varsayılan").into()), (32, t!("Çok yuvarlak").into())]
 }
 
+fn hide_choices() -> Vec<(DockHide, String)> {
+    vec![(DockHide::Shown, t!("Kapalı").into()), (DockHide::Hide, t!("Gizle").into()), (DockHide::Mini, t!("Küçülsün").into())]
+}
+
 fn magnify_choices() -> Vec<(DockMagnify, String)> {
     vec![(DockMagnify::Off, t!("Kapalı").into()), (DockMagnify::Subtle, t!("Hafif").into()), (DockMagnify::Full, t!("Tam").into())]
 }
@@ -804,6 +816,7 @@ fn live_control(p: &Palette, s: &Settings, e: &Entry) -> AnyElement {
         // (the slider is built by `dock::size_slider` and handed to `page`; with none the row shows the value)
         Control::Size(..) => inert_control(p, s, e),
         Control::Magnify(get, set) => dropdown(e.id, p, get(s), magnify_choices(), set),
+        Control::Hide(get, set) => dropdown(e.id, p, get(s), hide_choices(), set),
         Control::Pick(get, set, choices) => dropdown(e.id, p, get(s), choices(), set),
         Control::AppsWhere(get, set) => dropdown(e.id, p, get(s), apps_where_choices(), set),
         Control::Search(get, set) => dropdown(e.id, p, get(s), search_choices(), set),
@@ -893,6 +906,7 @@ fn inert_control(p: &Palette, s: &Settings, e: &Entry) -> AnyElement {
         }
         Control::Size(get, _) => label(get(s).percent_text(crate::i18n::is_tr())),
         Control::Magnify(get, _) => label(magnify_choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_default()),
+        Control::Hide(get, _) => label(hide_choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_default()),
         Control::Pick(get, _, choices) => label(choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_else(|| get(s).to_string())),
         Control::AppsWhere(get, _) => label(apps_where_choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_default()),
         Control::Search(get, _) => label(search_choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_default()),
@@ -925,7 +939,7 @@ mod tests {
     use std::collections::HashSet;
 
     // (not `super::*`: the glob of gpui_kit up there brings a `test` of its own that would shadow `#[test]`)
-    use super::{Control, Entry, Needs, RowState, Section, apps_where_choices, city_line, entries, grouped, intro, magnify_choices, search_choices, while_turkish};
+    use super::{Control, Entry, Needs, RowState, Section, apps_where_choices, city_line, entries, grouped, hide_choices, intro, magnify_choices, search_choices, while_turkish};
     use crate::dock::parts::{self, Part};
     use crate::dock::size_pref::DockSizePref;
     use crate::settings::Settings;
@@ -1095,6 +1109,7 @@ mod tests {
             Control::Switch(get, set) => set(s, !get(s)),
             Control::Size(get, set) => set(s, DockSizePref::at_position((get(s).position() + 1) % 16)),
             Control::Magnify(get, set) => set(s, magnify_choices().into_iter().map(|(v, _)| v).find(|v| *v != get(s)).unwrap()),
+            Control::Hide(get, set) => set(s, hide_choices().into_iter().map(|(v, _)| v).find(|v| *v != get(s)).unwrap()),
             Control::Pick(get, set, choices) => set(s, choices().into_iter().map(|(v, _)| v).find(|v| *v != get(s)).unwrap()),
             Control::AppsWhere(get, set) => set(s, apps_where_choices().into_iter().map(|(v, _)| v).find(|v| *v != get(s)).unwrap()),
             Control::Search(get, set) => set(s, search_choices().into_iter().map(|(v, _)| v).find(|v| *v != get(s)).unwrap()),
@@ -1155,6 +1170,9 @@ mod tests {
                 assert!(has(&l), "{l}");
             }
             for (_, l) in apps_where_choices() {
+                assert!(has(&l), "{l}");
+            }
+            for (_, l) in hide_choices() {
                 assert!(has(&l), "{l}");
             }
         });

@@ -55,6 +55,7 @@ fn options_with_a_shape_are_cleaned_up() {
     let a = GlassOptions { shape: Some([1.0, 2.0, 3.0, 4.0]), shadow: Some(Shadow::SOFT), ..GlassOptions::window(true) };
     assert!(a.only_the_shape_differs(&GlassOptions { shape: Some([9.0, 2.0, 30.0, 4.0]), ..a }));
     assert!(a.only_the_shape_differs(&GlassOptions { shadow: None, ..a }));
+    assert!(a.only_the_shape_differs(&GlassOptions { opacity: 0.5, ..a }), "the opacity is a constant of the draw");
     assert!(!a.only_the_shape_differs(&GlassOptions { dark: false, ..a }));
     assert!(!a.only_the_shape_differs(&GlassOptions { radius_px: Some(3.0), ..a }));
     assert!(!a.only_the_shape_differs(&GlassOptions { cut_corners: true, ..a }));
@@ -377,5 +378,33 @@ fn a_shape_that_is_the_whole_window_is_the_plain_glass() {
         let whole = draw(&src, sw, sh, &geo(window, None, None, 8.0), &look, warp);
         let shaped = draw(&src, sw, sh, &geo(window, Some([0.0, 0.0, 360.0, 280.0]), None, 8.0), &look, warp);
         assert!(whole == shaped, "the whole window as a shape differs from no shape (warp {warp})");
+    }
+}
+
+/// The window's opacity (the dock's mini islands): every pixel of the picture, glass and shadow, is the same picture multiplied, and an
+/// opacity of 1 is the glass as it always was, to the bit.
+#[test]
+fn a_faded_glass_is_the_same_picture_let_through() {
+    if !can_draw() {
+        return;
+    }
+    let (sw, sh) = (700u32, 400u32);
+    let src = picture(sw, sh, |x, y| [(x % 251) as u8, (y % 241) as u8, 120]);
+    let window = (100, 80, 500u32, 200u32);
+    let g = geo(window, Some([100.0, 60.0, 300.0, 72.0]), Some(Shadow::SOFT), 24.0);
+    let look = Look::regular(true, &LookParams::DEFAULT).sized(72.0);
+    for warp in drivers() {
+        let full = draw(&src, sw, sh, &g, &look, warp);
+        assert_eq!(draw(&src, sw, sh, &g, &look.faded(1.0), warp), full, "opacity 1 changes nothing (warp {warp})");
+        let half = draw(&src, sw, sh, &g, &look.faded(0.5), warp);
+        let mut seen_glass = false;
+        for (a, b) in full.chunks_exact(4).zip(half.chunks_exact(4)) {
+            for c in 0..4 {
+                assert!((a[c] as i32 / 2 - b[c] as i32).abs() <= 1, "{a:?} at half is {b:?} (warp {warp})");
+            }
+            seen_glass |= a[3] == 255;
+        }
+        assert!(seen_glass, "the picture has glass in it");
+        assert!(draw(&src, sw, sh, &g, &look.faded(0.0), warp).iter().all(|v| *v == 0), "nothing at all at 0 (warp {warp})");
     }
 }

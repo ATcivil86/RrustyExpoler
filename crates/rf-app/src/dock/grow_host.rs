@@ -249,7 +249,7 @@ impl Push {
         let glass = || {
             rf_win::glass::set_options(
                 self.hwnd,
-                GlassOptions { dark: self.dark, radius_px: Some(self.radius), cut_corners: true, shape: Some(self.shape), shadow: None },
+                GlassOptions { dark: self.dark, radius_px: Some(self.radius), cut_corners: true, shape: Some(self.shape), shadow: None, opacity: 1.0 },
             )
         };
         if self.growing {

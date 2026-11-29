@@ -580,7 +580,7 @@ fn the_radius_is_the_apps_or_the_systems() {
 
 #[test]
 fn options_are_what_attach_always_meant_unless_asked_otherwise() {
-    assert_eq!(GlassOptions::window(true), GlassOptions { dark: true, radius_px: None, cut_corners: false, shape: None, shadow: None });
+    assert_eq!(GlassOptions::window(true), GlassOptions { dark: true, radius_px: None, cut_corners: false, shape: None, shadow: None, opacity: 1.0 });
     let o = GlassOptions { dark: false, radius_px: Some(f32::NAN), cut_corners: true, ..GlassOptions::window(false) }.sanitized();
     assert_eq!(o.radius_px, None);
     assert!(o.cut_corners);
