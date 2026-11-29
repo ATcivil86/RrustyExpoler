@@ -2838,5 +2838,14 @@
  "6530beb3": "Mostra in Home",
  "e14d7a3b": "Suggerimenti",
  "7e7497ff": "Un suggerimento di una riga in fondo alla finestra quando può essere utile: ciascuno una volta, al massimo uno al giorno",
- "19595131": "Crea collegamenti qui"
+ "19595131": "Crea collegamenti qui",
+ "45a79fa6": "Posizioni cloud e Linux nascoste",
+ "bc385a38": "Copia nome",
+ "781d7d7b": "Disattivato: il Dock è sempre visibile. Nascondi: il Dock attende sotto il bordo inferiore dello schermo, compare quando il puntatore raggiunge il bordo inferiore e scompare di nuovo quando il puntatore se ne allontana; non toglie spazio alle finestre. Riduci: il Dock resta al suo posto, si riduce a un quarto delle sue dimensioni e diventa semitrasparente; torna a grandezza piena quando il puntatore si avvicina e toglie alle finestre solo la sua sottile striscia.",
+ "668300b4": "Riduci",
+ "d1a430c4": "Mostra la lingua quando cambia",
+ "b229d62f": "Quando la lingua della tastiera cambia (Win+Spazio, Alt+Maiusc o in qualsiasi altro modo), il nome breve della nuova lingua compare per un attimo accanto al cursore di testo, o accanto al puntatore del mouse quando il cursore non viene trovato.",
+ "371f6a77": "Suoni di sistema",
+ "a6eabdbb": "Il pulsante del volume apre il mixer delle app",
+ "b10b3ed5": "Un clic sul pulsante del volume del Dock apre il centro di controllo con i volumi delle app espansi: ogni dispositivo di output con il proprio livello e, sotto, le app che riproducono su quel dispositivo, ciascuna con la sua icona e il proprio livello. La rotellina del mouse sul pulsante continua a cambiare il volume di sistema. Solo quando è in uso il centro di controllo di rustyfiles."
 }

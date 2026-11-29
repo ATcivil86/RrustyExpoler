@@ -2838,5 +2838,14 @@
  "6530beb3": "Zobraziť na Domove",
  "e14d7a3b": "Odporúčania",
  "7e7497ff": "Jednoriadkové odporúčanie v päte okna, keď pomôže: každé len raz, najviac jedno denne",
- "19595131": "Vytvoriť odkazy tu"
+ "19595131": "Vytvoriť odkazy tu",
+ "45a79fa6": "Skryté cloudové a linuxové miesta",
+ "bc385a38": "Kopírovať názov",
+ "781d7d7b": "Vyp.: Dock sa zobrazuje vždy. Skryť: Dock čaká pod dolným okrajom obrazovky, vysunie sa, keď ukazovateľ dosiahne dolný okraj, a opäť zmizne, keď ho ukazovateľ opustí; nevyhradzuje žiadne miesto pre okná. Zmenšiť: Dock zostane na mieste, zmenší sa na štvrtinu svojej veľkosti a stane sa polopriehľadným; keď sa ukazovateľ priblíži, opäť sa zväčší na plnú veľkosť a pre okná vyhradzuje iba svoj úzky pás.",
+ "668300b4": "Zmenšiť",
+ "d1a430c4": "Zobraziť jazyk pri jeho zmene",
+ "b229d62f": "Keď sa zmení jazyk klávesnice (Win+Medzerník, Alt+Shift alebo akýmkoľvek iným spôsobom), krátky názov nového jazyka sa na chvíľu zobrazí vedľa textového kurzora alebo vedľa ukazovateľa myši, ak sa kurzor nedá nájsť.",
+ "371f6a77": "Systémové zvuky",
+ "a6eabdbb": "Tlačidlo hlasitosti otvorí zmiešavač aplikácií",
+ "b10b3ed5": "Kliknutie na tlačidlo hlasitosti v Docku otvorí ovládacie centrum s rozbalenými hlasitosťami aplikácií: každé výstupné zariadenie s vlastnou úrovňou a pod ním aplikácie, ktoré na tomto zariadení prehrávajú, každá so svojou ikonou a vlastnou úrovňou. Koliesko myši nad tlačidlom naďalej mení hlasitosť systému. Iba keď sa používa ovládacie centrum rustyfiles."
 }

@@ -2838,5 +2838,14 @@
  "6530beb3": "Auf der Startseite zeigen",
  "e14d7a3b": "Vorschläge",
  "7e7497ff": "Ein einzeiliger Vorschlag am Fensterende, wenn er helfen würde: je einmal, höchstens einer pro Tag",
- "19595131": "Verknüpfungen hier erstellen"
+ "19595131": "Verknüpfungen hier erstellen",
+ "45a79fa6": "Ausgeblendete Cloud- und Linux-Orte",
+ "bc385a38": "Namen kopieren",
+ "781d7d7b": "Aus: Das Dock wird immer angezeigt. Ausblenden: Das Dock wartet unterhalb des unteren Bildschirmrands, kommt hervor, wenn der Zeiger den unteren Rand erreicht, und verschwindet wieder, wenn der Zeiger ihn verlässt; es nimmt Fenstern keinen Platz weg. Verkleinern: Das Dock bleibt, wo es ist, schrumpft auf ein Viertel seiner Größe und wird halb durchsichtig; es wächst wieder auf volle Größe, wenn der Zeiger in die Nähe kommt, und nimmt Fenstern nur seinen schmalen Streifen weg.",
+ "668300b4": "Verkleinern",
+ "d1a430c4": "Sprache beim Wechsel anzeigen",
+ "b229d62f": "Wenn sich die Tastatursprache ändert (Win+Leertaste, Alt+Shift oder auf andere Weise), wird das Kürzel der neuen Sprache kurz neben dem Textcursor angezeigt oder neben dem Mauszeiger, wenn der Textcursor nicht gefunden werden kann.",
+ "371f6a77": "Systemsounds",
+ "a6eabdbb": "Lautstärke-Schaltfläche öffnet den App-Mixer",
+ "b10b3ed5": "Ein Klick auf die Lautstärke-Schaltfläche des Docks öffnet das Kontrollzentrum mit aufgeklappter App-Lautstärke: jedes Ausgabegerät mit eigenem Pegel und darunter die Apps, die auf diesem Gerät wiedergeben, jede mit ihrem Symbol und eigenem Pegel. Das Mausrad über der Schaltfläche ändert weiterhin die Systemlautstärke. Nur solange das rustyfiles-Kontrollzentrum verwendet wird."
 }
