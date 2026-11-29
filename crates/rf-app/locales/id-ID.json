@@ -2841,12 +2841,12 @@
  "19595131": "Buat pintasan di sini",
  "45a79fa6": "Lokasi cloud dan Linux yang disembunyikan",
  "bc385a38": "Salin nama",
- "781d7d7b": "Nonaktif: Dock selalu ditampilkan. Sembunyikan: Dock menunggu di bawah tepi bawah layar, muncul saat penunjuk mencapai tepi bawah, lalu menghilang lagi saat penunjuk meninggalkannya; Dock tidak memakan ruang jendela. Kecilkan: Dock tetap di tempatnya, mengecil menjadi seperempat ukurannya, dan menjadi setengah transparan; Dock kembali ke ukuran penuh saat penunjuk mendekat, dan hanya memakan ruang jendela selebar jalur kecilnya.",
  "668300b4": "Kecilkan",
  "d1a430c4": "Tampilkan bahasa saat berubah",
  "b229d62f": "Saat bahasa keyboard berubah (Win+Spasi, Alt+Shift, atau cara lain), nama singkat bahasa baru muncul sesaat di samping kursor teks, atau di samping penunjuk mouse jika kursor tidak dapat ditemukan.",
  "371f6a77": "Suara sistem",
  "a6eabdbb": "Tombol volume membuka mixer aplikasi",
  "b10b3ed5": "Mengeklik tombol volume di Dock akan membuka pusat kontrol dengan volume aplikasi terbuka: setiap perangkat keluaran dengan levelnya sendiri, dan di bawahnya aplikasi yang memutar suara di perangkat itu, masing-masing dengan ikon dan levelnya sendiri. Roda mouse di atas tombol tetap mengubah volume sistem. Hanya saat pusat kontrol rustyfiles digunakan.",
- "125e8b42": "Profil"
+ "125e8b42": "Profil",
+ "ed1eb628": "Nonaktif: Dock selalu ditampilkan. Sembunyikan: Dock menunggu di bawah tepi bawah layar, muncul saat penunjuk mencapai tepi bawah, lalu menghilang lagi saat penunjuk meninggalkannya; Dock tidak memakan ruang jendela. Kecilkan: Dock tetap di tempatnya, mengecil menjadi seperempat ukurannya, dan menjadi setengah transparan; Dock kembali ke ukuran penuh saat penunjuk mendekat; Dock juga tidak memakan ruang jendela."
 }

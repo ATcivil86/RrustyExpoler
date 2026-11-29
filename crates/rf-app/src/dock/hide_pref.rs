@@ -21,7 +21,7 @@ pub enum DockHide {
     Shown,
     /// Below the screen's edge until the pointer reaches it; no band is reserved.
     Hide,
-    /// A quarter of its size and half transparent where it stands, full again when the pointer comes near; the small band is reserved.
+    /// A quarter of its size and half transparent where it stands, full again when the pointer comes near; no band is reserved.
     Mini,
 }
 

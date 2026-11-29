@@ -2841,12 +2841,12 @@
  "19595131": "Luo pikakuvakkeet tähän",
  "45a79fa6": "Piilotetut pilvi- ja Linux-sijainnit",
  "bc385a38": "Kopioi nimi",
- "781d7d7b": "Pois päältä: Dock näkyy aina. Piilota: Dock odottaa näytön alareunan alapuolella, nousee esiin, kun osoitin saavuttaa alareunan, ja katoaa taas, kun osoitin poistuu siitä; se ei vie ikkunoilta tilaa. Kutista: Dock pysyy paikallaan, kutistuu neljännekseen koostaan ja muuttuu puoliksi läpinäkyväksi; se kasvaa takaisin täyteen kokoonsa, kun osoitin tulee lähelle, ja vie ikkunoilta vain kapean kaistaleensa.",
  "668300b4": "Kutista",
  "d1a430c4": "Näytä kieli, kun se vaihtuu",
  "b229d62f": "Kun näppäimistön kieli vaihtuu (Win+Välilyönti, Alt+Shift tai millä tahansa muulla tavalla), uuden kielen lyhenne näkyy hetken tekstikohdistimen vieressä tai hiiren osoittimen vieressä, jos kohdistinta ei löydy.",
  "371f6a77": "Järjestelmän äänet",
  "a6eabdbb": "Äänenvoimakkuuspainike avaa sovellusten mikserin",
  "b10b3ed5": "Napsautus Dockin äänenvoimakkuuspainikkeeseen avaa ohjauskeskuksen sovellusten äänenvoimakkuudet näkyvissä: jokainen toistolaite omalla tasollaan ja sen alla sovellukset, jotka toistavat ääntä kyseisellä laitteella, kukin kuvakkeineen ja omalla tasollaan. Hiiren rulla painikkeen päällä muuttaa edelleen järjestelmän äänenvoimakkuutta. Vain kun rustyfilesin ohjauskeskus on käytössä.",
- "125e8b42": "Profiilit"
+ "125e8b42": "Profiilit",
+ "ed1eb628": "Pois päältä: Dock näkyy aina. Piilota: Dock odottaa näytön alareunan alapuolella, nousee esiin, kun osoitin saavuttaa alareunan, ja katoaa taas, kun osoitin poistuu siitä; se ei vie ikkunoilta tilaa. Kutista: Dock pysyy paikallaan, kutistuu neljännekseen koostaan ja muuttuu puoliksi läpinäkyväksi; se kasvaa takaisin täyteen kokoonsa, kun osoitin tulee lähelle; sekään ei vie ikkunoilta tilaa."
 }

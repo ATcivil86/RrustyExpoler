@@ -27,7 +27,7 @@ pub struct Foreground {
     pub borderless_popup: bool,
     /// An `ApplicationFrameWindow`: the frame every UWP app lives in.
     pub uwp_frame: bool,
-    /// A window of a screen-capture program ([`is_capture_window`]).
+    /// A screen-capture program's overlay ([`is_capture_overlay`]).
     pub capture: bool,
 }
 
@@ -84,13 +84,13 @@ pub fn is_capture_window(hwnd: isize) -> bool {
     yes
 }
 
-/// Whether `hwnd` is a screen-capture program's OVERLAY: one of its windows with no title bar that covers its whole monitor. The
-/// program's own editor window (Snipping Tool's, Photoshop Express's) is an ordinary window, maximised or not, and a dock panel must
-/// close when a click goes to it like to any other.
+/// Whether `hwnd` is a screen-capture program's OVERLAY: one of its windows that is topmost and covers its whole monitor. The program's
+/// own editor window (Snipping Tool's, Photoshop Express's) is an ordinary window, maximised or not, and a dock panel must close when a
+/// click goes to it like to any other. (Not "no title bar": Snipping Tool's WinUI overlay keeps the caption bits, `0x00C00000`.)
 pub fn is_capture_overlay(hwnd: isize) -> bool {
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
-    use windows::Win32::UI::WindowsAndMessaging::{GWL_STYLE, GetWindowLongPtrW, GetWindowRect};
+    use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, WS_EX_TOPMOST};
     if !is_capture_window(hwnd) {
         return false;
     }
@@ -99,7 +99,7 @@ pub fn is_capture_overlay(hwnd: isize) -> bool {
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     // SAFETY: plain reads of a window's and its monitor's rectangles; a window that went meanwhile fails and is no overlay.
     unsafe {
-        if has_caption(GetWindowLongPtrW(h, GWL_STYLE) as u32) {
+        if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 {
             return false;
         }
         if GetWindowRect(h, &mut r).is_err() || !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
@@ -195,7 +195,8 @@ pub(crate) fn window_info(h: windows::Win32::Foundation::HWND) -> Option<Foregro
             maximized_frame: has_maximized_frame(style),
             borderless_popup: is_borderless_popup(style),
             uwp_frame: class.eq_ignore_ascii_case(UWP_FRAME_CLASS),
-            capture: is_capture_window(h.0 as isize),
+            // (the overlay only: a capture program's own editor or viewer in full screen is a full-screen app like any other)
+            capture: is_capture_overlay(h.0 as isize),
         })
     }
 }

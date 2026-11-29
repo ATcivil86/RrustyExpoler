@@ -167,7 +167,7 @@ pub(crate) fn size_desc() -> &'static str {
 
 /// What the three choices of "Dock'u otomatik gizle" do, under its title.
 pub(crate) fn hide_desc() -> &'static str {
-    t!("Kapalı: Dock her zaman görünür. Gizle: Dock ekranın altında saklanır, imleç alt kenara gelince çıkar ve imleç ayrılınca yeniden saklanır; pencereler için yer ayırmaz. Küçülsün: Dock yerinde kalır, dörtte bir boyuna küçülür ve yarı saydam olur; imleç yaklaşınca tam boyuna büyür ve pencereler için yalnızca küçük şeridi ayırır.")
+    t!("Kapalı: Dock her zaman görünür. Gizle: Dock ekranın altında saklanır, imleç alt kenara gelince çıkar ve imleç ayrılınca yeniden saklanır; pencereler için yer ayırmaz. Küçülsün: Dock yerinde kalır, dörtte bir boyuna küçülür ve yarı saydam olur; imleç yaklaşınca tam boyuna büyür; o da pencereler için yer ayırmaz.")
 }
 
 /// The intro at the top of the page.

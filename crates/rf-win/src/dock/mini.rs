@@ -15,10 +15,10 @@
 //! NO BAND. The mini dock reserves nothing, as auto-hide does not: a maximised window uses the whole screen and the pills float over
 //! its lowest rows. A band, however small, left an empty strip under every maximised window, and that strip is what the mini dock is
 //! there to avoid (the user, of the first version, which kept one: "the strip is rubbish, can we get rid of it?"). So that the
-//! window's lowest rows stay the window's, the pointer grows the dock only on a pill, beside it or under it, and barely above it
-//! ([`ABOVE`]), not over the rows a status bar or a scroll bar has there.
+//! window's lowest rows stay the window's (a status bar, a scroll bar), the pointer grows the dock only on a pill or within the dock's
+//! own margin of it ([`REACH`]), and at the monitor's last row.
 //!
-//! NEAR. As with auto-hide, the pointer at the monitor's bottom edge grows the dock; so does the pointer on a pill or close to it
+//! REACH. As with auto-hide, the pointer at the monitor's bottom edge grows the dock; so does the pointer on a pill or just by it
 //! ([`reveals`]): the pills are there to be aimed at. The grown dock stays while the pointer is over its band or a panel of it is open,
 //! and goes small again when it has been away for auto-hide's time (`host::autohide_decision`).
 
@@ -28,12 +28,10 @@ use super::layout::{MARGIN_BOTTOM, Rect, px};
 pub const MINI_SCALE: f32 = 0.25;
 /// How opaque the small dock's glass is (the full dock's is 1).
 pub const MINI_OPACITY: f32 = 0.5;
-/// How far around a pill the pointer still makes the small dock grow, dock units: a pill is 12 to 18 units high, and a pointer that
-/// was aimed at it and stopped a little short should still bring the dock.
-pub const NEAR: f32 = 16.0;
-/// How far ABOVE a pill it does, dock units: the dock's own margin. Above the pills is a maximised window's lowest row (see the module's
-/// NO BAND), and the pointer going for a status bar there must not bring the dock over it.
-pub const ABOVE: f32 = MARGIN_BOTTOM;
+/// How far around a pill the pointer still makes the small dock grow, dock units: the dock's own margin. Around the pills are a
+/// maximised window's lowest rows (see the module's NO BAND), and the pointer going for a status bar there must not bring the dock
+/// over it; a pointer aimed at a pill that stops a little short still does, and the monitor's last row always does.
+pub const REACH: f32 = MARGIN_BOTTOM;
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
@@ -73,12 +71,11 @@ pub fn pill(full: Rect) -> Rect {
     Rect::new(left, full.bottom - h, left + w, full.bottom)
 }
 
-/// Whether the pointer at (`x`, `y`) makes the small dock grow because it is on one of the islands' pills or close to it: [`NEAR`] to
-/// the sides, [`ABOVE`] above, and below it down to the monitor's last row (`monitor`). `full` are the islands' full glass rectangles;
-/// all device px, screen coordinates.
+/// Whether the pointer at (`x`, `y`) makes the small dock grow because it is on one of the islands' pills or within [`REACH`] of it,
+/// down to the monitor's last row (`monitor`). `full` are the islands' full glass rectangles; all device px, screen coordinates.
 pub fn reveals(x: i32, y: i32, full: &[Rect], monitor: Rect, unit: f32) -> bool {
-    let (near, above) = (px(NEAR, unit), px(ABOVE, unit));
-    full.iter().map(|g| pill(*g)).any(|p| Rect::new(p.left - near, p.top - above, p.right + near, monitor.bottom).contains(x, y))
+    let reach = px(REACH, unit);
+    full.iter().map(|g| pill(*g)).any(|p| Rect::new(p.left - reach, p.top - reach, p.right + reach, monitor.bottom).contains(x, y))
 }
 
 /// Whether the islands' contents take the pointer at `grow` (0: small, 1: the full dock). Only at the full dock: while it is small or
@@ -158,10 +155,12 @@ mod tests {
         let i = layout::islands(monitor, 1.0, W);
         let full = [i.left, i.middle, i.right];
         let m = pill(i.middle);
-        // on the middle pill, just above it, beside it within reach, under it at the screen's last row
+        // on the middle pill, just above it, just beside it, under it at the screen's last row
         assert!(reveals(m.left + 5, m.top + 2, &full, monitor, 1.0));
         assert!(reveals((m.left + m.right) / 2, m.top - 3, &full, monitor, 1.0));
-        assert!(reveals(m.right + 15, m.bottom - 1, &full, monitor, 1.0));
+        assert!(reveals(m.right + 3, m.bottom - 1, &full, monitor, 1.0));
+        // a window's status bar beside the pill is the window's
+        assert!(!reveals(m.right + 15, m.top + 2, &full, monitor, 1.0));
         assert!(reveals((m.left + m.right) / 2, 1439, &full, monitor, 1.0));
         // where the full glass would be, but far from the pill: the pointer passing over the screen's lower part is not aimed at it
         assert!(!reveals(i.middle.left + 5, i.middle.top + 5, &full, monitor, 1.0));
@@ -176,8 +175,8 @@ mod tests {
         assert!(!reveals(10, 1439, &[], monitor, 1.0));
     }
 
-    /// The pills lie over a maximised window's lowest rows (the mini dock reserves no band): a pointer on those rows above a pill leaves
-    /// the dock small, the pill itself, its sides and what is under it bring it.
+    /// The pills lie over a maximised window's lowest rows (the mini dock reserves no band): a pointer on those rows above or beside a
+    /// pill leaves the dock small; the pill itself, the dock's margin round it and what is under it bring it.
     #[test]
     fn a_window_s_lowest_rows_above_a_pill_do_not_grow_the_dock() {
         for unit in [1.0f32, 1.25, 1.5, 2.0] {
@@ -186,12 +185,14 @@ mod tests {
             let full = [i.left, i.middle, i.right];
             let m = pill(i.middle);
             let x = (m.left + m.right) / 2;
-            for y in [m.top - px(ABOVE, unit) - 1, m.top - px(NEAR, unit)] {
+            let reach = px(REACH, unit);
+            for y in [m.top - reach - 1, m.top - 10 * reach] {
                 assert!(!reveals(x, y, &full, monitor, unit), "unit {unit}: row {y} above the pill at {}", m.top);
             }
-            assert!(reveals(x, m.top - px(ABOVE, unit), &full, monitor, unit));
+            assert!(!reveals(m.right + reach + 1, m.top + 1, &full, monitor, unit), "unit {unit}: beside the pill, past the margin");
+            assert!(reveals(x, m.top - reach, &full, monitor, unit));
             assert!(reveals(x, m.top + 1, &full, monitor, unit));
-            assert!(reveals(m.right + px(NEAR, unit) - 1, m.bottom - 1, &full, monitor, unit));
+            assert!(reveals(m.right + reach - 1, m.bottom - 1, &full, monitor, unit));
             assert!(reveals(x, monitor.bottom - 1, &full, monitor, unit));
         }
     }

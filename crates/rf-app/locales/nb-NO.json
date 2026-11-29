@@ -2841,12 +2841,12 @@
  "19595131": "Opprett snarveier her",
  "45a79fa6": "Skjulte sky- og Linux-steder",
  "bc385a38": "Kopier navnet",
- "781d7d7b": "Av: Dock vises alltid. Skjul: Dock venter under nederkanten av skjermen, kommer opp når pekeren når nederkanten, og forsvinner igjen når pekeren forlater den; den holder ikke av plass til vinduer. Krymp: Dock blir der den er, krymper til en fjerdedel av størrelsen og blir halvgjennomsiktig; den vokser tilbake til full størrelse når pekeren kommer nær, og holder bare av den smale stripen sin til vinduer.",
  "668300b4": "Krymp",
  "d1a430c4": "Vis språket når det endres",
  "b229d62f": "Når tastaturspråket endres (Win+Mellomrom, Alt+Shift eller på annen måte), vises det nye språkets korte navn en kort stund ved siden av tekstmarkøren, eller ved siden av musepekeren når markøren ikke finnes.",
  "371f6a77": "Systemlyder",
  "a6eabdbb": "Volumknappen åpner appmikseren",
  "b10b3ed5": "Et klikk på volumknappen i Dock åpner kontrollsenteret med appvolumene utfoldet: hver utdataenhet med sitt eget nivå, og under den appene som spiller av på den enheten, hver med sitt ikon og sitt eget nivå. Musehjulet over knappen endrer fortsatt systemvolumet. Bare når kontrollsenteret fra rustyfiles er i bruk.",
- "125e8b42": "Profiler"
+ "125e8b42": "Profiler",
+ "ed1eb628": "Av: Dock vises alltid. Skjul: Dock venter under nederkanten av skjermen, kommer opp når pekeren når nederkanten, og forsvinner igjen når pekeren forlater den; den holder ikke av plass til vinduer. Krymp: Dock blir der den er, krymper til en fjerdedel av størrelsen og blir halvgjennomsiktig; den vokser tilbake til full størrelse når pekeren kommer nær; den holder heller ikke av plass til vinduer."
 }

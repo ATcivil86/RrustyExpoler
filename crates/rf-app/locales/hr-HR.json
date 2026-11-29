@@ -2841,12 +2841,12 @@
  "19595131": "Ovdje stvori prečace",
  "45a79fa6": "Skrivene lokacije oblaka i Linuxa",
  "bc385a38": "Kopiraj naziv",
- "781d7d7b": "Isključeno: Dock je uvijek prikazan. Sakrij: Dock čeka ispod donjeg ruba zaslona, pojavljuje se kada pokazivač dođe do donjeg ruba i ponovno nestaje kada ga pokazivač napusti; ne oduzima prostor prozorima. Smanji: Dock ostaje na mjestu, smanjuje se na četvrtinu svoje veličine i postaje poluproziran; vraća se na punu veličinu kada mu se pokazivač približi, a prozorima oduzima samo svoju usku traku.",
  "668300b4": "Smanji",
  "d1a430c4": "Prikaži jezik kada se promijeni",
  "b229d62f": "Kada se promijeni jezik tipkovnice (Win+razmaknica, Alt+Shift ili na bilo koji drugi način), kratki naziv novog jezika na trenutak se prikazuje uz kursor teksta, ili uz pokazivač miša kada se kursor ne može pronaći.",
  "371f6a77": "Zvukovi sustava",
  "a6eabdbb": "Gumb za glasnoću otvara mješač aplikacija",
  "b10b3ed5": "Klik na gumb za glasnoću na Docku otvara kontrolni centar s proširenom glasnoćom aplikacija: svaki izlazni uređaj s vlastitom razinom, a ispod njega aplikacije koje reproduciraju na tom uređaju, svaka sa svojom ikonom i vlastitom razinom. Kotačić miša iznad gumba i dalje mijenja glasnoću sustava. Samo dok se koristi kontrolni centar rustyfilesa.",
- "125e8b42": "Profili"
+ "125e8b42": "Profili",
+ "ed1eb628": "Isključeno: Dock je uvijek prikazan. Sakrij: Dock čeka ispod donjeg ruba zaslona, pojavljuje se kada pokazivač dođe do donjeg ruba i ponovno nestaje kada ga pokazivač napusti; ne oduzima prostor prozorima. Smanji: Dock ostaje na mjestu, smanjuje se na četvrtinu svoje veličine i postaje poluproziran; vraća se na punu veličinu kada mu se pokazivač približi; ni tada ne oduzima prostor prozorima."
 }

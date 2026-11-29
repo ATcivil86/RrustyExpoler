@@ -2841,12 +2841,12 @@
  "19595131": "Créer les raccourcis ici",
  "45a79fa6": "Emplacements cloud et Linux masqués",
  "bc385a38": "Copier le nom",
- "781d7d7b": "Désactivé : le Dock est toujours affiché. Masquer : le Dock attend sous le bas de l'écran, apparaît quand le pointeur atteint le bord inférieur et disparaît à nouveau quand le pointeur le quitte ; il ne prend aucune place aux fenêtres. Réduire : le Dock reste à sa place, se réduit au quart de sa taille et devient semi-transparent ; il reprend sa taille normale quand le pointeur s'approche et ne prend aux fenêtres que sa fine bande.",
  "668300b4": "Réduire",
  "d1a430c4": "Afficher la langue lors d'un changement",
  "b229d62f": "Quand la langue du clavier change (Win+Espace, Alt+Maj ou tout autre moyen), le nom abrégé de la nouvelle langue s'affiche un instant à côté du curseur de texte, ou à côté du pointeur de la souris si le curseur est introuvable.",
  "371f6a77": "Sons système",
  "a6eabdbb": "Le bouton du volume ouvre le mélangeur des applications",
  "b10b3ed5": "Un clic sur le bouton du volume du Dock ouvre le centre de contrôle avec le volume des applications déployé : chaque périphérique de sortie avec son propre niveau et, en dessous, les applications qui jouent sur ce périphérique, chacune avec son icône et son propre niveau. La molette de la souris sur le bouton change toujours le volume du système. Uniquement quand le centre de contrôle de rustyfiles est utilisé.",
- "125e8b42": "Profils"
+ "125e8b42": "Profils",
+ "ed1eb628": "Désactivé : le Dock est toujours affiché. Masquer : le Dock attend sous le bas de l'écran, apparaît quand le pointeur atteint le bord inférieur et disparaît à nouveau quand le pointeur le quitte ; il ne prend aucune place aux fenêtres. Réduire : le Dock reste à sa place, se réduit au quart de sa taille et devient semi-transparent ; il reprend sa taille normale quand le pointeur s'approche ; il ne prend lui non plus aucune place aux fenêtres."
 }

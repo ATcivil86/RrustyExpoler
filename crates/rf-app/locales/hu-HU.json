@@ -2841,12 +2841,12 @@
  "19595131": "Parancsikonok létrehozása itt",
  "45a79fa6": "Elrejtett felhő- és Linux-helyek",
  "bc385a38": "Név másolása",
- "781d7d7b": "Ki: a Dock mindig látható. Elrejtés: a Dock a képernyő alja alatt várakozik, előjön, amikor a mutató eléri az alsó szélt, és újra eltűnik, amikor a mutató elhagyja; nem vesz el helyet az ablakoktól. Kicsinyítés: a Dock a helyén marad, a méretének negyedére zsugorodik és félig átlátszó lesz; teljes méretre nő vissza, amikor a mutató a közelébe ér, és csak a keskeny sávját veszi el az ablakoktól.",
  "668300b4": "Kicsinyítés",
  "d1a430c4": "Nyelv megjelenítése váltáskor",
  "b229d62f": "Amikor a billentyűzet nyelve megváltozik (Win+Szóköz, Alt+Shift vagy bármely más módon), az új nyelv rövid neve egy pillanatra megjelenik a szövegkurzor mellett, vagy az egérmutató mellett, ha a kurzor nem található.",
  "371f6a77": "Rendszerhangok",
  "a6eabdbb": "A hangerőgomb megnyitja az alkalmazások hangerőkeverőjét",
  "b10b3ed5": "A Dock hangerőgombjára kattintva a vezérlőközpont kinyitott alkalmazás-hangerőkkel nyílik meg: minden kimeneti eszköz a saját szintjével, alatta pedig az adott eszközön lejátszó alkalmazások, mindegyik a saját ikonjával és szintjével. A gomb fölött az egérgörgő továbbra is a rendszer hangerejét módosítja. Csak akkor, ha a rustyfiles vezérlőközpontja van használatban.",
- "125e8b42": "Profilok"
+ "125e8b42": "Profilok",
+ "ed1eb628": "Ki: a Dock mindig látható. Elrejtés: a Dock a képernyő alja alatt várakozik, előjön, amikor a mutató eléri az alsó szélt, és újra eltűnik, amikor a mutató elhagyja; nem vesz el helyet az ablakoktól. Kicsinyítés: a Dock a helyén marad, a méretének negyedére zsugorodik és félig átlátszó lesz; teljes méretre nő vissza, amikor a mutató a közelébe ér; ilyenkor sem vesz el helyet az ablakoktól."
 }

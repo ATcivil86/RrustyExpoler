@@ -2841,12 +2841,12 @@
  "19595131": "Utwórz skróty tutaj",
  "45a79fa6": "Ukryte miejsca w chmurze i Linuksie",
  "bc385a38": "Kopiuj nazwę",
- "781d7d7b": "Wyłączone: Dock jest zawsze widoczny. Ukryj: Dock czeka poniżej dolnej krawędzi ekranu, wysuwa się, gdy wskaźnik dotknie dolnej krawędzi, i chowa się znowu, gdy wskaźnik ją opuści; nie rezerwuje miejsca dla okien. Zmniejsz: Dock zostaje na swoim miejscu, zmniejsza się do jednej czwartej rozmiaru i staje się półprzezroczysty; wraca do pełnego rozmiaru, gdy wskaźnik się zbliży, i rezerwuje dla okien tylko swój wąski pasek.",
  "668300b4": "Zmniejsz",
  "d1a430c4": "Pokazuj język po zmianie",
  "b229d62f": "Gdy zmienia się język klawiatury (Win+Spacja, Alt+Shift lub w inny sposób), krótka nazwa nowego języka pojawia się na chwilę obok kursora tekstowego albo obok wskaźnika myszy, gdy nie można znaleźć kursora.",
  "371f6a77": "Dźwięki systemowe",
  "a6eabdbb": "Przycisk głośności otwiera mikser aplikacji",
  "b10b3ed5": "Kliknięcie przycisku głośności w Docku otwiera centrum sterowania z rozwiniętą głośnością aplikacji: każde urządzenie wyjściowe z własnym poziomem, a pod nim aplikacje odtwarzające dźwięk na tym urządzeniu, każda z ikoną i własnym poziomem. Kółko myszy nad przyciskiem nadal zmienia głośność systemu. Tylko gdy używane jest centrum sterowania rustyfiles.",
- "125e8b42": "Profile"
+ "125e8b42": "Profile",
+ "ed1eb628": "Wyłączone: Dock jest zawsze widoczny. Ukryj: Dock czeka poniżej dolnej krawędzi ekranu, wysuwa się, gdy wskaźnik dotknie dolnej krawędzi, i chowa się znowu, gdy wskaźnik ją opuści; nie rezerwuje miejsca dla okien. Zmniejsz: Dock zostaje na swoim miejscu, zmniejsza się do jednej czwartej rozmiaru i staje się półprzezroczysty; wraca do pełnego rozmiaru, gdy wskaźnik się zbliży; on też nie rezerwuje miejsca dla okien."
 }

@@ -2841,12 +2841,12 @@
  "19595131": "Create shortcuts here",
  "45a79fa6": "Hidden cloud and Linux places",
  "bc385a38": "Copy name",
- "781d7d7b": "Off: the dock is always shown. Hide: the dock waits below the bottom of the screen, comes up when the pointer reaches the bottom edge and goes away again when the pointer leaves it; it reserves no room for windows. Shrink: the dock stays where it is, shrinks to a quarter of its size and turns half transparent; it grows back to full size when the pointer comes near, and reserves only its small strip for windows.",
  "668300b4": "Shrink",
  "d1a430c4": "Show the language when it changes",
  "b229d62f": "When the keyboard language changes (Win+Space, Alt+Shift or any other way), the new language's short name shows for a moment next to the text cursor, or next to the mouse pointer when the cursor cannot be found.",
  "371f6a77": "System sounds",
  "a6eabdbb": "Volume button opens the app mixer",
  "b10b3ed5": "A click on the dock's volume button opens the control centre with the app volumes out: every output device with its own level, and under it the apps that play on that device, each with its icon and its own level. The mouse wheel over the button still changes the system volume. Only while the rustyfiles control centre is in use.",
- "125e8b42": "Profiles"
+ "125e8b42": "Profiles",
+ "ed1eb628": "Off: the dock is always shown. Hide: the dock waits below the bottom of the screen, comes up when the pointer reaches the bottom edge and goes away again when the pointer leaves it; it reserves no room for windows. Shrink: the dock stays where it is, shrinks to a quarter of its size and turns half transparent; it grows back to full size when the pointer comes near; it reserves no room for windows either."
 }

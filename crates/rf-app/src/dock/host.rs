@@ -1219,7 +1219,7 @@ fn apply_home_reserve(cx: &mut App) {
     let band = if host.prefs.reserves() {
         // the band is the dock's own height and margins: it follows the size too
         let unit = host.area().map_or(1.0, |(m, _)| rf_win::dock::size::unit(m.scale(), fitted_factor(host.prefs.size, &m, host.prefs.position)));
-        // (the thin band while the thin dock's setting is on, whatever the windows do: see thin.rs; the small one for the mini dock)
+        // (the thin band while the thin dock's setting is on, whatever the windows do: see thin.rs)
         let thickness = band_px(unit, MonId::HOME, cx);
         system.reserve_on(Some(thickness), host.prefs.position);
         Some(thickness)

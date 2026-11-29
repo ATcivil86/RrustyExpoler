@@ -2841,12 +2841,12 @@
  "19595131": "Gumawa ng mga shortcut dito",
  "45a79fa6": "Mga nakatagong lugar ng cloud at Linux",
  "bc385a38": "Kopyahin ang pangalan",
- "781d7d7b": "Naka-off: palaging ipinapakita ang Dock. Itago: naghihintay ang Dock sa ilalim ng ibabang gilid ng screen, umaakyat kapag naabot ng pointer ang ibabang gilid at umaalis muli kapag iniwan ito ng pointer; hindi ito kumukuha ng espasyo sa mga window. Paliitin: nananatili ang Dock sa kinalalagyan nito, lumiliit sa sangkapat ng laki nito at nagiging kalahating transparent; bumabalik ito sa buong laki kapag lumapit ang pointer, at ang makitid na guhit lang nito ang kinukuha sa mga window.",
  "668300b4": "Paliitin",
  "d1a430c4": "Ipakita ang wika kapag nagbago ito",
  "b229d62f": "Kapag nagbago ang wika ng keyboard (Win+Space, Alt+Shift o anumang ibang paraan), sandaling lumalabas ang maikling pangalan ng bagong wika sa tabi ng text cursor, o sa tabi ng pointer ng mouse kapag hindi mahanap ang cursor.",
  "371f6a77": "Mga tunog ng system",
  "a6eabdbb": "Binubuksan ng volume button ang app mixer",
  "b10b3ed5": "Ang pag-click sa volume button ng Dock ay nagbubukas ng control centre na nakalabas ang volume ng mga app: bawat output device na may sariling level, at sa ilalim nito ang mga app na tumutugtog sa device na iyon, bawat isa ay may sariling icon at level. Binabago pa rin ng mouse wheel sa ibabaw ng button ang volume ng system. Habang ginagamit lang ang control centre ng rustyfiles.",
- "125e8b42": "Mga profile"
+ "125e8b42": "Mga profile",
+ "ed1eb628": "Naka-off: palaging ipinapakita ang Dock. Itago: naghihintay ang Dock sa ilalim ng ibabang gilid ng screen, umaakyat kapag naabot ng pointer ang ibabang gilid at umaalis muli kapag iniwan ito ng pointer; hindi ito kumukuha ng espasyo sa mga window. Paliitin: nananatili ang Dock sa kinalalagyan nito, lumiliit sa sangkapat ng laki nito at nagiging kalahating transparent; bumabalik ito sa buong laki kapag lumapit ang pointer; hindi rin ito kumukuha ng espasyo sa mga window."
 }

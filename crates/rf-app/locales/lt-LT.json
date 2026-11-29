@@ -2841,12 +2841,12 @@
  "19595131": "Kurti nuorodas čia",
  "45a79fa6": "Paslėptos debesies ir Linux vietos",
  "bc385a38": "Kopijuoti pavadinimą",
- "781d7d7b": "Išjungta: Dock rodomas visada. Slėpti: Dock laukia už ekrano apačios, iškyla, kai žymeklis pasiekia apatinį kraštą, ir vėl pasislepia, kai žymeklis jį palieka; jis neužima vietos langams. Sumažinti: Dock lieka savo vietoje, sumažėja iki ketvirtadalio savo dydžio ir tampa pusiau permatomas; priartėjus žymekliui jis vėl išauga iki viso dydžio, o iš langų užima tik savo siaurą juostelę.",
  "668300b4": "Sumažinti",
  "d1a430c4": "Rodyti kalbą, kai ji pasikeičia",
  "b229d62f": "Pasikeitus klaviatūros kalbai (Win+Tarpas, Alt+Shift ar bet kuriuo kitu būdu), trumpas naujos kalbos pavadinimas akimirkai parodomas šalia teksto žymeklio arba šalia pelės žymeklio, kai teksto žymeklio rasti nepavyksta.",
  "371f6a77": "Sistemos garsai",
  "a6eabdbb": "Garsumo mygtukas atidaro programų maišytuvą",
  "b10b3ed5": "Spustelėjus Dock garsumo mygtuką, atidaromas valdymo centras su išskleistu programų garsumu: kiekvienas išvesties įrenginys su savo lygiu, o po juo – programos, grojančios tame įrenginyje, kiekviena su savo piktograma ir savo lygiu. Pelės ratukas virš mygtuko ir toliau keičia sistemos garsumą. Tik kai naudojamas rustyfiles valdymo centras.",
- "125e8b42": "Profiliai"
+ "125e8b42": "Profiliai",
+ "ed1eb628": "Išjungta: Dock rodomas visada. Slėpti: Dock laukia už ekrano apačios, iškyla, kai žymeklis pasiekia apatinį kraštą, ir vėl pasislepia, kai žymeklis jį palieka; jis neužima vietos langams. Sumažinti: Dock lieka savo vietoje, sumažėja iki ketvirtadalio savo dydžio ir tampa pusiau permatomas; priartėjus žymekliui jis vėl išauga iki viso dydžio; jis taip pat neužima vietos langams."
 }
