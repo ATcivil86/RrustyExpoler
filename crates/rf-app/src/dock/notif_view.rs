@@ -174,7 +174,7 @@ impl NotifView {
     pub fn on_open(&mut self, _dark: bool, _window: &mut Window, cx: &mut Context<Self>) {
         self.shown = true;
         self.closing = false;
-        self.anim = Some((Instant::now(), true));
+        self.anim = Some((rf_win::dock::frame_clock::now(), true));
         self.snapshot = None;
         self.groups.clear();
         self.order.clear();
@@ -212,7 +212,7 @@ impl NotifView {
 
     pub fn on_close(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.closing = true;
-        self.anim = Some((Instant::now(), false));
+        self.anim = Some((rf_win::dock::frame_clock::now(), false));
         cx.notify();
     }
 
@@ -346,11 +346,12 @@ impl NotifView {
             ask(self);
             return;
         }
-        let (now, n) = (Instant::now(), ids.len());
+        // (stamped on the frame clock the rows are drawn at, and the asking waits for the last frame of the last row to be shown)
+        let (now, n) = (rf_win::dock::frame_clock::now(), ids.len());
         for (i, id) in ids.iter().enumerate() {
             self.leaving.push((*id, now + Duration::from_millis(u64::from(notif_model::leave_delay(i, n)))));
         }
-        let total = Duration::from_millis(u64::from(notif_model::leave_total(n)));
+        let total = rf_win::dock::frame_clock::until_shown(now + Duration::from_millis(u64::from(notif_model::leave_total(n))));
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(total).await;
             if this.update(cx, |me, _| if me.shown { ask(me) }).is_err() {
@@ -462,7 +463,7 @@ impl NotifView {
                 this.remove(id, cx);
             }));
         let body = toasts::body_lines(&t.body);
-        let (alpha, slide, _) = self.leave_state(id, Instant::now());
+        let (alpha, slide, _) = self.leave_state(id, rf_win::dock::frame_clock::now());
         h_flex()
             .id(("notif", id as usize))
             .group("notif-row")
@@ -505,7 +506,7 @@ impl NotifView {
         let today = toasts::local_day(now);
         let groups = self.groups.clone();
         let mut column = v_flex().id("notif-list").w_full().flex_1().min_h_0().gap(px(notif_model::GAP)).overflow_y_scroll().track_scroll(&self.scroll);
-        let at = Instant::now();
+        let at = rf_win::dock::frame_clock::now();
         for g in &groups {
             let name = if g.app.trim().is_empty() { notif_model::unknown_app(words).to_string() } else { g.app.clone() };
             let picture = self.picture(&g.app_id, &name, look, cx);
@@ -624,7 +625,7 @@ impl Render for NotifView {
             (_, Some(_)) | (None, None) => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
             (Some((t, opening)), None) => geo::frame(rf_win::dock::frame_clock::ms_since(t) as u32, opening, crate::settings::animations()),
         };
-        let now = Instant::now();
+        let now = rf_win::dock::frame_clock::now();
         let leaving = self.leaving.iter().any(|(id, _)| self.leave_state(*id, now).2);
         if !frame.done || grown.is_some_and(|g| g.moving) || leaving {
             window.request_animation_frame();

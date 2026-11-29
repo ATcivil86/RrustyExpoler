@@ -628,10 +628,18 @@ const DEADLINE_SLACK_MS: u64 = 25;
 /// engine needs a frame or two to draw. The two glasses stand in the same rectangle meanwhile and the panel's wash is gone by then.
 const WINDOW_STAYS_MS: u32 = 60;
 
-/// One timer per motion: at its end (and a little over) the last frame is applied and the motion is ended, whether or not a view drew it.
+/// How long, on the wall clock, until the last frame of a motion that has `remaining_ms` to go on the frame clock it is drawn at is on
+/// the screen (`rf_win::dock::frame_clock::until_shown`: that clock runs behind the wall clock by up to most of a refresh).
+fn until_shown(remaining_ms: u32) -> Duration {
+    rf_win::dock::frame_clock::until_shown(rf_win::dock::frame_clock::now() + Duration::from_millis(u64::from(remaining_ms)))
+}
+
+/// One timer per motion: at its end (once its last frame is on the screen, and a little over) the last frame is applied and the motion
+/// is ended, whether or not a view drew it.
 fn schedule_deadline(remaining_ms: u32, cx: &mut App) {
+    let wait = until_shown(remaining_ms) + Duration::from_millis(DEADLINE_SLACK_MS);
     let task = cx.spawn(async move |cx| {
-        cx.background_executor().timer(Duration::from_millis(u64::from(remaining_ms) + DEADLINE_SLACK_MS)).await;
+        cx.background_executor().timer(wait).await;
         cx.update(settle);
     });
     if let Some(g) = grow_mut(cx) {
@@ -722,7 +730,8 @@ pub fn begin_close(cx: &mut App) -> Option<u32> {
             g.frames = 0;
             schedule_deadline(remaining_ms, cx);
             nudge_views(cx);
-            Some(remaining_ms + WINDOW_STAYS_MS)
+            // (the window stays until after the deadline, which waits for the last frame on the screen too)
+            Some(u32::try_from(until_shown(remaining_ms).as_millis()).unwrap_or(u32::MAX).saturating_add(WINDOW_STAYS_MS))
         }
     }
 }

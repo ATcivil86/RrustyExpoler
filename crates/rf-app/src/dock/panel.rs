@@ -904,7 +904,8 @@ pub fn close(cause: CloseCause, cx: &mut App) {
         // (a growth says how long itself: a little over the motion's end and its deadline, which gives the island its glass back, also
         // with animations off)
         Some(ms) => u64::from(ms),
-        None if animate => u64::from(geo::ANIM_MS) + 20,
+        // (the easing is drawn on the frame clock, and the window goes once its last frame is on the screen: `frame_clock::until_shown`)
+        None if animate => (rf_win::dock::frame_clock::until_shown(rf_win::dock::frame_clock::now() + Duration::from_millis(u64::from(geo::ANIM_MS))) + Duration::from_millis(20)).as_millis() as u64,
         None => 0,
     };
     cx.spawn(async move |cx| {

@@ -111,7 +111,7 @@ impl OverflowView {
     pub fn on_open(&mut self, _dark: bool, _window: &mut Window, cx: &mut Context<Self>) {
         self.shown = true;
         self.closing = false;
-        self.anim = Some((Instant::now(), true));
+        self.anim = Some((rf_win::dock::frame_clock::now(), true));
         self.cursor = None;
         self.cursor_key = None;
         self.reported = self.size(cx);
@@ -143,7 +143,7 @@ impl OverflowView {
 
     pub fn on_close(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.closing = true;
-        self.anim = Some((Instant::now(), false));
+        self.anim = Some((rf_win::dock::frame_clock::now(), false));
         cx.notify();
     }
 

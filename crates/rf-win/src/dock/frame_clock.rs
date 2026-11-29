@@ -21,6 +21,17 @@
 //! two refreshes on: the motion keeps its time and never slows down (nothing here counts frames). The clock never goes back. With no
 //! timing from the compositor (a remote session, a broken report) it is `Instant::now()`, as before.
 //!
+//! ONE GRID FOR ALL MONITORS. The compositor's timing (asked with no window) is the desktop's one clock, which follows the primary
+//! display. A dock on a second monitor with another refresh rate (a 60 Hz one beside a 144 Hz primary) is drawn at its own display's
+//! pace, so there the frames are not one step of the grid apart each: a frame there reads a blank of the primary's grid, a whole number
+//! of its refreshes after the last one. The motion's time is still right (and never goes back), and its paints no longer wander; only
+//! "exactly one refresh per frame" is the primary's promise, not the second monitor's.
+//!
+//! A TIMER THAT ENDS A MOTION (a window hidden after its fade) waits [`until_shown`], not the motion's length on the wall clock: this
+//! clock runs up to three quarters of a refresh behind the wall clock, and a frame is on the screen one refresh after it is drawn. A
+//! motion stamped with `Instant::now()` and timed by the wall clock (as the panels' 120 ms easing was) read 0 ms for its first frames
+//! and, at 24 or 30 Hz, had its window hidden before its last frame was shown. Every start of a motion is stamped with [`now`].
+//!
 //! What it does not do: the motions count whole milliseconds, so a refresh of 6.9 ms is still a step of 6 or of 7 of them. That is
 //! a millisecond at most and always the same pattern, where the paint's moment was several and at random.
 
@@ -130,15 +141,41 @@ pub fn now() -> Instant {
     static ORIGIN: OnceLock<Option<(Instant, i64)>> = OnceLock::new();
     let Some((origin, q0)) = *ORIGIN.get_or_init(|| counter().map(|(q, _)| (Instant::now(), q))) else { return Instant::now() };
     let Some((q, freq)) = counter() else { return Instant::now() };
+    // (the compositor is asked outside the lock: a render on the UI thread must not wait for a call another thread is making; two
+    // threads that both find the reading due both make it, and the later one stays)
+    let due = CLOCK.lock().unwrap_or_else(|p| p.into_inner()).due(q, freq * READ_EVERY_MS / 1000);
+    let fresh = due.then(|| read_grid(freq));
     let t = {
         let mut c = CLOCK.lock().unwrap_or_else(|p| p.into_inner());
-        if c.due(q, freq * READ_EVERY_MS / 1000) {
-            c.set_grid(read_grid(freq), q);
+        if let Some(grid) = fresh {
+            c.set_grid(grid, q);
         }
         c.at(q)
     };
     let d = Duration::from_nanos(u64::try_from(u128::from((t - q0).unsigned_abs()) * 1_000_000_000 / freq as u128).unwrap_or(u64::MAX));
     if t >= q0 { origin + d } else { origin.checked_sub(d).unwrap_or(origin) }
+}
+
+/// The refresh the clock steps by: the compositor's, or 60 Hz while there is no grid.
+fn refresh() -> Duration {
+    let period = CLOCK.lock().unwrap_or_else(|p| p.into_inner()).grid.map(|g| g.period);
+    match (period, counter()) {
+        (Some(p), Some((_, freq))) => Duration::from_nanos(u64::try_from(i128::from(p) * 1_000_000_000 / i128::from(freq)).unwrap_or(0)),
+        _ => Duration::from_micros(16_667),
+    }
+}
+
+/// How long a wait that is `left` from now on the wall clock to a moment of this clock must be for the frame drawn for that moment
+/// to be on the screen (`refresh`: the clock's step): the first blank at or after that moment, whose frame is the first to read it, is
+/// less than a refresh after it, and that frame is shown a refresh after its blank. Two refreshes on top.
+pub fn shown_after(left: Duration, refresh: Duration) -> Duration {
+    left + 2 * refresh
+}
+
+/// How long from now (a timer's wait on the wall clock) until the frame drawn for the moment `at` of this clock is on the screen: what
+/// a timer that ends a motion stamped on this clock waits (see the module's notes).
+pub fn until_shown(at: Instant) -> Duration {
+    shown_after(at.saturating_duration_since(Instant::now()), refresh())
 }
 
 /// Whole milliseconds from `t0` to the frame being drawn now ([`now`]), 0 for a `t0` after it: what the dock's motions are given as
@@ -243,6 +280,33 @@ mod tests {
         c.set_grid(None, far);
         assert!(c.at(far - 1_000) >= before, "no grid: the plain time, but not back");
         assert_eq!(c.at(far + 2 * P144), far + 2 * P144, "no grid: the plain time");
+    }
+
+    /// A panel's 120 ms fade at 24, 30, 60 and 144 Hz, started at any moment of a refresh and stamped on this clock: its last frame (the
+    /// first to read 120 ms) is shown before the timer that hides its window ends. Timed on the wall clock (120 ms and the 20 the panels
+    /// added) the window could go first on a slow display (always at some moment of a refresh at 24 Hz), before the fade was over.
+    #[test]
+    fn the_timer_that_ends_a_fade_waits_for_its_last_frame_to_be_shown() {
+        for hz in [24i64, 30, 60, 144] {
+            let g = Grid { blank: 1_000_000, period: FREQ / hz };
+            let mut late_by_wall = false;
+            for k in 0..20 {
+                let wall = g.blank + 5 * g.period + k * g.period / 20;
+                let mut c = FrameClock::new();
+                c.set_grid(Some(g), 0);
+                let end = c.at(wall) + 120 * FREQ / 1000;
+                // the first frame that reads `end`: painted just after the first blank at or after it, shown a refresh later
+                let first = end + (g.period - (end - g.blank).rem_euclid(g.period)) % g.period;
+                assert!(first >= end && first < end + g.period, "{hz} Hz");
+                let shown = first + g.period;
+                let wait = shown_after(Duration::from_nanos(u64::try_from((end - wall).max(0) * 100).unwrap()), Duration::from_nanos(u64::try_from(g.period * 100).unwrap()));
+                assert!(wall + i64::try_from(wait.as_nanos() / 100).unwrap() >= shown, "{hz} Hz, start {k}/20 of a refresh");
+                late_by_wall |= wall + (120 + 20) * FREQ / 1000 < shown;
+            }
+            if hz == 24 || hz == 144 {
+                assert_eq!(late_by_wall, hz == 24, "{hz} Hz: the wall clock's 140 ms");
+            }
+        }
     }
 
     /// This machine's own compositor (or the plain clock, where there is none): never back, never ahead of the wall clock by more than

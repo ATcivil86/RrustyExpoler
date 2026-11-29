@@ -335,9 +335,11 @@ pub fn close(cause: CloseCause, cx: &mut App) {
     }
     let _ = handle.update(cx, |v, window, cx| v.on_close(window, cx));
     let restore = cause.restores_foreground();
+    // (the easing is drawn on the frame clock: the window goes once its last frame is on the screen)
+    let wait = rf_win::dock::frame_clock::until_shown(rf_win::dock::frame_clock::now() + Duration::from_millis(u64::from(geo::ANIM_MS))) + Duration::from_millis(20);
     cx.spawn(async move |cx| {
         if animate {
-            cx.background_executor().timer(Duration::from_millis(u64::from(geo::ANIM_MS) + 20)).await;
+            cx.background_executor().timer(wait).await;
         }
         // opened again meanwhile: leave everything as it is
         if cx.update(|cx| is_open(cx)) {
@@ -432,7 +434,7 @@ impl MenuView {
         self.shown = true;
         self.closing = false;
         // (a menu that moves from one icon to another does not ease in again from nothing)
-        self.anim = Some((Instant::now(), true));
+        self.anim = Some((rf_win::dock::frame_clock::now(), true));
         self._tasks.clear();
         self.asked.clear();
         cx.notify();
@@ -449,7 +451,7 @@ impl MenuView {
 
     fn on_close(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.closing = true;
-        self.anim = Some((Instant::now(), false));
+        self.anim = Some((rf_win::dock::frame_clock::now(), false));
         cx.notify();
     }
 

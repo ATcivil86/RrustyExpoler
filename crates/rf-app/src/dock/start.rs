@@ -491,7 +491,7 @@ impl StartView {
         self.shown = true;
         self.closing = false;
         self.notice = None;
-        self.anim = Some((Instant::now(), true));
+        self.anim = Some((rf_win::dock::frame_clock::now(), true));
         self.app_menu = None;
         self.sys_menu = super::sys_menu::take_wanted();
         self.sys_hi = 0;
@@ -581,7 +581,7 @@ impl StartView {
         // (a drag in the window is put back; one that is in the system's loop goes on: it is the system's, and its end closes the panel)
         self.cancel_drag(cx);
         self.closing = true;
-        self.anim = Some((Instant::now(), false));
+        self.anim = Some((rf_win::dock::frame_clock::now(), false));
         self._search = None;
         self._files = None;
         self._starter = None;
