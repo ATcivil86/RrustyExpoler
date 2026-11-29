@@ -7937,15 +7937,35 @@ impl FolderView {
                             let shift = unsafe {
                                 windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(windows::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT.0 as i32) < 0
                             };
+                            // "Open file location" above Windows' items, as in Explorer's Recent and in search results: the recent
+                            // list's items are in many folders, and the list alone does not say which
+                            const OPEN_LOCATION: u32 = 1;
+                            let extra = [rf_win::ctxmenu::ExtraItem { id: OPEN_LOCATION, label: t!("Dosya konumunu aç").to_string(), enabled: true }];
+                            let (tx, rx) = futures::channel::oneshot::channel();
+                            let shown = path.clone();
                             rf_win::sta::run(move |owner| {
                                 let mut pt = windows::Win32::Foundation::POINT::default();
                                 unsafe {
                                     let _ = windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt);
                                 }
-                                if let Err(e) = rf_win::ctxmenu::show_for_one(owner, &path, (pt.x, pt.y), shift, &[]) {
+                                let outcome = rf_win::ctxmenu::show_for_one(owner, &shown, (pt.x, pt.y), shift, &extra);
+                                if let Err(e) = &outcome {
                                     log::warn!("recent item menu: {e:#}");
                                 }
+                                let _ = tx.send(outcome.ok());
                             });
+                            cx.spawn(async move |this, cx| {
+                                if let Ok(Some(rf_win::ctxmenu::MenuOutcome::Custom(OPEN_LOCATION))) = rx.await
+                                    && let (Some(parent), Some(name)) = (path.parent(), path.file_name())
+                                {
+                                    let (parent, name) = (parent.to_path_buf(), name.to_string_lossy().into_owned());
+                                    let _ = this.update(cx, |v, cx| {
+                                        v.set_reselect(name);
+                                        v.navigate(Location::Path(parent), cx);
+                                    });
+                                }
+                            })
+                            .detach();
                         })
                     })
                     .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
