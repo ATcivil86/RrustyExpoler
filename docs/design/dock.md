@@ -463,9 +463,9 @@ while there is a secondary dock or a second monitor in the list); the list of do
   the home dock moves there, as it always did; the old primary monitor gets a secondary dock. A change of a secondary monitor reaches the host
   through `WM_DISPLAYCHANGE` and the 2 s tick of the system window, which looks at every monitor's rectangle, work area and scale only while
   the switch is on (`system::watch_all_monitors`).
-* WHAT A SECONDARY MONITOR'S DOCK HOLDS (the product owner's choices): the same three islands. Left: the Start logo and the search field, no
-  weather. Middle: the apps. Right: the clock and the bell, no tray strip, no network and volume buttons, no separator (they stay on the
-  primary monitor's, as on Windows' secondary taskbars). On a monitor too narrow for it (`monitors::content`: the three islands with the middle
+* A secondary dock has Start, search and the app island. Its right island shows the clock and bell by default.
+  Enable `dock_secondary_tray` in Settings > Dock to show the notification icons, hidden-icons button and system controls there as well.
+  All docks use the same notification icons and saved order. On a monitor too narrow for it (`monitors::content`: the three islands with the middle
   island at the width it wants must fit) things give way in this order: the search field becomes a button as big as the
   logo (`Search::Button`), then the bell goes, then the middle island squeezes as it always did (`layout::islands`) - the middle island is
   not asked to squeeze while either of the others can still give room, so the search field turns into a button as the apps fill the dock
@@ -1010,6 +1010,9 @@ its own setting (below) and falls back to Win+N when it is off. A panel's window
 setting switched on while the dock runs needs no special case.
 
 ### The clock's panel (a click on the clock)
+
+The clock on the dock follows Windows' **Show seconds in system tray clock** setting. It uses the user's short time format and adds
+seconds when requested. One timer updates the clocks on all monitors and follows the next visible second or minute.
 
 * Top: today's long date ("12 Kasım 2026 Perşembe" / "Thursday, November 12, 2026"). Then the month's name with the buttons to the
   month before and after (a click on the name goes back to today), the month grid, the time WITH SECONDS in the user's own time

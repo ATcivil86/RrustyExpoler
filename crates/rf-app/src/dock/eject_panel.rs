@@ -50,14 +50,14 @@ impl Hooks for EjectHooks {
 }
 
 /// Makes the panel's window, hidden, and its slot. True when it exists afterwards (made now or before).
-pub(super) fn create(cx: &mut App) -> bool {
+pub(super) fn create(mon: host::MonId, cx: &mut App) -> bool {
     if panel(cx).is_some_and(|p| p.slot(EJECT).is_some()) {
         return true;
     }
-    let Some((scale, _)) = host::monitor_work(cx) else { return false };
-    let Some(near) = host::visible_glass_rect(Kind::Right, cx) else { return false };
-    let Some(island) = panel(cx).and_then(|p| p.right_island.clone()) else { return false };
-    let display = cx.primary_display().map(|d| d.id());
+    let Some((scale, _)) = host::monitor_work_on(mon, cx) else { return false };
+    let Some(near) = host::visible_glass_rect_on(mon, Kind::Right, cx) else { return false };
+    let Some(island) = host::right_island_on(mon, cx).map(|right| right.read(cx).island_glass()) else { return false };
+    let display = host::right_display_on(mon, cx);
     let isl = island.clone();
     let size = crate::dock::eject_view::size_for(crate::dock::eject_view::drives(cx).len());
     let Some(handle) = open_hidden(size, display, near, scale, move |window, cx| EjectView::new(isl, window, cx), cx) else { return false };
@@ -71,7 +71,7 @@ pub(super) fn create(cx: &mut App) -> bool {
     true
 }
 
-/// The removal button's click: opens the panel, closes it when it is the open one. (The button is the home dock's.)
-pub fn toggle_eject(cx: &mut App) {
-    super::more::toggle_made(EJECT, crate::dock::host::MonId::HOME, cx);
+/// The removal button's click: opens the panel, closes it when it is the open one.
+pub fn toggle_eject_on(mon: host::MonId, cx: &mut App) {
+    super::more::toggle_made(EJECT, mon, cx);
 }

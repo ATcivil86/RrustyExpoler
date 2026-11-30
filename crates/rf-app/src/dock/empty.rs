@@ -31,17 +31,6 @@ pub fn left_controls_secondary(search: rf_win::dock::monitors::Search) -> Vec<Bo
     vec![logo, [plan::SIDE_PAD + plan::LOGO + plan::LOGO_GAP, y(h), w, h]]
 }
 
-/// A secondary monitor's right island's controls: the clock and, when there is one, the bell, in the order and at the distances
-/// `right.rs` builds them (padding, clock, gap, bell).
-pub fn right_controls_secondary(clock_width: f32, bell: bool) -> Vec<Box4> {
-    let y = |h: f32| (SIDE_HEIGHT - h) / 2.0;
-    let mut out = vec![[plan::SIDE_PAD, y(plan::CLOCK_H), clock_width, plan::CLOCK_H]];
-    if bell {
-        out.push([plan::SIDE_PAD + clock_width + plan::RIGHT_GAP, y(plan::BUTTON), plan::BUTTON, plan::BUTTON]);
-    }
-    out
-}
-
 /// What the tray strip shows in the right island: how many icon cells and whether there is a chevron.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrayShape {
@@ -52,7 +41,7 @@ pub struct TrayShape {
 /// The right island's controls: the tray strip's cells and chevron (when there is a strip, which makes the island `tray_extra` units
 /// wider), the island's own `buttons` (network, volume, Windows Security, safe removal: as many as it shows now, whichever they are),
 /// the clock and the bell, in the order and at the distances `right.rs` builds them.
-pub fn right_controls(clock_width: f32, tray: Option<TrayShape>, tray_extra: f32, buttons: usize) -> Vec<Box4> {
+pub fn right_controls(clock_width: f32, tray: Option<TrayShape>, tray_extra: f32, buttons: usize, show_bell: bool) -> Vec<Box4> {
     let y = |h: f32| (SIDE_HEIGHT - h) / 2.0;
     let mut out = Vec::new();
     let mut x = plan::SIDE_PAD;
@@ -72,9 +61,10 @@ pub fn right_controls(clock_width: f32, tray: Option<TrayShape>, tray_extra: f32
         out.push([x + i as f32 * (plan::BUTTON + plan::RIGHT_GAP), y(plan::BUTTON), plan::BUTTON, plan::BUTTON]);
     }
     let clock = x + plan::status_block(buttons);
-    let bell = clock + clock_width + plan::RIGHT_GAP;
     out.push([clock, y(plan::CLOCK_H), clock_width, plan::CLOCK_H]);
-    out.push([bell, y(plan::BUTTON), plan::BUTTON, plan::BUTTON]);
+    if show_bell {
+        out.push([clock + clock_width + plan::RIGHT_GAP, y(plan::BUTTON), plan::BUTTON, plan::BUTTON]);
+    }
     out
 }
 
@@ -157,15 +147,15 @@ mod tests {
             assert_eq!(last[0] + last[2] + plan::SIDE_PAD, plan::left_width_secondary(search), "{search:?}");
         }
         for bell in [true, false] {
-            let c = right_controls_secondary(cw, bell);
+            let c = right_controls(cw, None, 0.0, 0, bell);
             let last = c.last().unwrap();
-            assert_eq!(last[0] + last[2] + if bell { plan::SIDE_PAD } else { plan::SIDE_PAD }, plan::right_width_secondary(cw, bell), "bell {bell}");
+            assert_eq!(last[0] + last[2] + plan::SIDE_PAD, plan::clock_and_bell_width(cw, bell), "bell {bell}");
         }
         // the field's own box is the primary's, so a right click on it is the field's on every monitor
         assert_eq!(left_controls_secondary(Search::Field), left_controls());
         // the clock and the bell are controls; between them is empty glass
-        let w = plan::right_width_secondary(cw, true);
-        let c = right_controls_secondary(cw, true);
+        let w = plan::clock_and_bell_width(cw, true);
+        let c = right_controls(cw, None, 0.0, 0, true);
         assert!(!side_is_empty(w, SIDE_HEIGHT, &c, (plan::SIDE_PAD + 10.0, 24.0)));
         assert!(side_is_empty(w, SIDE_HEIGHT, &c, (plan::SIDE_PAD + cw + 1.0, 24.0)), "the gap between the clock and the bell");
         assert!(!side_is_empty(w, SIDE_HEIGHT, &c, (plan::SIDE_PAD + cw + plan::RIGHT_GAP + 10.0, 24.0)), "the bell");
@@ -197,10 +187,25 @@ mod tests {
     }
 
     #[test]
+    fn mirrored_controls_fit_the_reported_width_with_or_without_a_bell() {
+        let clock = 80.0;
+        let buttons = 3;
+        let layout = ts::Layout { visible: vec![0, 1], overflow: vec![2], chevron: true };
+        let shape = TrayShape { visible: layout.visible.len(), chevron: layout.chevron };
+        for bell in [false, true] {
+            let controls = right_controls(clock, Some(shape), layout.extra_width(), buttons, bell);
+            assert_eq!(controls.len(), 3 + buttons + 1 + usize::from(bell));
+            let last = controls.last().unwrap();
+            let width = plan::clock_and_bell_width(clock, bell) + plan::status_block(buttons) + layout.extra_width();
+            assert_eq!(last[0] + last[2] + plan::SIDE_PAD, width);
+        }
+    }
+
+    #[test]
     fn the_right_island_without_a_strip() {
         let lines = ClockLines { time: "14:05".into(), date: "12.11.2026".into() };
         let cw = plan::clock_width(&lines);
-        let c = right_controls(cw, None, 0.0, 2);
+        let c = right_controls(cw, None, 0.0, 2, true);
         assert_eq!(c.len(), 4);
         let w = plan::right_width(&lines);
         // the bell ends where the content does
@@ -222,7 +227,7 @@ mod tests {
         let cw = plan::clock_width(&lines);
         let shape = TrayShape { visible: 3, chevron: true };
         let extra = ts::Layout { visible: vec![0, 1, 2], overflow: vec![], chevron: true }.extra_width();
-        let c = right_controls(cw, Some(shape), extra, 2);
+        let c = right_controls(cw, Some(shape), extra, 2, true);
         assert_eq!(c.len(), 3 + 1 + 4);
         let w = plan::right_width(&lines) + extra;
         for j in 0..3 {
@@ -236,7 +241,7 @@ mod tests {
         let bell = c.last().unwrap();
         assert_eq!(bell[0] + bell[2] + plan::SIDE_PAD, w);
         // a strip with nothing in it but the chevron
-        let only = right_controls(cw, Some(TrayShape { visible: 0, chevron: true }), ts::Layout { visible: vec![], overflow: vec![0], chevron: true }.extra_width(), 2);
+        let only = right_controls(cw, Some(TrayShape { visible: 0, chevron: true }), ts::Layout { visible: vec![], overflow: vec![0], chevron: true }.extra_width(), 2, true);
         assert_eq!(only.len(), 1 + 4);
     }
 
@@ -308,7 +313,7 @@ mod tests {
         let cw = plan::clock_width(&lines);
         let step = plan::BUTTON + plan::RIGHT_GAP;
         for n in 0..=4usize {
-            let c = right_controls(cw, None, 0.0, n);
+            let c = right_controls(cw, None, 0.0, n, true);
             assert_eq!(c.len(), n + 2, "{n} buttons, the clock, the bell");
             for (i, b) in c[..n].iter().enumerate() {
                 assert_eq!(*b, [plan::SIDE_PAD + i as f32 * step, (SIDE_HEIGHT - plan::BUTTON) / 2.0, plan::BUTTON, plan::BUTTON]);
@@ -329,7 +334,7 @@ mod tests {
     #[test]
     fn in_a_taller_glass_the_controls_stand_lower_by_half_the_difference() {
         let lines = ClockLines { time: "14:05".into(), date: "12.11.2026".into() };
-        let c = right_controls(plan::clock_width(&lines), None, 0.0, 2);
+        let c = right_controls(plan::clock_width(&lines), None, 0.0, 2, true);
         let w = plan::right_width(&lines);
         let tall = rf_win::dock::layout::MIDDLE_HEIGHT;
         let x = plan::SIDE_PAD + 16.0;

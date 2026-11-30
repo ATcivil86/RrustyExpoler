@@ -1015,6 +1015,9 @@ pub struct Settings {
     pub dock_tray_compact: bool,
     /// The tray icons in two rows at their usual size (off). Issue 34: compact was too small on a wide screen.
     pub dock_tray_two_rows: bool,
+    /// The other programs' notification (tray) icons are also shown in the right island of the docks on the secondary monitors
+    /// (off by default: they stay on the primary monitor's, as on Windows' secondary taskbars). Opt-in.
+    pub dock_secondary_tray: bool,
     /// Turning the mouse wheel over a running app's icon in the dock turns that app's own sound level up or down (on; issue 21).
     pub dock_scroll_volume: bool,
     /// How much the dock's icons grow under the pointer (off / subtle / full).
@@ -1342,6 +1345,7 @@ impl Default for Settings {
             dock_search_hypersearch: false,
             dock_tray_compact: false,
             dock_tray_two_rows: false,
+            dock_secondary_tray: false,
             dock_scroll_volume: true,
             dock_magnify: DockMagnify::Full,
             dock_hover_previews: true,

@@ -2321,5 +2321,8 @@
  "82813838": "What a drag without Ctrl or Shift does. Ctrl always copies, Shift always moves.",
  "92e6a753": "As Windows does: move on the same drive, copy to another",
  "a229717d": "Always move",
- "b1599cfc": "Always copy"
+ "b1599cfc": "Always copy",
+ "a62108e5": "Show Start, search, apps and a clock at the bottom of each monitor. Weather stays on the main monitor. On narrow screens, search collapses to a button and the bell hides if needed.",
+ "359abea7": "Show the notification area on other monitors",
+ "fca0e321": "When the Dock is on every monitor, show app tray icons and system buttons on each one. Hidden icons and menus open on the monitor you click."
 }

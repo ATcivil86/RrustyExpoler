@@ -219,7 +219,7 @@ impl EjectView {
                 });
                 // the island's button follows (it goes when the last drive went), and the panel closes when nothing is left
                 for island in super::host::right_islands(cx) {
-                    island.update(cx, |me, cx| me.drives_changed(cx));
+                    island.update(cx, |me, cx| me.refresh_controls(cx));
                 }
                 if left == 0 {
                     super::panel::close(CloseCause::Chosen, cx);

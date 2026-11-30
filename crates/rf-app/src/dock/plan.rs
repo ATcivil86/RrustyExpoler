@@ -176,7 +176,7 @@ pub fn right_width(lines: &ClockLines) -> f32 {
 /// a gap between two of them and the separator between its gaps after them; with none there is no separator either, and the clock
 /// starts at the padding (or right after the tray strip, which ends with a separator of its own).
 pub fn right_width_for(lines: &ClockLines, buttons: usize) -> f32 {
-    SIDE_PAD + status_block(buttons) + clock_width(lines) + RIGHT_GAP + BUTTON + SIDE_PAD
+    clock_and_bell_width(clock_width(lines), true) + status_block(buttons)
 }
 
 /// The "Show desktop" strip at the right end of the primary monitor's right island (issue 127): its width, and what it adds to the
@@ -189,9 +189,7 @@ pub fn status_block(buttons: usize) -> f32 {
     if buttons == 0 { 0.0 } else { buttons as f32 * BUTTON + (buttons - 1) as f32 * RIGHT_GAP + RIGHT_SEP_GAP + SEPARATOR_WIDTH + RIGHT_SEP_GAP }
 }
 
-/// A secondary monitor's right island: the clock and, when there is room, the bell. The tray strip, the network and the volume buttons
-/// and the separator after them stay on the primary monitor's. Dock units.
-pub fn right_width_secondary(clock_width: f32, bell: bool) -> f32 {
+pub fn clock_and_bell_width(clock_width: f32, bell: bool) -> f32 {
     SIDE_PAD + clock_width + if bell { RIGHT_GAP + BUTTON } else { 0.0 } + SIDE_PAD
 }
 
@@ -410,10 +408,10 @@ mod tests {
         // the right one: clock and bell, without the two buttons and the separator
         let lines = ClockLines { time: "14:05".into(), date: "12.11.2026".into() };
         let c = clock_width(&lines);
-        assert_eq!(right_width_secondary(c, true), SIDE_PAD + c + RIGHT_GAP + BUTTON + SIDE_PAD);
-        assert_eq!(right_width(&lines) - right_width_secondary(c, true), BUTTON + RIGHT_GAP + BUTTON + RIGHT_SEP_GAP + SEPARATOR_WIDTH + RIGHT_SEP_GAP);
+        assert_eq!(clock_and_bell_width(c, true), SIDE_PAD + c + RIGHT_GAP + BUTTON + SIDE_PAD);
+        assert_eq!(right_width(&lines) - clock_and_bell_width(c, true), BUTTON + RIGHT_GAP + BUTTON + RIGHT_SEP_GAP + SEPARATOR_WIDTH + RIGHT_SEP_GAP);
         // without the bell: the bell and its gap are what goes
-        assert_eq!(right_width_secondary(c, true) - right_width_secondary(c, false), RIGHT_GAP + BUTTON);
+        assert_eq!(clock_and_bell_width(c, true) - clock_and_bell_width(c, false), RIGHT_GAP + BUTTON);
     }
 
     /// The most device px an icon is drawn at with the strongest magnification, at this dock unit.

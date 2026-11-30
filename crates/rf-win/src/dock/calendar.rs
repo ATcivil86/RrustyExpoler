@@ -261,18 +261,54 @@ pub fn first_day_of_week() -> u8 {
     if n > 1 { parse_first_dow(&crate::wide::from_wide(&buf)) } else { 0 }
 }
 
-/// The short pattern with seconds in it: `H:mm` becomes `H:mm:ss`, `h:mm tt` becomes `h:mm:ss tt`, `HH.mm` becomes `HH.mm.ss` (the
-/// separator between hours and minutes is used again). A pattern that has seconds is returned as it is; one with no minutes at all
-/// gets `HH:mm:ss`.
-pub fn with_seconds(pattern: &str) -> String {
-    if pattern.contains('s') {
-        return pattern.to_string();
+fn time_field(pattern: &str, field: char) -> Option<std::ops::Range<usize>> {
+    let mut quoted = false;
+    let mut chars = pattern.char_indices().peekable();
+    while let Some((start, ch)) = chars.next() {
+        if ch == '\'' {
+            quoted = !quoted;
+        } else if !quoted && ch == field {
+            while chars.next_if(|(_, next)| *next == field).is_some() {}
+            return Some(start..chars.peek().map_or(pattern.len(), |(index, _)| *index));
+        }
     }
-    let Some(at) = pattern.find("mm") else { return "HH:mm:ss".to_string() };
-    let sep: String = pattern[..at].chars().rev().take_while(|c| !c.is_alphabetic()).collect::<Vec<_>>().into_iter().rev().collect();
-    let sep = if sep.is_empty() { ":" } else { sep.as_str() };
-    let end = at + 2;
-    format!("{}{sep}ss{}", &pattern[..end], &pattern[end..])
+    None
+}
+
+pub fn has_seconds(pattern: &str) -> bool {
+    time_field(pattern, 's').is_some()
+}
+
+pub fn without_seconds(pattern: &str) -> String {
+    let mut formatted = pattern.to_owned();
+    while let Some(seconds) = time_field(&formatted, 's') {
+        let prefix = &formatted[..seconds.start];
+        let suffix = &formatted[seconds.end..];
+        let punctuation = |text: &str| !text.chars().any(char::is_alphanumeric);
+        let start = time_field(prefix, 'm')
+            .filter(|minutes| punctuation(&prefix[minutes.end..]))
+            .map_or_else(|| prefix.trim_end().len(), |minutes| minutes.end);
+        let end = if start == 0 {
+            time_field(suffix, 'm')
+                .filter(|minutes| punctuation(&suffix[..minutes.start]))
+                .map_or(seconds.end, |minutes| seconds.end + minutes.start)
+        } else {
+            seconds.end
+        };
+        formatted.replace_range(start..end, "");
+    }
+    if formatted.trim().is_empty() { "HH:mm".to_owned() } else { formatted.trim().to_owned() }
+}
+
+pub fn with_seconds(pattern: &str) -> String {
+    if has_seconds(pattern) {
+        return pattern.to_owned();
+    }
+    let Some(minutes) = time_field(pattern, 'm') else { return "HH:mm:ss".to_owned() };
+    let prefix = &pattern[..minutes.start];
+    let separator = time_field(prefix, 'H').or_else(|| time_field(prefix, 'h')).map(|hour| &prefix[hour.end..]);
+    let separator = separator.filter(|s| !s.trim().is_empty() && !s.chars().any(char::is_alphanumeric)).unwrap_or(":");
+    format!("{}{separator}ss{}", &pattern[..minutes.end], &pattern[minutes.end..])
 }
 
 fn locale_text(lctype: u32) -> String {
@@ -289,7 +325,7 @@ fn locale_text(lctype: u32) -> String {
 pub fn long_time_pattern() -> String {
     use windows::Win32::Globalization::{LOCALE_SSHORTTIME, LOCALE_STIMEFORMAT};
     let long = locale_text(LOCALE_STIMEFORMAT);
-    if long.contains('s') { long } else { with_seconds(&locale_text(LOCALE_SSHORTTIME)) }
+    if has_seconds(&long) { long } else { with_seconds(&locale_text(LOCALE_SSHORTTIME)) }
 }
 
 /// Today's date by the local clock, held inside the panel's years.
@@ -519,6 +555,14 @@ mod tests {
         assert_eq!(with_seconds("HH:mm"), "HH:mm:ss");
         assert_eq!(with_seconds("h:mm tt"), "h:mm:ss tt", "a 12-hour clock stays one");
         assert_eq!(with_seconds("tt h:mm"), "tt h:mm:ss");
+        assert!(!has_seconds("h:mm 's o''clock' tt"));
+        assert_eq!(with_seconds("h:mm 's o''clock' tt"), "h:mm:ss 's o''clock' tt");
+        assert_eq!(with_seconds("hh'.'m tt"), "hh'.'m'.'ss tt");
+        assert_eq!(without_seconds("H:mm:ss"), "H:mm");
+        assert_eq!(without_seconds("h.mm.ss tt"), "h.mm tt");
+        assert_eq!(without_seconds("h:mm 's o''clock' tt"), "h:mm 's o''clock' tt");
+        assert_eq!(without_seconds("tt hh'.'m'.'ss"), "tt hh'.'m");
+        assert_eq!(without_seconds("ss:mm"), "mm");
         assert_eq!(with_seconds("HH.mm"), "HH.mm.ss", "the separator between hours and minutes is reused");
         assert_eq!(with_seconds("HH:mm:ss"), "HH:mm:ss", "already has seconds");
         assert_eq!(with_seconds("h:mm:ss tt"), "h:mm:ss tt");

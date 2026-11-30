@@ -42,6 +42,7 @@ mod app_menu;
 mod backdrop;
 mod cal_view;
 mod cc_model;
+mod clock_tick;
 pub mod control;
 mod control_centre;
 mod corners;

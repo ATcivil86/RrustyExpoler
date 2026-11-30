@@ -76,6 +76,7 @@ pub enum Source {
 
 #[derive(Clone, Debug)]
 struct PressState {
+    mon: host::MonId,
     press: Press,
     source: Source,
     /// The icon pressed (`None`: the chevron).
@@ -87,11 +88,14 @@ struct PressState {
 #[derive(Clone, Copy, Debug)]
 struct Drag {
     key: IconKey,
+    source_mon: host::MonId,
+    target_mon: host::MonId,
     target: DropTarget,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Keyboard {
+    mon: host::MonId,
     cursor: usize,
     /// The icon the ring is on (`None`: the chevron). The ring follows this key when the icons move; `cursor` is where that is now.
     on: Option<IconKey>,
@@ -112,7 +116,6 @@ enum OrderLoad {
 }
 
 pub struct TrayState {
-    right: WeakEntity<RightIsland>,
     snap: Option<TraySnapshot>,
     ids: Vec<StableId>,
     order: TrayOrder,
@@ -128,9 +131,10 @@ pub struct TrayState {
     /// How much of the monitor the hidden-icons panel may take (monitor-scale logical px): more icons than rows make it wider, never
     /// taller than this.
     ovf: ts::OvfLimits,
+    monitor_layouts: HashMap<host::MonId, MonitorLayout>,
     /// The pictures converted for the toolkit, with the icon generation they were made from.
     images: HashMap<IconKey, (u64, Arc<RenderImage>)>,
-    hover: Option<Source>,
+    hover: Option<(host::MonId, Source)>,
     press: Option<PressState>,
     drag: Option<Drag>,
     kb: Option<Keyboard>,
@@ -141,6 +145,15 @@ pub struct TrayState {
 
 impl Global for TrayState {}
 
+#[derive(Clone, Debug)]
+struct MonitorLayout {
+    lay: Layout,
+    strip_limit: f32,
+    limits: ts::OvfLimits,
+    scale: f32,
+    unit: f32,
+}
+
 impl TrayState {
     fn icons(&self) -> &[TrayIcon] {
         self.snap.as_ref().map_or(&[], |s| &s.icons)
@@ -150,10 +163,11 @@ impl TrayState {
         self.icons().iter().position(|i| i.key == key)
     }
 
-    fn icon_of(&self, src: Source) -> Option<usize> {
+    fn icon_of(&self, mon: host::MonId, src: Source) -> Option<usize> {
+        let layout = self.monitor_layouts.get(&mon);
         match src {
-            Source::Strip(j) => self.lay.visible.get(j).copied(),
-            Source::Overflow(k) => self.lay.overflow.get(k).copied(),
+            Source::Strip(j) => layout?.lay.visible.get(j).copied(),
+            Source::Overflow(k) => layout?.lay.overflow.get(k).copied(),
             Source::Chevron => None,
         }
     }
@@ -161,25 +175,41 @@ impl TrayState {
     fn rearrange(&mut self) {
         self.arr = self.order.arrange(&self.ids);
         self.lay = ts::layout(&self.arr.all, &self.arr.hidden, self.limit);
+        if let Some(home) = self.monitor_layouts.get_mut(&host::MonId::HOME) {
+            home.lay = self.lay.clone();
+            home.strip_limit = self.limit;
+        }
     }
 
     /// The key of the icon at stop `stop` of the keyboard walk (`None`: the chevron).
     fn key_at_stop(&self, stop: usize) -> Option<IconKey> {
-        self.lay.visible.get(stop).and_then(|&i| self.icons().get(i)).map(|i| i.key)
+        self.key_at_stop_on(host::MonId::HOME, stop)
+    }
+
+    fn key_at_stop_on(&self, mon: host::MonId, stop: usize) -> Option<IconKey> {
+        self.monitor_layouts
+            .get(&mon)
+            ?
+            .lay
+            .visible
+            .get(stop)
+            .and_then(|&i| self.icons().get(i))
+            .map(|i| i.key)
     }
 
     /// The keyboard's ring stays on its icon when the icons move; when its icon is gone it stays at the nearest stop.
     fn follow_ring(&mut self) {
         let Some(mut k) = self.kb else { return };
-        let n = self.lay.visible.len();
-        let stops = ts::stops(n, self.lay.chevron);
-        let following = k.on.and_then(|key| self.lay.visible.iter().position(|&i| self.icons().get(i).is_some_and(|ic| ic.key == key)));
+        let Some(layout) = self.monitor_layouts.get(&k.mon) else { return };
+        let n = layout.lay.visible.len();
+        let stops = ts::stops(n, layout.lay.chevron);
+        let following = k.on.and_then(|key| layout.lay.visible.iter().position(|&i| self.icons().get(i).is_some_and(|ic| ic.key == key)));
         k.cursor = match (k.on, following) {
             (_, Some(j)) => j,
             (None, None) => n.min(stops.saturating_sub(1)),
             (Some(_), None) => k.cursor.min(stops.saturating_sub(1)),
         };
-        k.on = self.key_at_stop(k.cursor);
+        k.on = self.key_at_stop_on(k.mon, k.cursor);
         self.kb = Some(k);
     }
 
@@ -273,7 +303,6 @@ pub fn start(right: Entity<RightIsland>, cx: &mut App) {
         }
     });
     cx.set_global(TrayState {
-        right: right.downgrade(),
         snap: None,
         ids: Vec::new(),
         order: TrayOrder::new(),
@@ -284,6 +313,10 @@ pub fn start(right: Entity<RightIsland>, cx: &mut App) {
         lay: Layout::default(),
         limit: ts::strip_limit(1920.0),
         ovf: ts::OvfLimits::for_work(1920.0, 1040.0),
+        monitor_layouts: HashMap::from([(
+            host::MonId::HOME,
+            MonitorLayout { lay: Layout::default(), strip_limit: ts::strip_limit(1920.0), limits: ts::OvfLimits::for_work(1920.0, 1040.0), scale: 1.0, unit: 1.0 },
+        )]),
         images: HashMap::new(),
         hover: None,
         press: None,
@@ -376,26 +409,87 @@ fn refresh(cx: &mut App) {
 
 /// The state changed: the island gets its new width, the host its new rectangles, the open panel its new size.
 fn after_change(cx: &mut App) {
+    sync_monitor_layouts(cx);
     let Some(st) = cx.try_global::<TrayState>() else { return };
-    let (right, extra, gone) = (st.right.clone(), st.lay.extra_width(), st.snap.is_none());
-    if let Some(r) = right.upgrade() {
-        r.update(cx, |v, cx| v.set_tray_extra(extra, cx));
+    let gone = st.snap.is_none();
+    for (mon, _) in host::dock_monitors(cx) {
+        let extra = extra_width_on(mon, cx);
+        if let Some(r) = host::right_island_on(mon, cx) {
+            r.update(cx, |v, cx| {
+                v.set_tray_extra(extra, cx);
+                cx.notify();
+            });
+        }
     }
     if overflow_rect(cx).is_some() {
-        if gone {
+        let open_mon = host::active(cx);
+        let layout_present = cx.try_global::<TrayState>().is_some_and(|state| state.monitor_layouts.contains_key(&open_mon));
+        if gone || !layout_present {
             // the host went away under an open panel
             super::panel::close(CloseCause::LayoutChanged, cx);
         } else {
-            super::panel::relayout_sized(super::panel::OVERFLOW, overflow_size(cx), cx);
+            super::panel::relayout_sized(super::panel::OVERFLOW, overflow_size_on(host::active(cx), cx), cx);
         }
     }
     report_rects(cx);
     // an open tip follows what the icon under the pointer says now (its tip or its place changed)
     let hovered = cx.try_global::<TrayState>().and_then(|s| s.hover);
-    if let Some(src) = hovered {
-        let anchor = tip_anchor(src, cx);
+    if let Some((mon, src)) = hovered {
+        let anchor = tip_anchor(mon, src, cx);
         super::tray_tip::update(anchor, cx);
     }
+}
+
+fn sync_monitor_layouts(cx: &mut App) {
+    let Some(st) = cx.try_global::<TrayState>() else { return };
+    let (ordered, hidden, fallback_limit, fallback_limits) = (st.arr.all.clone(), st.arr.hidden.clone(), st.limit, st.ovf);
+    let mut layouts = HashMap::new();
+    let secondary_enabled = cx.try_global::<crate::settings::Settings>().is_some_and(|settings| settings.dock_secondary_tray);
+    for (mon, _) in host::dock_monitors(cx) {
+        if !mon.is_home() && !secondary_enabled {
+            continue;
+        }
+        let Some((monitor_scale, work)) = host::monitor_work_on(mon, cx) else { continue };
+        let scale = monitor_scale.max(0.01);
+        let unit = current_dock_unit(scale, host::size_on(mon, cx));
+        let glass_width = host::current_glass_rect_on(mon, Kind::Right, cx).map_or(0.0, |glass| glass.width() as f32 / scale);
+        layouts.insert(mon, monitor_layout_for(&ordered, &hidden, work.width() as f32, work.height() as f32, scale, unit, glass_width * scale));
+    }
+    layouts.entry(host::MonId::HOME).or_insert_with(|| MonitorLayout {
+        lay: ts::layout(&ordered, &hidden, fallback_limit),
+        strip_limit: fallback_limit,
+        limits: fallback_limits,
+        scale: 1.0,
+        unit: 1.0,
+    });
+    let home = layouts.get(&host::MonId::HOME).cloned();
+    cx.global_mut::<TrayState>().monitor_layouts = layouts;
+    let st = cx.global_mut::<TrayState>();
+    if let Some(home) = home {
+        st.lay = home.lay.clone();
+        st.ovf = home.limits;
+        st.follow_ring();
+    }
+}
+
+fn monitor_layout_for(
+    ordered: &[usize],
+    hidden: &[bool],
+    work_width: f32,
+    work_height: f32,
+    scale: f32,
+    unit: f32,
+    glass_width: f32,
+) -> MonitorLayout {
+    let scale = scale.max(0.01);
+    let unit = unit.max(0.01);
+    let strip_limit = ts::strip_limit(work_width / unit);
+    let limits = ts::OvfLimits::for_work(work_width / scale, work_height / scale).at_least(glass_width / scale);
+    MonitorLayout { lay: ts::layout(ordered, hidden, strip_limit), strip_limit, limits, scale, unit }
+}
+
+fn current_dock_unit(scale: f32, size: f32) -> f32 {
+    (scale.max(0.01) * size.max(0.01)).max(0.01)
 }
 
 /// What a refresh does.
@@ -455,13 +549,25 @@ fn read_order(cx: &mut App) {
 /// The right island's visible glass and the device px per dock unit (the monitor's scale times the dock's size): what the strip's cells
 /// and chevron are placed with. (The overflow panel's own cells keep the monitor's scale: see `source_rect`.)
 fn glass_and_unit(cx: &App) -> Option<(Rect, f32)> {
-    Some((host::current_glass_rect_on(host::MonId::HOME, Kind::Right, cx)?, rf_win::dock::size::unit(host::home_work(cx)?.0, super::look::dock_size(cx))))
+    glass_and_unit_on(host::MonId::HOME, cx)
 }
 
-/// What the strip shows now, for the right island's empty-glass test (`empty.rs`): `None` without a strip.
-pub fn shape(cx: &App) -> Option<super::empty::TrayShape> {
+fn glass_and_unit_on(mon: host::MonId, cx: &App) -> Option<(Rect, f32)> {
+    Some((host::current_glass_rect_on(mon, Kind::Right, cx)?, monitor_layout(cx.try_global::<TrayState>()?, mon)?.unit))
+}
+
+pub fn shape_on(mon: host::MonId, cx: &App) -> Option<super::empty::TrayShape> {
     let st = cx.try_global::<TrayState>()?;
-    (st.snap.is_some() && st.lay.chevron).then_some(super::empty::TrayShape { visible: st.lay.visible.len(), chevron: st.lay.chevron })
+    let layout = monitor_layout(st, mon)?;
+    (st.snap.is_some() && layout.lay.chevron).then_some(super::empty::TrayShape { visible: layout.lay.visible.len(), chevron: layout.lay.chevron })
+}
+
+pub fn extra_width_on(mon: host::MonId, cx: &App) -> f32 {
+    cx.try_global::<TrayState>().and_then(|st| monitor_layout(st, mon)).map_or(0.0, |layout| layout.lay.extra_width())
+}
+
+fn monitor_layout(st: &TrayState, mon: host::MonId) -> Option<&MonitorLayout> {
+    st.monitor_layouts.get(&mon)
 }
 
 /// The open overflow panel's rectangle (device px), `None` while it is closed.
@@ -471,27 +577,44 @@ pub fn overflow_rect(cx: &App) -> Option<Rect> {
 
 /// The hidden-icons panel's limits now: what the screen allows, and at least as wide as the right island's glass, out of which the
 /// panel grows (a narrower panel left the grown glass empty at its left: a user's picture). In the monitor's logical px.
-fn panel_limits(st: &TrayState, cx: &App) -> ts::OvfLimits {
-    let island = glass_and_unit(cx).zip(host::monitor_work(cx)).map_or(0.0, |((glass, _), (scale, _))| glass.width() as f32 / scale.max(0.01));
-    st.ovf.at_least(island)
+fn panel_limits(st: &TrayState, mon: host::MonId, _cx: &App) -> ts::OvfLimits {
+    monitor_layout(st, mon).map_or(st.ovf, |layout| layout.limits)
 }
 
 /// Where a source is on the screen now, device px.
-fn source_rect(src: Source, cx: &App) -> Option<Rect> {
+fn source_rect_on(mon: host::MonId, src: Source, cx: &App) -> Option<Rect> {
     let st = cx.try_global::<TrayState>()?;
-    let (glass, unit) = glass_and_unit(cx)?;
+    let layout = monitor_layout(st, mon)?;
+    let (glass, _) = glass_and_unit_on(mon, cx)?;
     match src {
-        Source::Strip(j) => (j < st.lay.visible.len()).then(|| ts::cell_rect(glass, unit, j)),
-        Source::Chevron => st.lay.chevron.then(|| ts::chevron_rect(glass, unit, st.lay.visible.len())),
+        Source::Strip(j) => (j < layout.lay.visible.len()).then(|| ts::cell_rect(glass, layout.unit, j)),
+        Source::Chevron => layout.lay.chevron.then(|| ts::chevron_rect(glass, layout.unit, layout.lay.visible.len())),
         Source::Overflow(k) => {
             // the overflow panel is a window of its own: its cells are in the monitor's scale, not the dock's size
-            let scale = host::home_work(cx)?.0;
+            if host::active(cx) != mon {
+                return None;
+            }
             let panel = overflow_rect(cx)?;
-            let n = st.lay.overflow.len();
-            let limits = panel_limits(st, cx);
-            (k < ts::ovf_grid(n, limits).shown).then(|| {
-                let [x, y, w, h] = ts::ovf_cell_in(n, k, limits);
-                Rect::from_xywh(panel.left + device_px(x, scale), panel.top + device_px(y, scale), device_px(w, scale), device_px(h, scale))
+            source_rect_in(layout, src, glass, Some(panel))
+        }
+    }
+}
+
+fn source_rect_in(layout: &MonitorLayout, src: Source, glass: Rect, panel: Option<Rect>) -> Option<Rect> {
+    match src {
+        Source::Strip(j) => (j < layout.lay.visible.len()).then(|| ts::cell_rect(glass, layout.unit, j)),
+        Source::Chevron => layout.lay.chevron.then(|| ts::chevron_rect(glass, layout.unit, layout.lay.visible.len())),
+        Source::Overflow(k) => {
+            let panel = panel?;
+            let count = layout.lay.overflow.len();
+            (k < ts::ovf_grid(count, layout.limits).shown).then(|| {
+                let [x, y, width, height] = ts::ovf_cell_in(count, k, layout.limits);
+                Rect::from_xywh(
+                    panel.left + device_px(x, layout.scale),
+                    panel.top + device_px(y, layout.scale),
+                    device_px(width, layout.scale),
+                    device_px(height, layout.scale),
+                )
             })
         }
     }
@@ -526,19 +649,44 @@ thread_local! {
 pub fn report_rects(cx: &App) {
     let Some(st) = cx.try_global::<TrayState>() else { return };
     let Some(snap) = &st.snap else { return };
+    let Some(home) = monitor_layout(st, host::MonId::HOME) else { return };
     let Some((glass, unit)) = glass_and_unit(cx) else { return };
-    let mut rects: Vec<(IconKey, Rect)> = Vec::with_capacity(snap.icons.len());
-    for (j, &i) in st.lay.visible.iter().enumerate() {
-        rects.push((snap.icons[i].key, ts::cell_rect(glass, unit, j)));
-    }
-    let chevron = ts::chevron_rect(glass, unit, st.lay.visible.len());
-    for (k, &i) in st.lay.overflow.iter().enumerate() {
-        let r = if overflow_rect(cx).is_some() { source_rect(Source::Overflow(k), cx).unwrap_or(chevron) } else { chevron };
-        rects.push((snap.icons[i].key, r));
-    }
+    let open_panel = overflow_rect(cx).and_then(|panel| monitor_layout(st, host::active(cx)).map(|layout| (host::active(cx), layout, panel)));
+    let rects = reported_rects(snap, home, glass, unit, open_panel);
     if SENT.with(|s| s.borrow_mut().changed(&rects)) {
         tray_source::report_icon_rects(&rects);
     }
+}
+
+fn reported_rects(
+    snap: &TraySnapshot,
+    home: &MonitorLayout,
+    glass: Rect,
+    unit: f32,
+    open_panel: Option<(host::MonId, &MonitorLayout, Rect)>,
+) -> Vec<(IconKey, Rect)> {
+    let chevron = ts::chevron_rect(glass, unit, home.lay.visible.len());
+    let mut icon_rects = HashMap::with_capacity(snap.icons.len());
+    for (j, &i) in home.lay.visible.iter().enumerate() {
+        icon_rects.insert(i, ts::cell_rect(glass, unit, j));
+    }
+    for &i in &home.lay.overflow {
+        icon_rects.insert(i, chevron);
+    }
+    if let Some((mon, layout, panel)) = open_panel
+        && mon.is_home()
+    {
+        for (k, &i) in layout.lay.overflow.iter().enumerate() {
+            if let Some(rect) = source_rect_in(layout, Source::Overflow(k), glass, Some(panel)) {
+                icon_rects.insert(i, rect);
+            }
+        }
+    }
+    snap.icons
+        .iter()
+        .enumerate()
+        .map(|(i, icon)| (icon.key, icon_rects.get(&i).copied().unwrap_or(chevron)))
+        .collect()
 }
 
 // ---------------------------------------------------------------- drawing
@@ -574,36 +722,41 @@ fn picture_of(st: &TrayState, i: usize, size: f32, scale: f32, pal: Palette) -> 
 }
 
 /// The pointer events of a cell: hovering (for the tip and the highlight) and the three buttons.
-pub fn wire(cell: Stateful<Div>, src: Source) -> Stateful<Div> {
-    cell.on_hover(move |on: &bool, _, cx| hover(src, *on, cx))
-        .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, _, cx| press(src, PointerButton::Left, e.click_count, cx))
-        .on_mouse_down(MouseButton::Right, move |e: &MouseDownEvent, _, cx| press(src, PointerButton::Right, e.click_count, cx))
-        .on_mouse_down(MouseButton::Middle, move |e: &MouseDownEvent, _, cx| press(src, PointerButton::Middle, e.click_count, cx))
+pub fn wire(mon: host::MonId, cell: Stateful<Div>, src: Source) -> Stateful<Div> {
+    let mon2 = mon;
+    cell.on_hover(move |on: &bool, _, cx| hover_on(mon2, src, *on, cx))
+        .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, _, cx| press_on(mon2, src, PointerButton::Left, e.click_count, cx))
+        .on_mouse_down(MouseButton::Right, move |e: &MouseDownEvent, _, cx| press_on(mon2, src, PointerButton::Right, e.click_count, cx))
+        .on_mouse_down(MouseButton::Middle, move |e: &MouseDownEvent, _, cx| press_on(mon2, src, PointerButton::Middle, e.click_count, cx))
 }
 
 /// The strip for the right island: the cells, the chevron and the thin separator after them. `None` when there is nothing to show (no
 /// source, the host off, no icon): the island is then what it was without a strip.
-pub fn strip_element(pal: Palette, cx: &App) -> Option<AnyElement> {
+pub fn strip_element_on(mon: host::MonId, pal: Palette, cx: &App) -> Option<AnyElement> {
     let st = cx.try_global::<TrayState>()?;
-    if st.snap.is_none() || !st.lay.chevron {
+    let monitor = monitor_layout(st, mon)?;
+    if st.snap.is_none() || !monitor.lay.chevron {
         return None;
     }
-    report_rects(cx);
+    if mon.is_home() {
+        report_rects(cx);
+    }
     // every length below is a dock unit (the default size's logical px) times the dock's size factor
-    let k = super::look::dock_size(cx);
+    let k = monitor.unit / monitor.scale;
     let ring = accent(cx);
     let (hover_bg, drop_bg) = (pal.hover_fill().hsla(), with_alpha(ring, 0.35));
     // the cell a button is held on (until it turns into a drag, which has its own look): the press plate
     let press_bg = pal.press_plate().hsla();
-    let pressed = st.press.as_ref().filter(|p| !p.press.dragging).map(|p| p.source);
-    let n = st.lay.visible.len();
-    let dragging = st.drag.as_ref().map(|d| d.key);
-    let target = st.drag.as_ref().map(|d| d.target);
-    let mut row = div().id("tray-strip").relative().flex_shrink_0().w(px(st.lay.block_width() * k)).h(px(ts::strip_h() * k));
-    for (j, &i) in st.lay.visible.iter().enumerate() {
+    let pressed = st.press.as_ref().filter(|p| p.mon == mon && !p.press.dragging).map(|p| p.source);
+    let n = monitor.lay.visible.len();
+    let dragging = st.drag.as_ref().filter(|d| d.source_mon == mon).map(|d| d.key);
+    let target = st.drag.as_ref().filter(|d| d.target_mon == mon).map(|d| d.target);
+    let mut row = div().id("tray-strip").relative().flex_shrink_0().w(px(monitor.lay.block_width() * k)).h(px(ts::strip_h() * k));
+    let scale = monitor.scale;
+    for (j, &i) in monitor.lay.visible.iter().enumerate() {
         let key = st.icons()[i].key;
-        let hot = dragging.is_none() && st.hover == Some(Source::Strip(j));
-        let on_cursor = st.kb.as_ref().is_some_and(|k| k.cursor == j);
+        let hot = dragging.is_none() && st.hover == Some((mon, Source::Strip(j)));
+        let on_cursor = st.kb.as_ref().is_some_and(|k| k.mon == mon && k.cursor == j);
         let [bx, by, bw, bh] = ts::cell_box(j);
         let cell = div()
             .id(("tray-cell", j))
@@ -621,9 +774,9 @@ pub fn strip_element(pal: Palette, cx: &App) -> Option<AnyElement> {
             .cursor_pointer()
             .when(hot, |d| d.bg(hover_bg))
             .when(pressed == Some(Source::Strip(j)), |d| d.bg(press_bg))
-            .when(dragging == Some(key), |d| d.opacity(0.35))
-            .child(picture_of(st, i, ts::ICON * k, host::monitor_work(cx).map_or(1.0, |(s, _)| s), pal));
-        row = row.child(wire(cell, Source::Strip(j)));
+            .when(st.drag.as_ref().is_some_and(|drag| drag.key == key && drag.source_mon == mon), |d| d.opacity(0.35))
+            .child(picture_of(st, i, ts::ICON * k, scale, pal));
+        row = row.child(wire(mon, cell, Source::Strip(j)));
     }
     // where a dragged icon would land
     if let Some(DropTarget::Strip(drop_at)) = target {
@@ -632,8 +785,8 @@ pub fn strip_element(pal: Palette, cx: &App) -> Option<AnyElement> {
         let _ = bw;
         row = row.child(div().absolute().left(px(bx * k - 1.0)).top(px((by + 2.) * k)).w(px(2.)).h(px((bh - 4.) * k)).rounded_full().bg(ring));
     }
-    let chevron_hot = (dragging.is_none() && st.hover == Some(Source::Chevron)) || target == Some(DropTarget::Chevron);
-    let chevron_cursor = st.kb.as_ref().is_some_and(|k| k.cursor == n);
+    let chevron_hot = (dragging.is_none() && st.hover == Some((mon, Source::Chevron))) || target == Some(DropTarget::Chevron);
+    let chevron_cursor = st.kb.as_ref().is_some_and(|k| k.mon == mon && k.cursor == n);
     let chevron = div()
         .id("tray-chevron")
         .absolute()
@@ -651,7 +804,7 @@ pub fn strip_element(pal: Palette, cx: &App) -> Option<AnyElement> {
         .when(chevron_hot, |d| d.bg(if target == Some(DropTarget::Chevron) { drop_bg } else { hover_bg }))
         .when(pressed == Some(Source::Chevron), |d| d.bg(press_bg))
         .child(Icon::new(L::ChevronUp).size(px(14. * k)).text_color(pal.text_secondary().hsla()));
-    row = row.child(wire(chevron, Source::Chevron));
+    row = row.child(wire(mon, chevron, Source::Chevron));
     Some(
         div()
             .flex()
@@ -680,28 +833,31 @@ pub struct OverflowData {
     pub pressed: Option<usize>,
 }
 
-pub fn overflow_data(cx: &App) -> OverflowData {
+pub fn overflow_data_on(mon: host::MonId, cx: &App) -> OverflowData {
     let Some(st) = cx.try_global::<TrayState>() else {
         return OverflowData { count: 0, total: 0, limits: ts::OvfLimits::UNBOUNDED, dragged: None, drop_into: false, hover: None, pressed: None };
     };
-    let dragged = st.drag.as_ref().and_then(|d| st.index_of(d.key)).and_then(|i| st.lay.overflow.iter().position(|&o| o == i));
+    let Some(layout) = monitor_layout(st, mon) else {
+        return OverflowData { count: 0, total: 0, limits: ts::OvfLimits::UNBOUNDED, dragged: None, drop_into: false, hover: None, pressed: None };
+    };
+    let dragged = st.drag.as_ref().and_then(|d| st.index_of(d.key)).and_then(|i| layout.lay.overflow.iter().position(|&o| o == i));
     let hover = match st.hover {
-        Some(Source::Overflow(k)) if st.drag.is_none() => Some(k),
+        Some((hover_mon, Source::Overflow(k))) if hover_mon == mon && st.drag.is_none() => Some(k),
         _ => None,
     };
-    let pressed = match st.press.as_ref().filter(|p| !p.press.dragging).map(|p| p.source) {
+    let pressed = match st.press.as_ref().filter(|p| p.mon == mon && !p.press.dragging).map(|p| p.source) {
         Some(Source::Overflow(k)) => Some(k),
         _ => None,
     };
-    let total = st.lay.overflow.len();
+    let total = layout.lay.overflow.len();
     // (the frame that says "drop here" is for an icon coming from the strip)
-    let limits = panel_limits(st, cx);
+    let limits = panel_limits(st, mon, cx);
     OverflowData {
         count: ts::ovf_grid(total, limits).shown,
         total,
         limits,
         dragged,
-        drop_into: dragged.is_none() && st.drag.as_ref().is_some_and(|d| d.target == DropTarget::Overflow),
+        drop_into: dragged.is_none() && st.drag.as_ref().is_some_and(|d| d.target_mon == mon && d.target == DropTarget::Overflow),
         hover,
         pressed,
     }
@@ -714,8 +870,8 @@ pub fn empty_panel() -> ts::EmptyPanel {
 }
 
 /// The panel window's size now, logical px: its grid for the icons it holds (within what the screen allows), or the empty panel's text.
-pub fn overflow_size(cx: &App) -> (f32, f32) {
-    let d = overflow_data(cx);
+pub fn overflow_size_on(mon: host::MonId, cx: &App) -> (f32, f32) {
+    let d = overflow_data_on(mon, cx);
     if d.total == 0 {
         let (w, h) = empty_panel().size;
         (w.max(d.limits.min_w), h)
@@ -725,36 +881,36 @@ pub fn overflow_size(cx: &App) -> (f32, f32) {
 }
 
 /// The picture of the overflow panel's cell `k`.
-pub fn overflow_picture(k: usize, size: f32, pal: Palette, cx: &App) -> AnyElement {
-    match cx.try_global::<TrayState>().and_then(|st| st.lay.overflow.get(k).map(|&i| (st, i))) {
-        Some((st, i)) => picture_of(st, i, size, host::monitor_work(cx).map_or(1.0, |(s, _)| s), pal),
+pub fn overflow_picture_on(mon: host::MonId, k: usize, size: f32, pal: Palette, cx: &App) -> AnyElement {
+    match cx.try_global::<TrayState>().and_then(|st| monitor_layout(st, mon).and_then(|layout| layout.lay.overflow.get(k).map(|&i| (st, layout.scale, i)))) {
+        Some((st, scale, i)) => picture_of(st, i, size, scale, pal),
         None => div().size(px(size)).into_any_element(),
     }
 }
 
 /// How many columns the panel has for the icons it holds now.
-pub fn overflow_cols(cx: &App) -> usize {
-    cx.try_global::<TrayState>().map_or(0, |st| ts::ovf_grid(st.lay.overflow.len(), panel_limits(st, cx)).cols)
+pub fn overflow_cols_on(mon: host::MonId, cx: &App) -> usize {
+    cx.try_global::<TrayState>().and_then(|st| monitor_layout(st, mon).map(|layout| ts::ovf_grid(layout.lay.overflow.len(), panel_limits(st, mon, cx)).cols)).unwrap_or(0)
 }
 
 /// The key of the icon in cell `k` of the overflow panel now.
-pub fn overflow_key(k: usize, cx: &App) -> Option<IconKey> {
+pub fn overflow_key_on(mon: host::MonId, k: usize, cx: &App) -> Option<IconKey> {
     let st = cx.try_global::<TrayState>()?;
-    st.icons().get(st.icon_of(Source::Overflow(k))?).map(|i| i.key)
+    st.icons().get(st.icon_of(mon, Source::Overflow(k))?).map(|i| i.key)
 }
 
 /// Where the icon with `key` is in the overflow panel now.
-pub fn overflow_position(key: IconKey, cx: &App) -> Option<usize> {
+pub fn overflow_position_on(mon: host::MonId, key: IconKey, cx: &App) -> Option<usize> {
     let st = cx.try_global::<TrayState>()?;
-    st.lay.overflow.iter().position(|&i| st.icons().get(i).is_some_and(|ic| ic.key == key))
+    monitor_layout(st, mon)?.lay.overflow.iter().position(|&i| st.icons().get(i).is_some_and(|ic| ic.key == key))
 }
 
 /// A click from the keyboard on the icon `key` of the overflow panel (the panel closes after it, whatever became of the icon: the view
 /// that asked for this has stopped listening to keys).
-pub fn overflow_key_click(key: IconKey, kind: ClickKind, cx: &mut App) {
-    if let Some(k) = overflow_position(key, cx)
-        && let Some(rect) = source_rect(Source::Overflow(k), cx)
-        && let Some(icon) = cx.try_global::<TrayState>().and_then(|st| st.icon_of(Source::Overflow(k)))
+pub fn overflow_key_click_on(mon: host::MonId, key: IconKey, kind: ClickKind, cx: &mut App) {
+    if let Some(k) = overflow_position_on(mon, key, cx)
+        && let Some(rect) = source_rect_on(mon, Source::Overflow(k), cx)
+        && let Some(icon) = cx.try_global::<TrayState>().and_then(|st| st.icon_of(mon, Source::Overflow(k)))
     {
         deliver(icon, kind, (rect.left, rect.top), cx);
     }
@@ -762,24 +918,23 @@ pub fn overflow_key_click(key: IconKey, kind: ClickKind, cx: &mut App) {
 }
 
 /// The island's glass (the tip's tone is the island's).
-pub fn island_glass(cx: &App) -> Option<std::rc::Rc<RefCell<super::backdrop::IslandGlass>>> {
-    // (without a tray host the island's own controls still have tips: the home dock's right island, issue 147)
-    let right = cx.try_global::<TrayState>().and_then(|st| st.right.upgrade()).or_else(|| host::right_island_on(host::MonId::HOME, cx))?;
+pub fn island_glass_on(mon: host::MonId, cx: &App) -> Option<std::rc::Rc<RefCell<super::backdrop::IslandGlass>>> {
+    let right = host::right_island_on(mon, cx)?;
     Some(right.read(cx).island_glass())
 }
 
 // ---------------------------------------------------------------- the pointer
 
 /// The pointer entered (`on`) or left a source.
-pub fn hover(src: Source, on: bool, cx: &mut App) {
+pub fn hover_on(mon: host::MonId, src: Source, on: bool, cx: &mut App) {
     let Some(st) = cx.try_global::<TrayState>() else { return };
     if on {
-        if st.hover != Some(src) {
-            cx.update_global::<TrayState, _>(|s, _| s.hover = Some(src));
+        if st.hover != Some((mon, src)) {
+            cx.update_global::<TrayState, _>(|s, _| s.hover = Some((mon, src)));
         }
-        let anchor = tip_anchor(src, cx);
+        let anchor = tip_anchor(mon, src, cx);
         super::tray_tip::hover(anchor, cx);
-    } else if st.hover == Some(src) {
+    } else if st.hover == Some((mon, src)) {
         cx.update_global::<TrayState, _>(|s, _| s.hover = None);
         // (moving from one cell to the next is a leave and then an enter in one go: the tip is told only if nothing was entered)
         cx.defer(|cx| {
@@ -791,26 +946,26 @@ pub fn hover(src: Source, on: bool, cx: &mut App) {
 }
 
 /// The tip for a source: the icon's cleaned tip and where it is, or the chevron's name. `None`: the icon gave no tip.
-fn tip_anchor(src: Source, cx: &App) -> Option<super::tray_tip::Anchor> {
+fn tip_anchor(mon: host::MonId, src: Source, cx: &App) -> Option<super::tray_tip::Anchor> {
     let st = cx.try_global::<TrayState>()?;
-    let rect = source_rect(src, cx)?;
+    let rect = source_rect_on(mon, src, cx)?;
     let (key, text) = match src {
         Source::Chevron => (CHEVRON_KEY, crate::t!("Gizli simgeleri göster").to_string()),
         _ => {
-            let icon = st.icons().get(st.icon_of(src)?)?;
+            let icon = st.icons().get(st.icon_of(mon, src)?)?;
             (icon.key, rules::clean(&icon.tip))
         }
     };
     // a tip over the strip clears the island's top edge, not just the 24 px cell inside it (an overflow cell has no island under it)
     let clear_top = match src {
         Source::Overflow(_) => rect.top,
-        _ => glass_and_unit(cx).map_or(rect.top, |(glass, _)| glass.top.min(rect.top)),
+        _ => glass_and_unit_on(mon, cx).map_or(rect.top, |(glass, _)| glass.top.min(rect.top)),
     };
-    (!text.is_empty()).then_some(super::tray_tip::Anchor { key, text, rect, clear_top })
+    (!text.is_empty()).then_some(super::tray_tip::Anchor { mon, key, text, rect, clear_top })
 }
 
 /// A button went down on a source.
-pub fn press(src: Source, button: PointerButton, count: usize, cx: &mut App) {
+pub fn press_on(mon: host::MonId, src: Source, button: PointerButton, count: usize, cx: &mut App) {
     let Some(at) = geo::cursor() else { return };
     let Some(st) = cx.try_global::<TrayState>() else { return };
     // (a second button pressed while one is held is ignored; every way out of `poll_once` that ends a press clears it)
@@ -819,13 +974,13 @@ pub fn press(src: Source, button: PointerButton, count: usize, cx: &mut App) {
     }
     let (key, id) = match src {
         Source::Chevron => (None, None),
-        _ => match st.icon_of(src).and_then(|i| st.icons().get(i)) {
+        _ => match st.icon_of(mon, src).and_then(|i| st.icons().get(i)) {
             Some(icon) => (Some(icon.key), Some(icon.id.clone())),
             None => return,
         },
     };
     super::tray_tip::press(cx);
-    cx.global_mut::<TrayState>().press = Some(PressState { press: Press { button, count, at, dragging: false }, source: src, key, id });
+    cx.global_mut::<TrayState>().press = Some(PressState { mon, press: Press { button, count, at, dragging: false }, source: src, key, id });
     let task = cx.spawn(async move |cx| {
         loop {
             cx.background_executor().timer(POLL_EVERY).await;
@@ -841,7 +996,7 @@ pub fn press(src: Source, button: PointerButton, count: usize, cx: &mut App) {
 fn poll_once(cx: &mut App) -> bool {
     let Some(st) = cx.try_global::<TrayState>() else { return false };
     let Some(mut ps) = st.press.clone() else { return false };
-    let scale = host::home_work(cx).map_or(1.0, |(s, _)| s);
+    let scale = cx.try_global::<TrayState>().and_then(|state| monitor_layout(state, ps.mon)).map_or(1.0, |layout| layout.scale);
     let cursor = geo::cursor().unwrap_or(ps.press.at);
     let down = geo::any_button_down();
 
@@ -850,10 +1005,10 @@ fn poll_once(cx: &mut App) -> bool {
         if down {
             return true;
         }
-        let inside = source_rect(Source::Chevron, cx).is_some_and(|r| r.contains(cursor.0, cursor.1));
+        let inside = source_rect_on(ps.mon, Source::Chevron, cx).is_some_and(|r| r.contains(cursor.0, cursor.1));
         end_press(cx);
         if inside && ps.press.button == PointerButton::Left {
-            super::panel::toggle_overflow(cx);
+            super::panel::toggle_overflow_on(ps.mon, cx);
         }
         return false;
     };
@@ -864,20 +1019,22 @@ fn poll_once(cx: &mut App) -> bool {
             true
         }
         Step::DragBegan => {
+            let source_mon = ps.mon;
             cx.update_global::<TrayState, _>(|s, _| {
                 s.press = Some(ps);
-                s.drag = Some(Drag { key, target: DropTarget::Nowhere });
+                s.drag = Some(Drag { key, source_mon, target_mon: source_mon, target: DropTarget::Nowhere });
             });
             super::tray_tip::block(true, cx);
             true
         }
         Step::DragMove => {
             cx.global_mut::<TrayState>().press = Some(ps);
-            if let Some(target) = drop_target_at(cursor, cx)
-                && cx.try_global::<TrayState>().and_then(|s| s.drag).is_some_and(|d| d.target != target)
+            if let Some((target_mon, target)) = drop_target_at(cursor, cx)
+                && cx.try_global::<TrayState>().and_then(|s| s.drag).is_some_and(|d| d.target != target || d.target_mon != target_mon)
             {
                 cx.update_global::<TrayState, _>(|s, _| {
                     if let Some(d) = &mut s.drag {
+                        d.target_mon = target_mon;
                         d.target = target;
                     }
                 });
@@ -887,8 +1044,8 @@ fn poll_once(cx: &mut App) -> bool {
         Step::Released { dragged } => {
             end_press(cx);
             if dragged {
-                if let Some(target) = drop_target_at(cursor, cx) {
-                    drop_icon(key, target, cx);
+                if let Some((target_mon, target)) = drop_target_at(cursor, cx) {
+                    drop_icon(key, target_mon, target, cx);
                 }
             } else {
                 finish_click(&ps, cursor, cx);
@@ -915,18 +1072,23 @@ fn sync_tip_block(cx: &mut App) {
     super::tray_tip::block(on, cx);
 }
 
-fn drop_target_at(cursor: (i32, i32), cx: &App) -> Option<DropTarget> {
+fn drop_target_at(cursor: (i32, i32), cx: &App) -> Option<(host::MonId, DropTarget)> {
+    let mon = host::monitor_at_pointer(cx);
     let st = cx.try_global::<TrayState>()?;
-    let (glass, unit) = glass_and_unit(cx)?;
-    Some(ts::drop_target(&Geometry { glass, scale: unit, visible: st.lay.visible.len(), chevron: st.lay.chevron, overflow: overflow_rect(cx) }, cursor))
+    let layout = monitor_layout(st, mon)?;
+    let (glass, unit) = glass_and_unit_on(mon, cx)?;
+    let overflow = (host::active(cx) == mon).then(|| overflow_rect(cx)).flatten();
+    Some((mon, ts::drop_target(&Geometry { glass, scale: unit, visible: layout.lay.visible.len(), chevron: layout.lay.chevron, overflow }, cursor)))
 }
 
 /// A dragged icon was let go on `target`: the order changes (and is written) when that moves something.
-fn drop_icon(key: IconKey, target: DropTarget, cx: &mut App) {
+fn drop_icon(key: IconKey, mon: host::MonId, target: DropTarget, cx: &mut App) {
     let Some(st) = cx.try_global::<TrayState>() else { return };
     let Some(icon) = st.index_of(key) else { return };
-    let in_overflow = st.lay.overflow.contains(&icon);
-    let Some((dest, at)) = ts::drop_move(&st.lay.visible, icon, in_overflow, target, ts::capacity(st.limit)) else { return };
+    let Some(layout) = monitor_layout(st, mon) else { return };
+    let in_overflow = layout.lay.overflow.contains(&icon);
+    let capacity = ts::capacity(layout.strip_limit);
+    let Some((dest, at)) = ts::drop_move(&layout.lay.visible, icon, in_overflow, target, capacity) else { return };
     let changed = cx.update_global::<TrayState, _>(|s, _| s.move_icon(icon, dest, at));
     if changed {
         save_order(cx);
@@ -941,7 +1103,7 @@ fn finish_click(ps: &PressState, cursor: (i32, i32), cx: &mut App) {
     if cx.try_global::<TrayState>().and_then(|s| s.icons().get(icon)).map(|i| &i.id) != ps.id.as_ref() {
         return;
     }
-    if !source_rect(ps.source, cx).is_some_and(|r| r.contains(cursor.0, cursor.1)) {
+    if !source_rect_on(ps.mon, ps.source, cx).is_some_and(|r| r.contains(cursor.0, cursor.1)) {
         return;
     }
     let kind = ts::pointer_click(ps.press.button, ps.press.count);
@@ -1000,18 +1162,26 @@ fn save_order(cx: &mut App) {
 /// Moves the keyboard into the strip: the island's window takes the foreground and the ring is on the first icon. False: it cannot (no
 /// icons, a full-screen program in front, the keyboard is in the strip already). Nothing calls this by itself.
 pub fn focus_strip(cx: &mut App) -> bool {
-    let Some(st) = cx.try_global::<TrayState>() else { return false };
-    if !st.lay.chevron || st.kb.is_some() || host::is_fullscreen(cx) {
+    focus_strip_on(host::monitor_at_pointer(cx), cx)
+}
+
+fn focus_strip_on(mon: host::MonId, cx: &mut App) -> bool {
+    if !host::claim_active(mon, cx) {
         return false;
     }
-    let Some((handle, hwnd)) = host::home_island_window(Kind::Right, cx) else { return false };
-    let Some(right) = st.right.upgrade() else { return false };
+    let Some(st) = cx.try_global::<TrayState>() else { return false };
+    let Some(layout) = monitor_layout(st, mon) else { return false };
+    if !layout.lay.chevron || st.kb.is_some() || host::is_fullscreen(cx) {
+        return false;
+    }
+    let Some((handle, hwnd)) = host::island_window_on(mon, Kind::Right, cx) else { return false };
+    let Some(right) = host::right_island_on(mon, cx) else { return false };
     // (the island has a focus handle once it has drawn a strip; before that there are no keys to give it)
     let Some(focus) = right.read(cx).focus_handle() else { return false };
     let previous = rf_win::dock::foreground_root();
-    let first = st.key_at_stop(0);
+    let first = st.key_at_stop_on(mon, 0);
     cx.update_global::<TrayState, _>(|s, _| {
-        s.kb = Some(Keyboard { cursor: 0, on: first, previous: if previous == hwnd { 0 } else { previous }, opened_at: Instant::now(), been_front: false });
+        s.kb = Some(Keyboard { mon, cursor: 0, on: first, previous: if previous == hwnd { 0 } else { previous }, opened_at: Instant::now(), been_front: false });
     });
     sync_tip_block(cx);
     // (taking the foreground sends the window messages that the toolkit answers by updating the app: from a task, not from here)
@@ -1078,7 +1248,7 @@ fn leave_keyboard(back: GiveBack, cx: &mut App) {
         s.kb_watch = None;
     });
     sync_tip_block(cx);
-    let hwnd = host::home_island_window(Kind::Right, cx).map_or(0, |(_, h)| h);
+    let hwnd = host::island_window_on(kb.mon, Kind::Right, cx).map_or(0, |(_, h)| h);
     if back != GiveBack::No && kb.previous != 0 {
         cx.spawn(async move |cx| {
             if back == GiveBack::AfterClick {
@@ -1097,13 +1267,14 @@ fn leave_keyboard(back: GiveBack, cx: &mut App) {
 pub fn key_down(ev: &KeyDownEvent, cx: &mut App) -> bool {
     let Some(st) = cx.try_global::<TrayState>() else { return false };
     let Some(kb) = st.kb else { return false };
+    let Some(layout) = monitor_layout(st, kb.mon) else { return false };
     let m = ev.keystroke.modifiers;
     let Some(key) = ts::nav_key(&ev.keystroke.key, m.shift, m.control, m.alt) else { return false };
-    let (visible, chevron) = (st.lay.visible.len(), st.lay.chevron);
+    let (visible, chevron) = (layout.lay.visible.len(), layout.lay.chevron);
     match ts::strip_nav(key, kb.cursor, visible, chevron) {
         StripOutcome::Stay => {}
         StripOutcome::Moved(c) => cx.update_global::<TrayState, _>(|s, _| {
-            let on = s.key_at_stop(c);
+            let on = s.key_at_stop_on(kb.mon, c);
             if let Some(k) = &mut s.kb {
                 k.cursor = c;
                 k.on = on;
@@ -1113,11 +1284,12 @@ pub fn key_down(ev: &KeyDownEvent, cx: &mut App) -> bool {
             // the icon the ring is on by its key (not by the place the ring had when it was last drawn)
             let target = kb.on.and_then(|key| {
                 let st = cx.try_global::<TrayState>()?;
-                let j = st.lay.visible.iter().position(|&i| st.icons().get(i).is_some_and(|ic| ic.key == key))?;
-                Some((st.lay.visible[j], j))
+                let layout = monitor_layout(st, kb.mon)?;
+                let j = layout.lay.visible.iter().position(|&i| st.icons().get(i).is_some_and(|ic| ic.key == key))?;
+                Some((layout.lay.visible[j], j))
             });
             if let Some((icon, j)) = target
-                && let Some(rect) = source_rect(Source::Strip(j), cx)
+                && let Some(rect) = source_rect_on(kb.mon, Source::Strip(j), cx)
             {
                 deliver(icon, kind, (rect.left, rect.top), cx);
             }
@@ -1125,7 +1297,7 @@ pub fn key_down(ev: &KeyDownEvent, cx: &mut App) -> bool {
         }
         StripOutcome::ToggleOverflow => {
             // (the panel is told which window had the keyboard: the foreground is the island now, which is no window to go back to)
-            super::panel::toggle_overflow_from_keyboard(kb.previous, cx);
+            super::panel::toggle_overflow_from_keyboard_on(kb.mon, kb.previous, cx);
             leave_keyboard(GiveBack::No, cx);
         }
         StripOutcome::Leave => leave_keyboard(GiveBack::Now, cx),
@@ -1138,7 +1310,10 @@ pub fn key_down(ev: &KeyDownEvent, cx: &mut App) -> bool {
 #[cfg(test)]
 mod tests {
     // (not `super::*`: that would bring in the toolkit's own `test` attribute, which shadows the standard one)
-    use super::{Arrangement, Arc, Dest, DropTarget, Drag, HashMap, IconKey, Instant, Keyboard, Layout, Mutex, Source, StableId, TrayOrder, TrayState, WeakEntity, rules, to_image, tray_source, ts};
+    use super::{
+        Arrangement, Arc, Dest, Drag, DropTarget, HashMap, IconKey, Instant, Keyboard, Layout, MonitorLayout, Mutex, Source, StableId,
+        TrayOrder, TrayState, current_dock_unit, monitor_layout_for, reported_rects, rules, source_rect_in, to_image, tray_source, ts,
+    };
 
     #[test]
     fn with_no_host_a_refresh_does_nothing_and_the_order_file_is_read_only_when_the_first_snapshot_comes() {
@@ -1174,8 +1349,8 @@ mod tests {
     }
 
     fn state(limit: f32) -> TrayState {
+        let limits = ts::OvfLimits::for_work(2560.0, 1392.0);
         TrayState {
-            right: WeakEntity::new_invalid(),
             snap: None,
             ids: Vec::new(),
             order: TrayOrder::new(),
@@ -1185,7 +1360,11 @@ mod tests {
             arr: Arrangement::default(),
             lay: Layout::default(),
             limit,
-            ovf: ts::OvfLimits::for_work(2560.0, 1392.0),
+            ovf: limits,
+            monitor_layouts: HashMap::from([(
+                super::host::MonId::HOME,
+                MonitorLayout { lay: Layout::default(), strip_limit: limit, limits, scale: 1.0, unit: 1.0 },
+            )]),
             images: HashMap::new(),
             hover: None,
             press: None,
@@ -1299,6 +1478,67 @@ mod tests {
     }
 
     #[test]
+    fn two_monitor_layouts_keep_capacity_and_rectangles_on_their_own_scale_and_origin() {
+        let ordered: Vec<usize> = (0..64).collect();
+        let hidden = vec![false; ordered.len()];
+        let primary = monitor_layout_for(&ordered, &hidden, 1920.0, 1080.0, 1.0, 1.0, 500.0);
+        let secondary = monitor_layout_for(&ordered, &hidden, 1280.0, 2160.0, 2.0, 2.0, 600.0);
+        assert_eq!(current_dock_unit(2.0, 0.8), 1.6);
+        assert!(primary.lay.visible.len() > secondary.lay.visible.len());
+        assert!(secondary.lay.overflow.len() > primary.lay.overflow.len());
+
+        let primary_glass = super::Rect::from_xywh(500, 900, 800, 96);
+        let secondary_glass = super::Rect::from_xywh(-1280, 1800, 600, 120);
+        let primary_cell = source_rect_in(&primary, Source::Strip(0), primary_glass, None).unwrap();
+        let secondary_cell = source_rect_in(&secondary, Source::Strip(0), secondary_glass, None).unwrap();
+        assert!(primary_cell.left >= 0);
+        assert!(secondary_cell.left < 0);
+        assert!(secondary_cell.width() > primary_cell.width());
+
+        let secondary_panel = super::Rect::from_xywh(-1200, 1200, 600, 500);
+        let secondary_overflow = source_rect_in(&secondary, Source::Overflow(0), secondary_glass, Some(secondary_panel)).unwrap();
+        assert!(secondary_overflow.left < 0);
+        assert_eq!(secondary_overflow.width(), rf_win::dock::layout::px(ts::OVF_CELL, secondary.scale));
+    }
+
+    #[test]
+    fn a_secondary_overflow_keeps_shell_rects_on_the_primary_chevron() {
+        let mut snap = tray_source::test_snapshot(0);
+        let template = snap.icons[0].clone();
+        while snap.icons.len() < 32 {
+            let index = snap.icons.len();
+            let mut icon = template.clone();
+            icon.key = 1000 + index as u64;
+            icon.id = StableId::from_program(r"C:\Fake\Many.exe", index as u32);
+            snap.icons.push(icon);
+        }
+        let ordered: Vec<usize> = (0..snap.icons.len()).collect();
+        let hidden = vec![false; ordered.len()];
+        let home = monitor_layout_for(&ordered, &hidden, 480.0, 800.0, 1.0, 1.0, 300.0);
+        let secondary = monitor_layout_for(&ordered, &hidden, 1280.0, 2160.0, 2.0, 2.0, 600.0);
+        let home_glass = super::Rect::from_xywh(100, 700, 300, 80);
+        let home_panel = super::Rect::from_xywh(120, 300, 300, 360);
+        let secondary_panel = super::Rect::from_xywh(-1200, 1000, 600, 600);
+        let icon_index = 31;
+        let home_chevron = ts::chevron_rect(home_glass, home.unit, home.lay.visible.len());
+
+        let secondary_open = reported_rects(&snap, &home, home_glass, home.unit, Some((super::host::MonId(1), &secondary, secondary_panel)));
+        assert!(secondary.lay.overflow.contains(&icon_index));
+        assert_eq!(secondary_open[icon_index].1, home_chevron);
+
+        let home_open = reported_rects(
+            &snap,
+            &home,
+            home_glass,
+            home.unit,
+            Some((super::host::MonId::HOME, &home, home_panel)),
+        );
+        let panel_index = home.lay.overflow.iter().position(|index| *index == icon_index).unwrap();
+        let actual_cell = source_rect_in(&home, Source::Overflow(panel_index), home_glass, Some(home_panel)).unwrap();
+        assert_eq!(home_open[icon_index].1, actual_cell);
+    }
+
+    #[test]
     fn a_picture_is_made_again_only_when_its_generation_moves() {
         let mut st = loaded(2560.0);
         let first = st.images[&101].1.clone();
@@ -1372,7 +1612,7 @@ mod tests {
     fn the_ring_stays_on_its_icon_when_icons_come_and_go() {
         let mut st = loaded(2560.0);
         // the ring is on the third icon (key 103)
-        st.kb = Some(Keyboard { cursor: 2, on: st.key_at_stop(2), previous: 0, opened_at: Instant::now(), been_front: false });
+        st.kb = Some(Keyboard { mon: super::host::MonId::HOME, cursor: 2, on: st.key_at_stop(2), previous: 0, opened_at: Instant::now(), been_front: false });
         assert_eq!(st.kb.unwrap().on, Some(103));
         // a new program's icon is listed first: it waits in the panel, the strip is as it was and the ring stays
         let mut snap = tray_source::test_snapshot(0);
@@ -1456,20 +1696,20 @@ mod tests {
     #[test]
     fn a_dragged_icon_that_goes_away_ends_the_drag_and_a_host_that_goes_ends_the_strip() {
         let mut st = loaded(2560.0);
-        st.drag = Some(Drag { key: 103, target: DropTarget::Nowhere });
+        st.drag = Some(Drag { key: 103, source_mon: super::host::MonId::HOME, target_mon: super::host::MonId::HOME, target: DropTarget::Nowhere });
         let mut snap = tray_source::test_snapshot(0);
         snap.icons.retain(|i| i.key != 103);
         let _ = st.set_snapshot(Some(snap), Some(2560.0));
         assert!(st.drag.is_none());
         assert_eq!(st.lay.visible.len(), 5);
         // the keyboard cursor was on the chevron; the strip is one shorter
-        st.kb = Some(Keyboard { cursor: 5, on: Some(106), previous: 0, opened_at: Instant::now(), been_front: false });
+        st.kb = Some(Keyboard { mon: super::host::MonId::HOME, cursor: 5, on: Some(106), previous: 0, opened_at: Instant::now(), been_front: false });
         let mut snap = tray_source::test_snapshot(0);
         snap.icons.truncate(2);
         let _ = st.set_snapshot(Some(snap), Some(2560.0));
         assert_eq!(st.kb.unwrap().cursor, 2, "pulled onto the chevron, which is the last stop");
         // the host is off: no strip at all
-        st.hover = Some(Source::Strip(0));
+        st.hover = Some((super::host::MonId::HOME, Source::Strip(0)));
         let _ = st.set_snapshot(None, Some(2560.0));
         assert!(st.lay.visible.is_empty() && !st.lay.chevron);
         assert_eq!(st.lay.extra_width(), 0.0);

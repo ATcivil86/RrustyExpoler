@@ -26,12 +26,14 @@ use rf_win::dock::panel::{self as geo, CloseCause};
 use rf_win::dock::tray_strip as ts;
 
 use super::backdrop::IslandGlass;
+use super::host::{self, MonId};
 use super::panel_parts::Look;
 use super::tray_source;
 use super::tray_strip::{self, Source, TrayState};
 use crate::glass_watch::{self, PopupGlass};
 
 pub struct OverflowView {
+    mon: MonId,
     island: Rc<RefCell<IslandGlass>>,
     hwnd: isize,
     popup: Option<PopupGlass>,
@@ -50,7 +52,7 @@ pub struct OverflowView {
 }
 
 impl OverflowView {
-    pub fn new(island: Rc<RefCell<IslandGlass>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(mon: MonId, island: Rc<RefCell<IslandGlass>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         // the strip's state changed (an icon arrived, went, was dragged): the cells and the window's size follow
         // (a hidden window is not drawn again for it: nothing is notified while the panel is closed)
         let obs = cx.observe_global::<TrayState>(|this: &mut Self, cx| {
@@ -60,6 +62,7 @@ impl OverflowView {
             }
         });
         OverflowView {
+            mon,
             island,
             hwnd: crate::look::window::hwnd_of(window),
             popup: None,
@@ -70,7 +73,7 @@ impl OverflowView {
             focus: cx.focus_handle(),
             cursor: None,
             cursor_key: None,
-            reported: tray_strip::overflow_size(cx),
+            reported: tray_strip::overflow_size_on(mon, cx),
             _obs: obs,
         }
     }
@@ -78,7 +81,7 @@ impl OverflowView {
     /// The window's size now, logical px: the grid of the icons in it (wider rather than taller on a small screen), or the empty
     /// panel's text.
     pub fn size(&self, cx: &App) -> (f32, f32) {
-        tray_strip::overflow_size(cx)
+        tray_strip::overflow_size_on(self.mon, cx)
     }
 
     fn live(&self) -> bool {
@@ -90,16 +93,16 @@ impl OverflowView {
         if !self.shown {
             return;
         }
-        let count = tray_strip::overflow_data(cx).count;
+        let count = tray_strip::overflow_data_on(self.mon, cx).count;
         if let Some(c) = self.cursor {
             // the ring stays on its icon; when the icon is gone it stays at the nearest cell
-            self.cursor = match self.cursor_key.and_then(|key| tray_strip::overflow_position(key, cx)) {
+            self.cursor = match self.cursor_key.and_then(|key| tray_strip::overflow_position_on(self.mon, key, cx)) {
                 Some(k) => Some(k),
                 None => (count > 0).then(|| c.min(count - 1)),
             };
-            self.cursor_key = self.cursor.and_then(|k| tray_strip::overflow_key(k, cx));
+            self.cursor_key = self.cursor.and_then(|k| tray_strip::overflow_key_on(self.mon, k, cx));
         }
-        let size = tray_strip::overflow_size(cx);
+        let size = tray_strip::overflow_size_on(self.mon, cx);
         if size != self.reported {
             self.reported = size;
             super::panel::relayout_sized(super::panel::OVERFLOW, size, cx);
@@ -109,6 +112,7 @@ impl OverflowView {
     // ------------------------------------------------------------------ opening and closing (called by panel.rs)
 
     pub fn on_open(&mut self, _dark: bool, _window: &mut Window, cx: &mut Context<Self>) {
+        self.mon = host::active(cx);
         self.shown = true;
         self.closing = false;
         self.anim = Some((Instant::now(), true));
@@ -121,9 +125,11 @@ impl OverflowView {
     /// The button was pressed again while the panel was shrinking back into its island (`grow_host.rs`): the motion turns round and the
     /// panel is open again as it was.
     pub fn on_reopen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.mon = host::active(cx);
         self.shown = true;
         self.closing = false;
         self.anim = None;
+        self.reported = tray_strip::overflow_size_on(self.mon, cx);
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -168,22 +174,23 @@ impl OverflowView {
         let m = ev.keystroke.modifiers;
         let Some(key) = ts::nav_key(&ev.keystroke.key, m.shift, m.control, m.alt) else { return };
         cx.stop_propagation();
-        let (count, cols) = (tray_strip::overflow_data(cx).count, tray_strip::overflow_cols(cx));
+        let (count, cols) = (tray_strip::overflow_data_on(self.mon, cx).count, tray_strip::overflow_cols_on(self.mon, cx));
         match ts::grid_nav(key, self.cursor, count, cols) {
             ts::GridOutcome::Stay => {}
             ts::GridOutcome::Moved(c) => {
                 self.cursor = Some(c);
-                self.cursor_key = tray_strip::overflow_key(c, cx);
+                self.cursor_key = tray_strip::overflow_key_on(self.mon, c, cx);
                 cx.notify();
             }
             ts::GridOutcome::Click(kind, k) => {
                 // the icon the ring is on, by its key: whatever happens to the cells before the deferred call below runs, the click goes
                 // to that icon or to none
-                let Some(key) = self.cursor_key.or_else(|| tray_strip::overflow_key(k, cx)) else { return };
+                let Some(key) = self.cursor_key.or_else(|| tray_strip::overflow_key_on(self.mon, k, cx)) else { return };
+                let mon = self.mon;
                 self.closing = true;
                 // (the click closes the panel, which updates this view: not from inside its own update. It closes the panel on every
                 // path, because `closing` makes this view deaf to keys, Escape included.)
-                cx.defer(move |cx| tray_strip::overflow_key_click(key, kind, cx));
+                cx.defer(move |cx| tray_strip::overflow_key_click_on(mon, key, kind, cx));
             }
             ts::GridOutcome::Close => cx.defer(|cx| super::panel::close(CloseCause::Escape, cx)),
         }
@@ -209,7 +216,7 @@ impl Render for OverflowView {
             window.request_animation_frame();
         }
         tray_strip::report_rects(cx);
-        let data = tray_strip::overflow_data(cx);
+        let data = tray_strip::overflow_data_on(self.mon, cx);
         let (hover, ring) = (look.pal.hover_fill().hsla(), look.accent);
         let press_bg = look.pal.press_plate().hsla();
 
@@ -252,8 +259,8 @@ impl Render for OverflowView {
                 .when(data.hover == Some(k), |d| d.bg(hover))
                 .when(data.pressed == Some(k), |d| d.bg(press_bg))
                 .when(data.dragged == Some(k), |d| d.opacity(0.35))
-                .child(tray_strip::overflow_picture(k, ts::OVF_ICON, pal, cx));
-            body = body.child(tray_strip::wire(cell, Source::Overflow(k)));
+                .child(tray_strip::overflow_picture_on(self.mon, k, ts::OVF_ICON, pal, cx));
+            body = body.child(tray_strip::wire(self.mon, cell, Source::Overflow(k)));
         }
         // a dragged icon over the panel: the panel is the place to let it go
         if data.drop_into {

@@ -2,7 +2,7 @@
 //!
 //! Windows describes a locale's formats as patterns (`HH:mm`, `h:mm tt`, `dd.MM.yyyy`, `M/d/yyyy`). [`format_pattern`] fills one in
 //! for a given moment (pure, tested with the Turkish and the US patterns); [`system_lines`] reads the patterns of the user's locale
-//! and the local time and puts the two together. [`ms_until_next_minute`] says when the lines can next change.
+//! and the local time and puts the two together.
 
 /// A moment of local time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +116,10 @@ pub fn ms_until_next_minute(t: &ClockTime) -> u32 {
     (60_000 - into.min(59_999)).max(1)
 }
 
+pub fn ms_until_next_tick(t: &ClockTime, show_seconds: bool) -> u32 {
+    if show_seconds { 1000 - u32::from(t.millisecond.min(999)) } else { ms_until_next_minute(t) }
+}
+
 /// The user's local time now.
 pub fn local_time() -> ClockTime {
     use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -161,10 +165,17 @@ pub fn long_date() -> Option<String> {
     (n > 1).then(|| crate::wide::from_wide(&buf)).filter(|s| !s.is_empty())
 }
 
-/// The clock as the island shows it now. The formats can change while the app runs (the user switches region settings): read
-/// them again with [`system_formats`] now and then (at every minute change is cheap) rather than keeping them for ever.
+pub fn dock_formats() -> ClockFormats {
+    let mut formats = system_formats();
+    let seconds = windows_registry::CURRENT_USER.open(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced")
+        .and_then(|key| key.get_u32("ShowSecondsInSystemClock"))
+        .unwrap_or(0);
+    formats.time = if seconds != 0 { super::calendar::with_seconds(&formats.time) } else { super::calendar::without_seconds(&formats.time) };
+    formats
+}
+
 pub fn system_lines() -> ClockLines {
-    lines(&local_time(), &system_formats())
+    lines(&local_time(), &dock_formats())
 }
 
 #[cfg(test)]
@@ -213,6 +224,16 @@ mod tests {
         assert_eq!(format_pattern("d MMM yyyy", &t, "AM", "PM"), "12 11 2026");
         assert_eq!(format_pattern("", &t, "AM", "PM"), "");
         assert_eq!(format_pattern("dd/MM/yyyy", &ClockTime { year: 987, ..t }, "AM", "PM"), "12/11/0987");
+    }
+
+    #[test]
+    fn next_tick_matches_the_visible_precision() {
+        let time = at(12, 59);
+        assert_eq!(ms_until_next_tick(&time, true), 750);
+        assert_eq!(ms_until_next_tick(&time, false), 52_750);
+        let end = ClockTime { second: 59, millisecond: 999, ..time };
+        assert_eq!(ms_until_next_tick(&end, true), 1);
+        assert_eq!(ms_until_next_tick(&end, false), 1);
     }
 
     #[test]

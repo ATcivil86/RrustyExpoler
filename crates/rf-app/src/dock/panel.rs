@@ -55,11 +55,11 @@ pub use more::{CALENDAR, NOTIFICATIONS, init_extra, toggle_calendar_on, toggle_n
 // The overflow panel of the tray strip (its slot and hooks are in `tray_panel.rs`, a child module for the same reason).
 #[path = "tray_panel.rs"]
 mod tray_panel;
-pub use tray_panel::{OVERFLOW, overflow_rect, toggle_overflow, toggle_overflow_from_keyboard};
+pub use tray_panel::{OVERFLOW, overflow_rect, toggle_overflow_from_keyboard_on, toggle_overflow_on};
 // The safe-removal panel (its slot and hooks are in `eject_panel.rs`, a child module for the same reason).
 #[path = "eject_panel.rs"]
 mod eject_panel;
-pub use eject_panel::{EJECT, toggle_eject};
+pub use eject_panel::{EJECT, toggle_eject_on};
 
 /// The Start panel's size when the screen has the room, logical px (642 x 720; `StartHooks::size` shortens it to the room above the
 /// island).
@@ -437,7 +437,7 @@ pub fn toggle_control_centre_on(mon: MonId, cx: &mut App) {
 /// opens the list where it is (it is not closed, as the left click on the symbol would); a closed one is opened.
 pub fn show_output_devices_on(mon: MonId, cx: &mut App) {
     super::control_centre::ask_devices(cx);
-    if !panel(cx).is_some_and(|p| p.open == Some(PanelId::CONTROL_CENTRE)) {
+    if host::active(cx) != mon || !panel(cx).is_some_and(|p| p.open == Some(PanelId::CONTROL_CENTRE)) {
         more::toggle_made(PanelId::CONTROL_CENTRE, mon, cx);
     }
 }

@@ -117,7 +117,7 @@ fn has_slot(id: PanelId, cx: &App) -> bool {
 
 /// Makes the window of a panel, hidden. False when it cannot be made now (no monitor yet, the island's glass is not there). Does
 /// nothing, and says true, when the panel is already made.
-fn create(id: PanelId, cx: &mut App) -> bool {
+fn create(id: PanelId, mon: MonId, cx: &mut App) -> bool {
     if has_slot(id, cx) {
         return true;
     }
@@ -128,10 +128,10 @@ fn create(id: PanelId, cx: &mut App) -> bool {
         return super::create_control_centre(cx);
     }
     if id == super::tray_panel::OVERFLOW {
-        return super::tray_panel::create(cx);
+        return super::tray_panel::create(mon, cx);
     }
     if id == super::eject_panel::EJECT {
-        return super::eject_panel::create(cx);
+        return super::eject_panel::create(mon, cx);
     }
     let Some((scale, _)) = host::monitor_work(cx) else { return false };
     let Some(near) = host::visible_glass_rect(Kind::Right, cx) else { return false };
@@ -222,13 +222,11 @@ pub(super) fn toggle_made(id: PanelId, mon: MonId, cx: &mut App) {
         super::toggle(id, mon, cx);
         return;
     }
-    if !MAKING.with(|m| m.borrow_mut().begin(id.0)) {
-        return;
-    }
+    if !MAKING.with(|m| m.borrow_mut().begin(id.0)) { return; }
     // Not made yet: made now, from the message loop and not from this click's update, then opened.
     cx.spawn(async move |cx| {
         cx.update(|cx| {
-            if create(id, cx) {
+            if create(id, mon, cx) {
                 let p = host_global(cx);
                 p.clicked_at = Some(clicked);
                 p.made_for_click = true;

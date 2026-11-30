@@ -312,8 +312,6 @@ pub struct Host {
     next_id: u32,
     /// The monitor the panels, the app menu and the previews work on (see the top of this file).
     active: MonId,
-    /// The width of the clock block (dock units): the secondary right islands are made of it and the bell.
-    clock_width: f32,
     prefs: Prefs,
     settings_stamp: Option<SystemTime>,
     /// The Dock's switch (`dock_enabled`) as this host last read it: a host that has seen it on stops when it reads it off
@@ -378,7 +376,11 @@ impl Host {
     /// The layout for a dock's display as it is now.
     fn compute_geo(&self, dock: &Dock) -> Option<Geo> {
         let (mon, area) = self.area_of(dock)?;
-        Some(geo_for(&mon, area, dock.widths, fitted_factor(self.prefs.size, &mon), self.prefs.side_tall))
+        let mut widths = dock.widths;
+        if !self.content_of(dock).bell {
+            widths.right -= plan::RIGHT_GAP + plan::BUTTON;
+        }
+        Some(geo_for(&mon, area, widths, fitted_factor(self.prefs.size, &mon), self.prefs.side_tall))
     }
 
     /// The scale and the size factor a dock is drawn at.
@@ -400,7 +402,7 @@ impl Host {
                 area: area.width() as f32 / unit,
                 left_field: plan::left_width_secondary(Search::Field),
                 left_button: plan::left_width_secondary(Search::Button),
-                right_with_bell: plan::right_width_secondary(self.clock_width, true),
+                right_with_bell: dock.widths.right,
                 middle: dock.widths.middle,
             },
         )
@@ -495,6 +497,12 @@ pub fn monitor_work(cx: &App) -> Option<(f32, Rect)> {
     Some((mon.scale(), mon.work))
 }
 
+pub fn monitor_work_on(mon: MonId, cx: &App) -> Option<(f32, Rect)> {
+    let host = cx.try_global::<Host>()?;
+    let (monitor, _) = host.area_of(host.dock(mon)?)?;
+    Some((monitor.scale(), monitor.work))
+}
+
 /// The home (primary) monitor's scale and work area: what the tray strip, which is the home dock's, works from.
 pub fn home_work(cx: &App) -> Option<(f32, Rect)> {
     let (mon, _) = cx.try_global::<Host>()?.area()?;
@@ -532,6 +540,11 @@ pub fn home_island_window(kind: Kind, cx: &App) -> Option<(AnyWindowHandle, isiz
 /// the pointer has made the active one since).
 pub fn island_window_on(mon: MonId, kind: Kind, cx: &App) -> Option<(AnyWindowHandle, isize)> {
     cx.try_global::<Host>()?.dock(mon)?.placed_of(kind).map(|p| (p.handle, p.hwnd))
+}
+
+pub(super) fn right_display_on(mon: MonId, cx: &mut App) -> Option<DisplayId> {
+    let (island, _) = island_window_on(mon, Kind::Right, cx)?;
+    island.update(cx, |_, window, cx| crate::theme::popup_display(window, cx)).ok().flatten()
 }
 
 /// An island's glass on the active monitor (its tone is the panel's).
@@ -1094,11 +1107,7 @@ fn on_system_event(ev: SystemEvent, cx: &mut App) {
             apply_visibility(MonId::HOME, cx);
         }
         SystemEvent::ShellChanged(mode) => crate::shell::live::on_shell_changed(mode, cx),
-        SystemEvent::TimeChanged => {
-            for right in right_islands(cx) {
-                right.update(cx, |v, cx| v.refresh_clock(cx));
-            }
-        }
+        SystemEvent::TimeChanged => super::clock_tick::changed(cx),
     }
 }
 
@@ -1193,7 +1202,7 @@ fn open_dock(d: &monitors::Display, cx: &mut App) {
     let Some(host) = cx.try_global::<Host>() else { return };
     let id = MonId(host.next_id);
     let lines = rf_win::dock::clock::system_lines();
-    let widths = Widths { left: plan::left_width_secondary(Search::Field), middle: plan::middle_width_at_rest(2, 0), right: plan::right_width_secondary(plan::clock_width(&lines), true) };
+    let widths = Widths { left: plan::left_width_secondary(Search::Field), middle: plan::middle_width_at_rest(2, 0), right: plan::clock_and_bell_width(plan::clock_width(&lines), true) };
     let mut dock = Dock {
         id,
         name: Some(d.name.clone()),
@@ -1216,7 +1225,6 @@ fn open_dock(d: &monitors::Display, cx: &mut App) {
     dock.content = host.content_of(&dock);
     // (the islands are as wide as their content says: the search as a button on a narrow monitor, no bell when it has gone)
     dock.widths.left = plan::left_width_secondary(dock.content.search);
-    dock.widths.right = plan::right_width_secondary(plan::clock_width(&lines), dock.content.bell);
     let Some(geo) = host.compute_geo(&dock) else { return };
     let (scale, size) = (d.info.scale(), fitted_factor(host.prefs.size, &d.info));
     dock.geo = Some(geo);
@@ -1235,6 +1243,7 @@ fn open_dock(d: &monitors::Display, cx: &mut App) {
         h.next_id += 1;
         h.docks.push(dock);
     }
+    super::tray_strip::layout_changed(cx);
     let dark = cx.try_global::<Env>().is_some_and(|e| e.dark);
     on_message_loop(cx, move || start_windows(setup, dark, unit));
     cx.refresh_windows();
@@ -1651,6 +1660,7 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
     let mut fresh = fresh;
     // (the compact tray: the strip is laid out again when the switch changed)
     super::tray_strip::apply_compact(fresh.dock_tray_compact, fresh.dock_tray_two_rows, cx);
+    let mirror_changed = cx.try_global::<Settings>().is_some_and(|settings| settings.dock_secondary_tray != fresh.dock_secondary_tray);
     // A size slider that is being dragged (or just was) is ahead of the file: the file may hold an earlier step of the same drag.
     let size_verdict = host_mut(cx).map(|h| h.live.file(Instant::now(), fresh.dock_size.permille()));
     if let Some(SizeFile::Keep { recheck }) = size_verdict
@@ -1674,6 +1684,9 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
     fresh.apply_side_effects();
     let new = Prefs::of(&fresh);
     cx.set_global(fresh);
+    if mirror_changed {
+        super::tray_strip::layout_changed(cx);
+    }
     // the accent the user chose for rustyfiles is the dock's too: its colours are read again when it changed
     if let Some(env) = cx.try_global::<Env>()
         && env.accent != rf_win::accent::color()
@@ -1739,10 +1752,10 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
             resync_glass_of(id, cx);
         }
     }
-    if ch.status {
+    if ch.status || mirror_changed {
         // the right island's own buttons have another order, or one was hidden or shown: its width and its picture follow
         for right in right_islands(cx) {
-            right.update(cx, |v, cx| v.drives_changed(cx));
+            right.update(cx, |v, cx| v.refresh_controls(cx));
         }
     }
     // The parts follow the one dock switch and their own values (`parts.rs`). The same order as at start-up, and its mirror on the way
@@ -1989,7 +2002,6 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
         docks: vec![home],
         next_id: 1,
         active: MonId::HOME,
-        clock_width: plan::clock_width(&lines),
         prefs: prefs.clone(),
         settings_stamp: file_stamp(),
         switch_on: cx.try_global::<Settings>().is_some_and(|s| s.dock_enabled),
@@ -2004,6 +2016,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
     // is told where it is in its window now, before it starts: it never covers the whole window, not even for a frame.
     let setup = setup_jobs(host.home(), &geo);
     cx.set_global(host);
+    super::clock_tick::start(cx);
     // the views were drawn once with the margins assumed before the layout was known
     cx.refresh_windows();
     // The panels (Start and search, the control centre, the calendar, the notifications): only the islands' glass is handed over now (for
@@ -2408,7 +2421,7 @@ mod tests {
         use rf_win::dock::monitors::Search;
         let monitor = Rect::new(2560, -618, 4000, 1942);
         let work = monitor;
-        let widths = Widths { left: crate::dock::plan::left_width_secondary(Search::Field), middle: 600.0, right: crate::dock::plan::right_width_secondary(80.0, true) };
+        let widths = Widths { left: crate::dock::plan::left_width_secondary(Search::Field), middle: 600.0, right: crate::dock::plan::clock_and_bell_width(80.0, true) };
         let g = geo(monitor, work, 1.0);
         let islands = layout::islands(work, 1.0, widths);
         assert_eq!(islands.left.bottom, 1942 - 4, "4 px above the monitor's bottom edge");

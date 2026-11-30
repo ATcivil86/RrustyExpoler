@@ -628,7 +628,12 @@ unsafe extern "system" fn wndproc(hwnd: windows::Win32::Foundation::HWND, msg: u
                     let name = windows::core::PCWSTR(lp.0 as *const u16).to_string().unwrap_or_default();
                     match name.as_str() {
                         "ImmersiveColorSet" => ctx.emit(SystemEvent::ThemeChanged),
-                        "TraySettings" | "WindowMetrics" => schedule_layout(ctx),
+                        "TraySettings" => {
+                            ctx.emit(SystemEvent::TimeChanged);
+                            schedule_layout(ctx);
+                        }
+                        "intl" => ctx.emit(SystemEvent::TimeChanged),
+                        "WindowMetrics" => schedule_layout(ctx),
                         _ => {}
                     }
                 }
