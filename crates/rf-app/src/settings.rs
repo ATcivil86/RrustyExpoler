@@ -379,6 +379,9 @@ pub enum QuickCompress {
 #[serde(default)]
 pub struct MenuPrefs {
     pub open_in_new_tab: bool,
+    /// Show "Open in new tab in background": a tab that opens without switching to it, whatever the
+    /// "always switch to a new tab" setting says. Off by default: while it is shown, "Open in new tab" becomes a row of its own.
+    pub open_in_background_tab: bool,
     pub open_in_new_window: bool,
     pub copy_path: bool,
     pub create_shortcut: bool,
@@ -415,6 +418,7 @@ impl Default for MenuPrefs {
     fn default() -> Self {
         Self {
             open_in_new_tab: true,
+            open_in_background_tab: false,
             open_in_new_window: true,
             copy_path: true,
             create_shortcut: true,
@@ -725,6 +729,10 @@ pub struct Settings {
     pub menu_show_all: bool,
     /// A new tab (Ctrl+T, the + button) puts the keyboard in the address bar, ready for a typed or pasted path (issue 240).
     pub new_tab_address: bool,
+    /// Switch to tabs 1–9 with Ctrl+1..9 (like Firefox). On by default.
+    pub ctrl_number_tabs: bool,
+    /// When `ctrl_number_tabs` is on, Ctrl+9 jumps to the last tab (like Firefox); off: jumps to the 9th tab.
+    pub ctrl_9_last_tab: bool,
     /// Settings and the Recycle Bin open in a tab of their own instead of the tab in front, so its folder is not left (issue 386). Off.
     pub pages_in_new_tab: bool,
     /// The details shown when the pointer rests on an item (size, dates, a picture's size). Issue 264: some find them in the way.
@@ -748,6 +756,9 @@ pub struct Settings {
     // ---- Appearance
     /// A scrollbar over the Details and Grid lists.
     pub show_scrollbar: bool,
+    /// That scrollbar is shown all the time, not only while scrolling (issue 628: without a mouse wheel there was nothing to
+    /// grab). Windows' own "Always show scrollbars" does the same for every program.
+    pub scrollbar_always: bool,
     /// Generic file icons. `Windows` uses the shell, as before.
     pub icon_theme: IconThemePref,
     /// Folder name of a freedesktop pack under `%APPDATA%\rustyfiles\icon-themes` (empty = none).
@@ -928,6 +939,8 @@ pub struct Settings {
     /// The program "Edit" (F4) opens files with: empty is Notepad (Discord, 2026-11-23: "select an alternative editor (e.g. Sublime
     /// Text, Notepad++, VS Code)").
     pub text_editor_path: String,
+    /// The program every Git command runs (another Git, or `wslgit.exe`); empty: `git` from the PATH.
+    pub git_path: String,
 
     // ---- Advanced
     pub show_flatten: bool,
@@ -1232,6 +1245,8 @@ impl Default for Settings {
             menu_side_buttons: true,
             menu_show_all: false,
             new_tab_address: false,
+            ctrl_number_tabs: true,
+            ctrl_9_last_tab: true,
             pages_in_new_tab: false,
             item_hover_details: true,
             launch_in_new_window: false,
@@ -1242,6 +1257,7 @@ impl Default for Settings {
             menu: MenuPrefs::default(),
             smooth_scroll: true,
             show_scrollbar: true,
+            scrollbar_always: false,
             icon_theme: IconThemePref::Windows,
             icon_theme_pack: String::new(),
             animations: AnimPref::System,
@@ -1333,6 +1349,7 @@ impl Default for Settings {
             ide_path: String::new(),
             terminal_path: String::new(),
             text_editor_path: String::new(),
+            git_path: String::new(),
             show_flatten: false,
             space_quicklook: false,
             directlook_enabled: true,
@@ -1433,6 +1450,9 @@ static SOLID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 static MAIN_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 static ANIM: AtomicU8 = AtomicU8::new(0);
+
+/// [`Settings::scrollbar_always`], for the scrollbars' mode (`folder_view::scrollbar_mode`).
+pub static SCROLLBAR_ALWAYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Whether UI animations play (Settings → Appearance → Animations; "System" follows Windows'
 /// Animation effects, read each time: it's one cheap call and may change while we run).
@@ -1760,6 +1780,7 @@ impl Settings {
         crate::aliases::set(self.folder_aliases.clone());
         rf_win::openrules::set(self.open_rules.clone());
         rf_win::shell::set_terminal(&self.terminal_path);
+        rf_win::git_program::set(&self.git_path);
         rf_win::drives::set_hidden(rf_win::drives::mask_of_letters(&self.hidden_drives));
         // (a text that is no colour is no colour: Windows' accent)
         rf_win::accent::set_override(rf_win::accent::parse_hex(&self.accent_color));
@@ -1782,6 +1803,7 @@ impl Settings {
         // (the Dock's performance mode: no motion in the Dock's process, whatever the app's own setting)
         let dock_still = self.dock_performance && crate::background::DOCK_PROCESS.load(Ordering::Relaxed);
         ANIM.store(if dock_still { AnimPref::Off as u8 } else { self.animations as u8 }, Ordering::Relaxed);
+        SCROLLBAR_ALWAYS.store(self.scrollbar_always, Ordering::Relaxed);
         // HyperGlass: the engine redraws every glass window once when the look changes, and does nothing for the same look again
         HG_SURFACE.store(self.hg_surface.min(100), Ordering::Relaxed);
         rf_win::glass::set_look(self.hyperglass_look());
@@ -2073,6 +2095,7 @@ show_hidden = true").unwrap();
         assert!(prefs.properties, "Properties should be visible by default");
         assert!(prefs.refresh, "Refresh should be visible by default");
         assert!(prefs.show_hidden, "Show hidden items should be visible by default");
+        assert!(!prefs.open_in_background_tab, "Open in new tab in background is off by default: \"Open in new tab\" stays a side button");
     }
 }
 
@@ -2435,5 +2458,22 @@ dock_own_notifications = 3
         assert!(!s.dock_enabled);
         assert!(!s.dock_reserve);
         assert!(s.show_hidden);
+    }
+
+    #[test]
+    fn ctrl_number_tab_settings_default_on_and_round_trip() {
+        let d = Settings::default();
+        assert!(d.ctrl_number_tabs);
+        assert!(d.ctrl_9_last_tab);
+
+        let older = Settings::parse_lenient("theme = \"dark\"\n").unwrap();
+        assert!(older.ctrl_number_tabs);
+        assert!(older.ctrl_9_last_tab);
+
+        let custom = Settings { ctrl_number_tabs: false, ctrl_9_last_tab: false, ..Default::default() };
+        let text = toml::to_string_pretty(&custom).unwrap();
+        let parsed = Settings::parse_lenient(&text).unwrap();
+        assert!(!parsed.ctrl_number_tabs);
+        assert!(!parsed.ctrl_9_last_tab);
     }
 }

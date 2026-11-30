@@ -424,6 +424,39 @@ pub fn release_drive(letter: char, cx: &mut App) {
     }
 }
 
+/// Something was recycled: every pane showing the Recycle Bin (any tab, any window) reads it again (issue 609).
+pub(crate) fn reload_bins(cx: &mut App) {
+    let list = cx.try_global::<OpenWorkspaces>().map(|g| g.0.clone()).unwrap_or_default();
+    for (_, ws) in list {
+        let Some(ws) = ws.upgrade() else { continue };
+        let views: Vec<Entity<FolderView>> = ws.read(cx).tabs.iter().flat_map(|t| std::iter::once(t.left.clone()).chain(t.right.clone())).collect();
+        for v in views {
+            v.update(cx, |v, cx| v.reload_bin(cx));
+        }
+    }
+}
+
+/// A transfer or a deletion is over: every pane (of any tab, of any window) that shows a folder it changed reads it again where the system's change
+/// notices can't be relied on, and so does the folder tree.
+pub(crate) fn reread_touched(touched: &rf_core::touched::Touched, cx: &mut App) {
+    let list = cx.try_global::<OpenWorkspaces>().map(|g| g.0.clone()).unwrap_or_default();
+    let dirs = touched.remote_dirs();
+    for (_, ws) in list {
+        let Some(ws) = ws.upgrade() else { continue };
+        let (views, tree) = {
+            let w = ws.read(cx);
+            let views: Vec<Entity<FolderView>> = w.tabs.iter().flat_map(|t| std::iter::once(t.left.clone()).chain(t.right.clone())).collect();
+            (views, w.side_tree.view())
+        };
+        for v in views {
+            v.update(cx, |v, cx| v.reread_touched(touched, cx));
+        }
+        if let Some(tree) = tree.filter(|_| !dirs.is_empty()) {
+            tree.update(cx, |t, cx| t.reread(&dirs, cx));
+        }
+    }
+}
+
 /// Whether any app window (not a menu / flyout popup) is still open.
 /// The open main windows (not Settings, DirectLook or popups).
 pub fn main_windows(cx: &App) -> Vec<AnyWindowHandle> {
@@ -1354,6 +1387,12 @@ impl Workspace {
                     this.activate(keep, window, cx);
                 }
             }
+            FolderEvent::OpenInBackgroundTab(loc) => {
+                // The user asked for the background by name: the tab in front stays, whatever the setting says.
+                let keep = this.active;
+                this.open_tab(loc.clone(), window, cx);
+                this.activate(keep, window, cx);
+            }
             FolderEvent::OpenInNewWindow(loc) => {
                 let loc = loc.clone();
                 let mut b = window.bounds();
@@ -1562,12 +1601,28 @@ impl Workspace {
         if ix >= self.tabs.len() {
             return;
         }
+        let other = ix != self.active;
         self.active = ix;
+        if other {
+            // a bin shown in the tab that comes to the front is read again (issue 609)
+            self.active_tab().update(cx, |v, cx| v.reload_bin(cx));
+        }
         let q = self.active_tab().read(cx).filter.query.clone();
         self.search.update(cx, |s, cx| s.set_value(q, window, cx));
         self.editing_address = false;
         self.focus_active(window, cx);
         cx.notify();
+    }
+
+    fn select_tab_number(&mut self, num: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let s = cx.global::<crate::settings::Settings>();
+        if !s.ctrl_number_tabs {
+            cx.propagate();
+            return;
+        }
+        if let Some(ix) = tab_index_for_number(num, self.tabs.len(), s.ctrl_number_tabs, s.ctrl_9_last_tab) {
+            self.activate(ix, window, cx);
+        }
     }
 
     fn close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -4188,6 +4243,10 @@ impl Workspace {
     pub(crate) fn eject_drive(&mut self, letter: char, window: &mut Window, cx: &mut Context<Self>) {
         let places = self.places.clone();
         cx.spawn_in(window, async move |_, cx| {
+            // every window lets go of the drive first (panes on it go Home, their watchers stop), as when Windows asks: the shell's
+            // own question to us comes back from the eject's thread, and a drive that had just opened in a tab was still held
+            // (issue 622: "Rusty Files reports that the drive is in use", while Explorer's eject worked)
+            let _ = cx.update(|_, cx| release_drive(letter, cx));
             let done = cx
                 .background_executor()
                 .spawn(async move {
@@ -5993,6 +6052,9 @@ impl Render for Workspace {
                 .border_color(p.border)
                 .rounded_r(theme::RADIUS)
                 .shadow_lg()
+                // the content under it gets no hover, drag or press while it is out (Discord, 2026-11-30: a folder's details card,
+                // the splitter's cursor and a marquee showed through it)
+                .occlude()
                 .on_hover(cx.listener(|this, h: &bool, _, cx| {
                     this.rail_peek[1] = *h;
                     cx.notify();
@@ -6363,6 +6425,15 @@ impl Render for Workspace {
                 let n = this.tabs.len();
                 this.activate((this.active + n - 1) % n, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &SelectTab1, window, cx| this.select_tab_number(1, window, cx)))
+            .on_action(cx.listener(|this, _: &SelectTab2, window, cx| this.select_tab_number(2, window, cx)))
+            .on_action(cx.listener(|this, _: &SelectTab3, window, cx| this.select_tab_number(3, window, cx)))
+            .on_action(cx.listener(|this, _: &SelectTab4, window, cx| this.select_tab_number(4, window, cx)))
+            .on_action(cx.listener(|this, _: &SelectTab5, window, cx| this.select_tab_number(5, window, cx)))
+            .on_action(cx.listener(|this, _: &SelectTab6, window, cx| this.select_tab_number(6, window, cx)))
+            .on_action(cx.listener(|this, _: &SelectTab7, window, cx| this.select_tab_number(7, window, cx)))
+            .on_action(cx.listener(|this, _: &SelectTab8, window, cx| this.select_tab_number(8, window, cx)))
+            .on_action(cx.listener(|this, _: &SelectTab9, window, cx| this.select_tab_number(9, window, cx)))
             .on_action(cx.listener(|this, _: &ReopenClosedTab, window, cx| {
                 if let Some(loc) = this.closed.pop() {
                     this.open_tab(loc, window, cx);
@@ -6908,5 +6979,58 @@ mod hidden_places_tests {
         let paths: Vec<_> = shown.iter().map(|p| p.path.to_string_lossy().into_owned()).collect();
         assert_eq!(paths, [r"C:\Users\u\Proton Drive", r"\wsl.localhost\Ubuntu"], "the case of a path does not matter");
         assert_eq!(visible_places(all, &[]).len(), 3);
+    }
+}
+
+/// Target tab index for Ctrl+1..9 (`num` in 1..=9), or `None` when disabled or out of range.
+pub(crate) fn tab_index_for_number(num: usize, tab_count: usize, enabled: bool, ctrl_9_last_tab: bool) -> Option<usize> {
+    if !enabled || tab_count == 0 || !(1..=9).contains(&num) {
+        return None;
+    }
+    if num == 9 && ctrl_9_last_tab {
+        Some(tab_count - 1)
+    } else {
+        let ix = num - 1;
+        (ix < tab_count).then_some(ix)
+    }
+}
+
+#[cfg(test)]
+mod ctrl_number_tab_tests {
+    use super::tab_index_for_number;
+
+    #[test]
+    fn disabled_returns_none_for_all_numbers() {
+        for num in 1..=9 {
+            assert_eq!(tab_index_for_number(num, 12, false, true), None);
+            assert_eq!(tab_index_for_number(num, 12, false, false), None);
+        }
+    }
+
+    #[test]
+    fn numbers_one_to_eight_jump_to_matching_tab_when_in_range() {
+        for num in 1..=8 {
+            assert_eq!(tab_index_for_number(num, 8, true, true), Some(num - 1));
+            assert_eq!(tab_index_for_number(num, 8, true, false), Some(num - 1));
+        }
+        assert_eq!(tab_index_for_number(4, 3, true, true), None);
+        assert_eq!(tab_index_for_number(8, 5, true, false), None);
+    }
+
+    #[test]
+    fn ctrl_9_respects_last_tab_option() {
+        assert_eq!(tab_index_for_number(9, 3, true, true), Some(2));
+        assert_eq!(tab_index_for_number(9, 12, true, true), Some(11));
+        assert_eq!(tab_index_for_number(9, 5, true, false), None);
+        assert_eq!(tab_index_for_number(9, 8, true, false), None);
+        assert_eq!(tab_index_for_number(9, 9, true, false), Some(8));
+        assert_eq!(tab_index_for_number(9, 12, true, false), Some(8));
+    }
+
+    #[test]
+    fn edge_cases_return_none() {
+        assert_eq!(tab_index_for_number(1, 0, true, true), None);
+        assert_eq!(tab_index_for_number(0, 5, true, true), None);
+        assert_eq!(tab_index_for_number(10, 12, true, true), None);
     }
 }

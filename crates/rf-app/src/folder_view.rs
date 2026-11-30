@@ -330,6 +330,8 @@ struct Marquee {
 
 pub enum FolderEvent {
     OpenInNewTab(Location),
+    /// Open a folder in a new tab without switching to it, whatever the "switch to new tabs" setting says.
+    OpenInBackgroundTab(Location),
     /// Open the workspace's sidebar context menu for a Home drive card.
     SidebarMenu(PathBuf),
     BulkRename(Vec<PathBuf>),
@@ -923,6 +925,8 @@ pub struct FolderView {
     overlay_soon: Option<Task<()>>,
     /// When git status was last asked for, and a later ask waiting (changes coming in fast).
     git_last: Option<Instant>,
+    /// The Git program (`Settings::git_path`) the status was read with.
+    git_path: String,
     git_soon: Option<Task<()>>,
     /// Re-renders once a load has been running for a while (shows the "loading" placeholder).
     _slow_task: Option<Task<()>>,
@@ -987,6 +991,12 @@ impl FolderView {
             this.resort_for_sizes(cx);
             // turning a commit column on loads the commits
             if this.git.is_some() && this.git_commits.is_none() && Self::commit_cols_on(cx) {
+                this.refresh_git(cx);
+            }
+            // another Git program was chosen: what it says of this folder
+            let git_path = &cx.global::<crate::settings::Settings>().git_path;
+            if this.git_path != *git_path {
+                this.git_path = git_path.clone();
                 this.refresh_git(cx);
             }
             cx.notify();
@@ -1143,6 +1153,7 @@ impl FolderView {
             _overlay_task: None,
             overlay_soon: None,
             git_last: None,
+            git_path: prefs.git_path.clone(),
             git_soon: None,
             _slow_task: None,
         };
@@ -1557,6 +1568,14 @@ impl FolderView {
         }
     }
 
+    /// The Recycle Bin page reads the bin again; nothing anywhere else (issue 609: a tab showing the bin did not see what another
+    /// tab had just recycled; the bin sends no change notice we watch).
+    pub(crate) fn reload_bin(&mut self, cx: &mut Context<Self>) {
+        if let (Location::RecycleBin, Some(rv)) = (self.location(), self.recycle.clone()) {
+            rv.update(cx, |r, cx| r.reload(cx));
+        }
+    }
+
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         // (a customised folder's icon may have changed without its time or attributes: ask for those again)
         crate::image_cache::refresh_folder_icons();
@@ -1772,6 +1791,45 @@ impl FolderView {
             self.refresh_git_soon(cx);
         }
         self.load_inner(true, cx);
+    }
+
+    /// A transfer or a deletion is over. Read again when it changed what is shown here and no notice of that can be relied on: the folder is on a
+    /// network drive or in a WSL distribution, or its watcher could not be started. (FTP is left out: what goes there reads the
+    /// server again itself.) The side columns of the columns layout have no watcher at all.
+    pub(crate) fn reread_touched(&mut self, touched: &rf_core::touched::Touched, cx: &mut Context<Self>) {
+        let columns = self.column_cache.len();
+        self.column_cache.retain(|dir, _| touched.changed(dir).is_none());
+        if self.column_cache.len() != columns {
+            cx.notify();
+        }
+        let Some(path) = self.location().path().filter(|p| !rf_win::ftp::is_ftp(p)) else { return };
+        let Some(remote) = touched.changed(path) else { return };
+        if !remote && self._watch.is_some() {
+            return;
+        }
+        if !self.loading {
+            self.soft_reload(cx);
+            return;
+        }
+        // It is being listed right now (a slow share, F5 during the move): that listing may have read the folder before the last item
+        // left it, so it is read once more afterwards. Another listing begun meanwhile began after the operation and needs nothing.
+        let serial = self.load_serial;
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(200)).await;
+                let over = this.update(cx, |v, cx| {
+                    let over = v.load_serial != serial || !v.loading;
+                    if v.load_serial == serial && !v.loading {
+                        v.soft_reload(cx);
+                    }
+                    over
+                });
+                if over.unwrap_or(true) {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     fn start_watch(&mut self, cx: &mut Context<Self>) {
@@ -3108,12 +3166,14 @@ impl FolderView {
     // ---------- selection ----------
 
     /// Tab / Shift+Tab while an item is being renamed (the window's pane-walking keys come here then): the name is applied and the
-    /// next (previous) item's name is edited, as in Explorer (issue 395). Not past the last or the first item, and not on while a
-    /// question or a notice about the name is showing. False when nothing is being renamed.
+    /// next (previous) item's name is edited, as in Explorer (issue 395). The list goes round: Tab on the last item comes to the
+    /// first, Shift+Tab on the first to the last, as Windows Explorer's rename box does. With a single item there is nowhere to go and
+    /// the name is just applied. Not on while a question or a notice about the name is showing. False when nothing is being renamed.
     pub(crate) fn rename_step(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(ei) = self.renaming.as_ref().map(|(i, _)| *i) else { return false };
         let Some(vi) = self.visible.iter().position(|&i| i == ei) else { return false };
-        let next = if forward { Some(vi + 1).filter(|&n| n < self.visible.len()) } else { vi.checked_sub(1) };
+        let len = self.visible.len();
+        let next = (len > 1).then(|| if forward { (vi + 1) % len } else { (vi + len - 1) % len });
         let next_ei = next.map(|n| self.visible[n]);
         let quiet = self.commit_rename_quietly(window, cx);
         let Some(next_ei) = next_ei.filter(|_| quiet) else { return true };
@@ -7644,9 +7704,10 @@ enum Release {
 /// `C:\MSI`), or, on the empty area with "double-click an empty area to go up" on, the drive was left again. Windows counts clicks by
 /// time and place alone; what was under them is ours to know.
 /// The list's and the Settings page's scrollbars: shown while scrolling, or all the time when Windows is set to always show
-/// scrollbars (Windows 10's "Automatically hide scroll bars" off).
+/// scrollbars (Windows 10's "Automatically hide scroll bars" off) or Settings says so.
 pub(crate) fn scrollbar_mode() -> ScrollbarMode {
-    if rf_win::scrollbars::always_shown() { ScrollbarMode::Always } else { ScrollbarMode::Scrolling }
+    let always = crate::settings::SCROLLBAR_ALWAYS.load(std::sync::atomic::Ordering::Relaxed) || rf_win::scrollbars::always_shown();
+    if always { ScrollbarMode::Always } else { ScrollbarMode::Scrolling }
 }
 
 /// The grid's name of a right-to-left name in at most two lines (issue 115): GPUI wraps such a run after every letter, so the name is

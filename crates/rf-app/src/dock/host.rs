@@ -1129,6 +1129,7 @@ fn on_system_event(ev: SystemEvent, cx: &mut App) {
                 d.fullscreen = hidden_for_fullscreen(on, d.peek_until, Instant::now());
             }
             apply_visibility(MonId::HOME, cx);
+            look_for_fullscreen(cx);
         }
         SystemEvent::ShellChanged(mode) => crate::shell::live::on_shell_changed(mode, cx),
         SystemEvent::TimeChanged => super::clock_tick::changed(cx),
@@ -1240,7 +1241,7 @@ fn open_dock(d: &monitors::Display, cx: &mut App) {
         geo: None,
         joined_start_rect: Cell::new(None),
         content: Content { primary: false, search: Search::Field, bell: true },
-        fullscreen: false,
+        fullscreen: rf_win::dock::fullscreen::on_monitor(d.info.rect),
         peek_until: None,
         tucked: false,
         inside_at: None,
@@ -1599,8 +1600,7 @@ fn end_peek(id: MonId, cx: &mut App) {
         return;
     }
     d.peek_until = None;
-    let fg = rf_win::dock::fullscreen::foreground();
-    let on = rf_win::dock::fullscreen::is_fullscreen(fg.as_ref(), d.monitor.rect);
+    let on = rf_win::dock::fullscreen::on_monitor(d.monitor.rect);
     if on != d.fullscreen {
         d.fullscreen = on;
         apply_visibility(id, cx);
@@ -1613,11 +1613,9 @@ fn look_for_fullscreen(cx: &mut App) -> bool {
     if !host.has_secondary() {
         return true;
     }
-    // (one read of the window in front serves every monitor)
-    let fg = rf_win::dock::fullscreen::foreground();
     let now = Instant::now();
     let verdicts: Vec<(MonId, bool)> =
-        host.docks.iter().filter(|d| !d.id.is_home()).map(|d| (d.id, hidden_for_fullscreen(rf_win::dock::fullscreen::is_fullscreen(fg.as_ref(), d.monitor.rect), d.peek_until, now))).collect();
+        host.docks.iter().filter(|d| !d.id.is_home()).map(|d| (d.id, hidden_for_fullscreen(rf_win::dock::fullscreen::on_monitor(d.monitor.rect), d.peek_until, now))).collect();
     let mut changed = Vec::new();
     if let Some(h) = host_mut(cx) {
         for (id, on) in verdicts {

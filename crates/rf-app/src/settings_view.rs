@@ -1035,6 +1035,22 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     ));
     v.push(card(
         p,
+        L::Keyboard,
+        t!("Ctrl+1–9 ile sekmeler arasında geç"),
+        Some(t!("Ctrl+1–8 ilgili sekmeye geçer; Ctrl+9 son ya da 9. sekmeye geçer.")),
+        sw("ctrl-number-tabs", p, s.ctrl_number_tabs, |s, v| s.ctrl_number_tabs = v),
+    ));
+    if s.ctrl_number_tabs {
+        v.push(card(
+            p,
+            L::ArrowRight,
+            t!("Ctrl+9 son sekmeye geçsin"),
+            Some(t!("Kapalıyken Ctrl+9, 9. sekmeye geçer.")),
+            sw("ctrl-9-last-tab", p, s.ctrl_9_last_tab, |s, v| s.ctrl_9_last_tab = v),
+        ));
+    }
+    v.push(card(
+        p,
         L::Settings,
         t!("Ayarlar ve Geri Dönüşüm Kutusu yeni sekmede açılsın"),
         Some(t!("Açık klasör yerinde kalır. Giriş sayfasından ya da bu iki sayfadan birinden açılınca aynı sekmede açılırlar.")),
@@ -1083,8 +1099,9 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         None,
         move || {
             type Set = fn(&mut Settings, bool);
-            let rows: [(&str, bool, Set); 15] = [
+            let rows: [(&str, bool, Set); 16] = [
                 (t!("Yeni sekmede aç"), m.open_in_new_tab, |s, v| s.menu.open_in_new_tab = v),
+                (t!("Yeni sekmede arka planda aç"), m.open_in_background_tab, |s, v| s.menu.open_in_background_tab = v),
                 (t!("Yeni pencerede aç"), m.open_in_new_window, |s, v| s.menu.open_in_new_window = v),
                 (t!("Öğe yolunu kopyala"), m.copy_path, |s, v| s.menu.copy_path = v),
                 (t!("Kısayol oluştur"), m.create_shortcut, |s, v| s.menu.create_shortcut = v),
@@ -1868,6 +1885,16 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             sw("scrollbar", p, s.show_scrollbar, |s, v| s.show_scrollbar = v),
         ),
     ];
+    if s.show_scrollbar {
+        // (right under the scrollbar's own card)
+        v.push(card(
+            p,
+            L::PanelRight,
+            t!("Kaydırma çubuğu hep görünsün"),
+            Some(t!("Kapalıyken yalnızca kaydırırken görünür (Windows'ta kaydırma çubuklarını her zaman göster açıksa yine hep görünür).")),
+            sw("scrollbar-always", p, s.scrollbar_always, |s, v| s.scrollbar_always = v),
+        ));
+    }
     // HyperGlass look, right under the backdrop card (index 3) while Glass is the material
     if s.backdrop_in_use() == BackdropPref::Glass || crate::glass::forced() {
         v.insert(3, hyperglass_card(p, s, cx));
@@ -3159,7 +3186,50 @@ fn dev(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         ),
         terminal_card(p, s),
         text_editor_card(p, s, &editors),
+        git_card(p, s, cx),
     ]
+}
+
+/// The program every Git command runs: `git` from the PATH, or any one through "Browse" (another Git, `wslgit.exe`), with the version
+/// it answers with. It is asked on another thread, and again now and then while the page is open, as the editors above are.
+fn git_card(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
+    static LOOKING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    fn looking() -> std::sync::MutexGuard<'static, Vec<String>> {
+        LOOKING.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    let (version, fresh) = rf_win::git_program::peek(&s.git_path);
+    if !fresh && !looking().contains(&s.git_path) {
+        looking().push(s.git_path.clone());
+        let program = s.git_path.clone();
+        cx.spawn(async move |cx| {
+            let asked = program.clone();
+            let changed = cx.background_executor().spawn(async move { rf_win::git_program::refresh(&asked) }).await;
+            looking().retain(|l| *l != program);
+            if changed {
+                let _ = cx.update(|cx| cx.refresh_windows());
+            }
+        })
+        .detach();
+    }
+    let found = match version {
+        Some(Some(version)) => format!("Git {version}"),
+        Some(None) => t!("Git bulunamadı").to_string(),
+        None => t!("Denetleniyor…").to_string(),
+    };
+    let label = if s.git_path.is_empty() { format!("{}: {found}", t!("Otomatik")) } else { format!("{found} · {}", s.git_path) };
+    card(
+        p,
+        L::GitBranch,
+        "Git",
+        Some(&label),
+        h_flex()
+            .gap_2()
+            .flex_wrap()
+            .justify_end()
+            .child(button("git-browse", p, t!("Gözat"), |window, cx| pick_into(window, cx, t!("Git programı seç"), PickTarget::Git)))
+            .child(button("git-reset", p, t!("Otomatik"), |_, cx| settings::update(cx, |s| s.git_path.clear())))
+            .into_any_element(),
+    )
 }
 
 /// The text editors a file can be edited in with F4 (or the toolbar's "Edit"): Notepad, the usual ones that are installed, the code
@@ -4045,6 +4115,7 @@ enum PickTarget {
     Import,
     Terminal,
     TextEditor,
+    Git,
 }
 
 /// Runs a Windows file dialog on the shell thread and applies the result.
@@ -4066,6 +4137,7 @@ fn pick_into(_window: &mut Window, cx: &mut App, title: &str, target: PickTarget
         PickTarget::Import => 3,
         PickTarget::Terminal => 4,
         PickTarget::TextEditor => 5,
+        PickTarget::Git => 6,
     };
     rf_win::sta::run(move |owner| {
         use rf_win::dialogs::{Pick, pick};
@@ -4074,7 +4146,7 @@ fn pick_into(_window: &mut Window, cx: &mut App, title: &str, target: PickTarget
         }
         let r = match kind {
             0 => pick(owner, &title, Pick::File { filters: &f(&images) }),
-            1 | 4 | 5 => pick(owner, &title, Pick::File { filters: &f(&exe) }),
+            1 | 4 | 5 | 6 => pick(owner, &title, Pick::File { filters: &f(&exe) }),
             2 => pick(owner, &title, Pick::Save { filters: &f(&toml), default_name: "rustyfiles-ayarlar.toml" }),
             _ => pick(owner, &title, Pick::File { filters: &f(&toml) }),
         };
@@ -4087,6 +4159,11 @@ fn pick_into(_window: &mut Window, cx: &mut App, title: &str, target: PickTarget
             1 => settings::update(cx, |s| s.ide_path = path.display().to_string()),
             4 => settings::update(cx, |s| s.terminal_path = path.display().to_string()),
             5 => settings::update(cx, |s| s.text_editor_path = path.display().to_string()),
+            6 => {
+                let program = path.display().to_string();
+                rf_win::git_program::forget(&program);
+                settings::update(cx, |s| s.git_path = program)
+            }
             2 => {
                 let s = cx.global::<Settings>().clone();
                 // (the Open / Save dialog choice is in the registry, and profile paths name this PC's folders: issue 432)
