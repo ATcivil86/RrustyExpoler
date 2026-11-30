@@ -358,11 +358,19 @@ pub fn client_origin_in_window(hwnd: isize) -> (i32, i32) {
 /// (`crate::window::bring_to_front`) so it gets the keyboard. `r` (device px, screen coordinates) is where the panel's CLIENT area
 /// goes, which is what `place` worked out and what is seen: a window rectangle that is `r` itself would put the visible panel
 /// inside the invisible frame, 8 px in on three sides, if the window has one.
-pub fn show_at(hwnd: isize, r: Rect) -> bool {
-    let outer = outer_for_client(r, frame_insets(hwnd));
-    unsafe {
-        SetWindowPos(HWND(hwnd as *mut _), Some(HWND_TOPMOST), outer.left, outer.top, outer.width().max(1), outer.height().max(1), SWP_NOACTIVATE | SWP_SHOWWINDOW).is_ok()
+pub fn show_at(hwnd: isize, client: Rect) -> bool {
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    let window = HWND(hwnd as *mut _);
+    let place = || {
+        let outer = outer_for_client(client, frame_insets(hwnd));
+        unsafe { SetWindowPos(window, Some(HWND_TOPMOST), outer.left, outer.top, outer.width().max(1), outer.height().max(1), SWP_NOACTIVATE | SWP_SHOWWINDOW).is_ok() }
+    };
+    let original_dpi = unsafe { GetDpiForWindow(window) };
+    if !place() {
+        return false;
     }
+    // WM_DPICHANGED can resize the first placement using the old monitor's frame.
+    original_dpi == unsafe { GetDpiForWindow(window) } || place()
 }
 
 /// Gives the foreground to `hwnd` (the window that had it before the panel): this process had it a moment ago, so Windows allows it.
