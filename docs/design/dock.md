@@ -20,6 +20,10 @@ it exits.
 
 A dot under an app means it is running; the app in front has a wider dot.
 
+With `dock_center_start` enabled, Start occupies the first cell of the app row on each monitor. Its logo magnifies with the adjacent apps.
+The Start menu opens at the centre of the monitor where you clicked, or the monitor under the pointer when you press the Windows key.
+Win+1 still activates the first app. Search and weather keep their places on the left when enabled.
+
 **The Start button** (`start_button.rs`). The logo is four squares (8 px, 1.5 px apart, 1.2 px corners) filled with one diagonal gradient, light sky
 blue (`GRADIENT_FROM`, 0x7FDBFF) at the top left to a deeper blue (`GRADIENT_TO`, 0x0A84E0) at the bottom right; both colours live in that file only.
 The toolkit fills one shape with one gradient, so each square has the piece of the big gradient its place has (`square_stops`; its two ends sit a corner
@@ -919,6 +923,10 @@ the view: `rf-app/src/dock/start_drag.rs` (a child of `start.rs`); the island's 
   when it leaves the panel, a copy of one small file (about 2 ms) on a worker thread. The pin file is written once, on release, on a thread of its own as before.
 
 ## The control centre
+
+When the right island grows into the control centre, the cards use the width of the expanded panel.
+The top tiles share a row. The media controls, volume, brightness and mixer use the space between the same side margins.
+The sliders use their rendered bounds for pointer input at the monitor's scale.
 
 The network and volume glyphs of the right island open our own panel instead of Windows' quick settings. It is the same machinery as
 the Start panel (`panel.rs`: one slot per panel, placed 8 px above the island's visible glass, lined up with its right edge, one panel
