@@ -466,6 +466,16 @@ impl Run<'_> {
     }
 }
 
+/// Opens the source for reading while it is copied, sharing read and write but not delete: Windows then refuses to delete or
+/// rename it ("in use") for as long as the copy runs, as Explorer's own copies do, instead of letting the copy run on from a file
+/// that is no longer there and failing at the end (issue 608). Best effort: a file this cannot open is copied as before.
+fn hold_source(src: &Path) -> Option<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    // FILE_SHARE_READ | FILE_SHARE_WRITE (deliberately not FILE_SHARE_DELETE)
+    const SHARE_READ_WRITE: u32 = 1 | 2;
+    std::fs::OpenOptions::new().read(true).share_mode(SHARE_READ_WRITE).open(src).ok()
+}
+
 /// CopyFile2's per-file callback context.
 struct FileCtx<'a> {
     run: &'a Run<'a>,
@@ -488,6 +498,8 @@ unsafe extern "system" fn on_chunk(msg: *const COPYFILE2_MESSAGE, ctx: *const co
 
 /// `restart`: carry on a restartable copy into an existing partial `dst`.
 fn copy_file(src: &Path, dst: &Path, size: u64, run: &Run, restart: bool) -> windows::core::Result<()> {
+    // held until this file is done: deleting or renaming the source meanwhile is refused (see `hold_source`)
+    let _held = hold_source(src);
     let (s, d) = (long_path(src), long_path(dst));
     // Buffered, like Explorer: unbuffered writes of big files measured twice as slow
     // (1 GB: 755 ms against Windows' 348 ms; buffered 285 against 265).
@@ -1665,6 +1677,40 @@ mod tests {
         t.paused.store(false, Ordering::Relaxed);
         assert_eq!(h.join().unwrap(), 1);
         assert!(base.join("hedef2/2mb.bin").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Issue 608: the source of a running copy cannot be deleted or renamed out from under it. Windows refuses with "in use" for as
+    /// long as our copy holds the source open (as Explorer's own copies do), and the copy finishes whole.
+    #[test]
+    fn a_source_being_copied_cannot_be_deleted_or_renamed() {
+        let base = base("fastcopy-608");
+        let (src, dst) = (base.join("kaynak"), base.join("hedef"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        let file = src.join("büyük.bin");
+        std::fs::write(&file, vec![5u8; 8 << 20]).unwrap();
+        let t = Arc::new(tracker());
+        // slow enough that the delete lands well inside the copy
+        t.limit.store(2 << 20, Ordering::Relaxed);
+        let (s, d, t2) = (file.clone(), dst.clone(), t.clone());
+        let copy = std::thread::spawn(move || copy(std::slice::from_ref(&s), &d, &t2, 1));
+        // wait until the copy has started (a partial destination exists or a byte was counted)
+        let started = Instant::now();
+        while t.bytes.get().0 == 0 && started.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(t.bytes.get().0 > 0, "the copy began");
+        // the delete and the rename are refused while the source is held, as the issue asks
+        let deleted = std::fs::remove_file(&file);
+        assert!(deleted.is_err(), "the source could not be deleted mid-copy");
+        let renamed = std::fs::rename(&file, src.join("yeni.bin"));
+        assert!(renamed.is_err(), "the source could not be renamed mid-copy");
+        let out = copy.join().unwrap();
+        assert!(out.whole.is_empty() && out.failed.is_empty());
+        assert_eq!(std::fs::metadata(dst.join("büyük.bin")).unwrap().len(), 8 << 20, "the copy finished whole");
+        // once the copy is over the source may be deleted, as always
+        assert!(std::fs::remove_file(&file).is_ok());
         let _ = std::fs::remove_dir_all(&base);
     }
 
