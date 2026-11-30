@@ -35,7 +35,6 @@ use crate::t;
 /// The panel's width, logical px.
 pub const WIDTH: f32 = 340.0;
 const PAD: f32 = 16.0;
-const CELL_W: f32 = (WIDTH - 2.0 * PAD) / 7.0;
 const CELL_H: f32 = 36.0;
 const DATE_H: f32 = 28.0;
 const NAV_H: f32 = 36.0;
@@ -307,13 +306,13 @@ impl CalView {
     fn render_grid(&self, look: &Look, lang: Lang, cx: &mut Context<Self>) -> AnyElement {
         let secondary = look.pal.text_secondary().hsla();
         let hover = look.pal.hover_fill().hsla();
-        let mut heads = h_flex().h(px(HEAD_H)).flex_shrink_0();
+        let mut heads = h_flex().w_full().h(px(HEAD_H)).flex_shrink_0();
         for wd in calendar::column_weekdays(self.first_dow) {
-            heads = heads.child(div().w(px(CELL_W)).flex().items_center().justify_center().text_xs().text_color(secondary).child(calendar::day_short(wd, lang)));
+            heads = heads.child(div().flex_1().min_w_0().flex().items_center().justify_center().text_xs().text_color(secondary).child(calendar::day_short(wd, lang)));
         }
-        let mut rows = v_flex().flex_shrink_0().child(heads);
+        let mut rows = v_flex().w_full().flex_shrink_0().child(heads);
         for (r, row) in self.model.grid(self.first_dow).iter().enumerate() {
-            let mut line = h_flex().h(px(CELL_H)).flex_shrink_0();
+            let mut line = h_flex().w_full().h(px(CELL_H)).flex_shrink_0();
             for (c, cell) in row.iter().enumerate() {
                 let date = cell.date;
                 let chosen = date == self.model.chosen && !cell.today;
@@ -328,7 +327,8 @@ impl CalView {
                 line = line.child(
                     div()
                         .id(("cal-day", r * 7 + c))
-                        .w(px(CELL_W))
+                        .flex_1()
+                        .min_w_0()
                         .h(px(CELL_H))
                         .flex()
                         .items_center()
