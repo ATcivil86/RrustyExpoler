@@ -96,7 +96,14 @@ struct CompactRestore {
 /// Compact overlay size and minimum (logical px).
 const COMPACT_W: f32 = 420.;
 const COMPACT_H: f32 = 560.;
+#[cfg(target_os = "windows")]
+const COMPACT_MIN: (u16, u16) = (crate::MAIN_WINDOW_MIN_SIZE.0 as u16, 300);
+#[cfg(not(target_os = "windows"))]
 const COMPACT_MIN: (u16, u16) = (340, 300);
+
+fn main_sidebar_visible(sidebar_open: bool, compact_mode: bool, viewport_width: f32, sidebar_width: f32) -> bool {
+    sidebar_open && !compact_mode && viewport_width >= sidebar_width + rf_core::previewpane::LIST_MIN_W
+}
 
 /// A tab holds one folder view, or two side by side (dual pane).
 #[derive(Clone)]
@@ -5858,9 +5865,8 @@ impl Render for Workspace {
         let filter_strip = self.render_filter_bar(&p, window, cx);
         // Adaptive layout (as Files does): a narrow window gives the list its room first by
         // hiding the preview, then the sidebar. The settings themselves are not changed.
-        const LIST_MIN: f32 = 380.;
         let side_w = if self.sidebar_rail { RAIL_W } else { self.sidebar_w };
-        let show_sidebar = self.sidebar_open && self.compact.is_none() && self.viewport_w >= side_w + LIST_MIN;
+        let show_sidebar = main_sidebar_visible(self.sidebar_open, self.compact.is_some(), self.viewport_w, side_w);
         // (at the right this is the old rule, `viewport_w >= preview_w + LIST_MIN + sidebar`; at the bottom the height decides)
         let preview_bottom = self.preview_at_bottom(cx);
         let side_used = if show_sidebar { side_w } else { 0. };
@@ -6744,6 +6750,29 @@ mod pane_tests {
         assert_eq!(next_pane(Pane::Address, false, true), Pane::List);
         assert_eq!(next_pane(Pane::Address, true, false), Pane::List, "no tree on screen: it is skipped");
         assert_eq!(next_pane(Pane::List, false, false), Pane::Address);
+    }
+}
+
+#[cfg(test)]
+mod sidebar_width_tests {
+    use super::main_sidebar_visible;
+    use rf_core::previewpane::LIST_MIN_W;
+
+    #[test]
+    fn narrow_main_window_hides_sidebar_and_restores_it_when_widened() {
+        let saved_sidebar_width = 232.;
+        let minimum_test_width = 320.;
+
+        assert!(!main_sidebar_visible(true, false, minimum_test_width, saved_sidebar_width));
+        assert!(main_sidebar_visible(true, false, saved_sidebar_width + LIST_MIN_W, saved_sidebar_width));
+    }
+
+    #[test]
+    fn compact_mode_keeps_the_sidebar_hidden_at_wide_sizes() {
+        let saved_sidebar_width = 232.;
+        let expanded_width = saved_sidebar_width + LIST_MIN_W;
+
+        assert!(!main_sidebar_visible(true, true, expanded_width, saved_sidebar_width));
     }
 }
 

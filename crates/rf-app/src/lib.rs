@@ -406,7 +406,7 @@ fn open_main_window_handle(
     let options = WindowOptions {
         window_bounds: Some(bounds),
         display_id,
-        window_min_size: Some(size(px(720.), px(420.))),
+        window_min_size: Some(size(px(MAIN_WINDOW_MIN_SIZE.0), px(MAIN_WINDOW_MIN_SIZE.1))),
         window_background: crate::theme::window_material(WindowBackgroundAppearance::MicaBackdrop),
         ..TitleBar::window_options()
     };
@@ -416,6 +416,27 @@ fn open_main_window_handle(
             log::error!("open window: {e:#}");
             rf_win::handover::trace("open window: failed");
             None
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+const MAIN_WINDOW_MIN_SIZE: (f32, f32) = (320., 240.);
+
+#[cfg(not(target_os = "windows"))]
+const MAIN_WINDOW_MIN_SIZE: (f32, f32) = (720., 420.);
+
+#[cfg(all(test, target_os = "windows"))]
+mod main_window_min_size_tests {
+    use super::MAIN_WINDOW_MIN_SIZE;
+
+    #[test]
+    fn narrow_columns_and_half_height_zones_fit_at_both_monitor_scales() {
+        let (minimum_width, minimum_height) = MAIN_WINDOW_MIN_SIZE;
+        assert!(minimum_width <= 330.);
+        for (width_px, height_px, dpi_scale) in [(3200., 1840., 2.), (1920., 980., 1.25)] {
+            assert!(minimum_width * dpi_scale <= width_px / 4.);
+            assert!(minimum_height * dpi_scale <= height_px / 2.);
         }
     }
 }
