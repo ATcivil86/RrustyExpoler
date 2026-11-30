@@ -80,7 +80,7 @@ impl StartCell {
                     return;
                 }
                 if !cx.global::<Settings>().dock_own_start {
-                    me.start_panel_changed(true, cx);
+                    me.start_feedback(true, cx);
                 }
                 cx.defer(move |cx| left::press_start(mon, cx));
             }))
@@ -102,11 +102,13 @@ pub(super) fn screen_bounds(local: [f32; 4], rest_glass: Rect, left_inset: f32, 
 
 impl MiddleIsland {
     pub(in super::super) fn start_panel_changed(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.start_glyph.panel_changed(open, self.now_ms(), crate::settings::animations());
+        self.start_feedback(open, cx);
+    }
+
+    fn start_feedback(&mut self, open: bool, cx: &mut Context<Self>) {
         let answer = if open { feedback::Answer::Raise } else { feedback::Answer::Minimize };
-        let now = self.now_ms();
-        let animate = crate::settings::animations();
-        self.start_glyph.panel_changed(open, now, animate);
-        self.feedback.click(FEEDBACK_KEY, answer, now, animate);
+        self.feedback.click(FEEDBACK_KEY, answer, self.now_ms(), crate::settings::animations());
         cx.notify();
     }
 

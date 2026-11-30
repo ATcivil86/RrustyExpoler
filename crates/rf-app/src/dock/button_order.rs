@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use rf_win::tasklist::Task;
 use rf_win::apps::TaskbarApp;
 use rf_win::dock::{DockApp, DockItem, IconSource, Launch};
 
@@ -59,7 +60,8 @@ fn taskbar_ranks(buttons: &[DockItem], explorer: &[TaskbarApp]) -> HashMap<(Stri
     ranks
 }
 
-pub(super) fn registered_icons(items: &mut [DockItem], explorer: &[TaskbarApp], has_icon: impl Fn(&std::path::Path) -> bool) {
+pub(super) fn registered_icons(items: &mut [DockItem], explorer: &[TaskbarApp], groups: &[(String, Vec<Task>)], has_icon: impl Fn(&std::path::Path) -> bool) {
+    let explicit: HashSet<&str> = groups.iter().filter(|(_, tasks)| tasks.first().is_some_and(|task| task.relaunch.is_some())).map(|(key, _)| key.as_str()).collect();
     for item in items {
         let DockItem::App(app) = item else { continue };
         if app.pinned { continue }
@@ -69,7 +71,7 @@ pub(super) fn registered_icons(items: &mut [DockItem], explorer: &[TaskbarApp], 
         if !direct && has_icon(registered) {
             app.icon = IconSource::File(registered.clone());
         }
-        if app.launch.is_none() || matches!(&app.launch, Some(Launch::Exe { args, .. }) if args.is_empty()) {
+        if app.launch.is_none() || (!explicit.contains(app.key.as_str()) && matches!(&app.launch, Some(Launch::Exe { args, .. }) if args.is_empty())) {
             app.launch = Some(Launch::Exe { path: registered.clone(), args: String::new() });
         }
     }
@@ -192,11 +194,28 @@ mod tests {
         }
         let target = std::path::PathBuf::from("editor.exe");
         let registration = TaskbarApp { id: "dev.example.editor".into(), target: Some(target.clone()), ..Default::default() };
-        registered_icons(std::slice::from_mut(&mut app), std::slice::from_ref(&registration), |_| false);
+        registered_icons(std::slice::from_mut(&mut app), std::slice::from_ref(&registration), &[], |_| false);
         assert!(matches!(&app, DockItem::App(button) if button.icon == IconSource::File("editor-admin.exe".into())));
         assert!(matches!(&app, DockItem::App(button) if button.launch == Some(Launch::Exe { path: target.clone(), args: String::new() })));
-        registered_icons(std::slice::from_mut(&mut app), &[registration], |_| true);
+        registered_icons(std::slice::from_mut(&mut app), &[registration], &[], |_| true);
         assert!(matches!(app, DockItem::App(button) if button.icon == IconSource::File(target)));
+    }
+
+    #[test]
+    fn a_registered_icon_does_not_replace_an_explicit_relaunch_command() {
+        use rf_win::tasklist::Relaunch;
+        let key = "dev.example.editor";
+        let target = std::path::PathBuf::from("editor.exe");
+        let launcher = std::path::PathBuf::from("launcher.exe");
+        let command = Launch::Exe { path: launcher.clone(), args: String::new() };
+        let task = Task { hwnd: 1, title: "Editor".into(), pid: 1, exe: Some(target.clone()), app_id: Some(key.into()), minimized: false,
+            relaunch: Some(Relaunch { program: launcher, args: String::new(), name: None }) };
+        let mut item = app(key, false, true);
+        let DockItem::App(button) = &mut item else { unreachable!() };
+        button.launch = Some(command.clone());
+        let registry = TaskbarApp { id: key.into(), target: Some(target.clone()), ..Default::default() };
+        registered_icons(std::slice::from_mut(&mut item), &[registry], &[(key.into(), vec![task])], |_| true);
+        assert!(matches!(item, DockItem::App(button) if button.launch == Some(command) && button.icon == IconSource::File(target)));
     }
 
     #[test]

@@ -21,7 +21,7 @@ use windows::core::{HSTRING, PCWSTR};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::proto::{PICKER_PROTOCOL_VERSION, Request, Response, SelectionCommit, SelectionConfirmation};
+use crate::proto::{PickerReply, Request, Response, SelectionCommit, SelectionConfirmation};
 
 /// How long rustyfiles may take to pick up the request (a cold start is well under a second).
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -189,11 +189,15 @@ pub fn pick(req: &Request, owner: HWND, mut confirm_offer: impl FnMut(&Response)
             return None;
         }
         loop {
-            let response: Response = receive_message(pipe.0, event.0)?;
-            if !response.ok || response.windows || req.protocol_version != PICKER_PROTOCOL_VERSION {
+            let reply: PickerReply = receive_message(pipe.0, event.0)?;
+            let response = reply.response;
+            if !response.ok || response.windows {
                 return Some(response);
             }
             let accepted = confirm_offer(&response)?;
+            if !reply.requires_confirmation {
+                return accepted.then_some(response);
+            }
             let confirmation = SelectionConfirmation { accepted };
             if !send_message(pipe.0, event.0, &confirmation) {
                 return None;

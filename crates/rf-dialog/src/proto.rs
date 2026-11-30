@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-pub const PICKER_PROTOCOL_VERSION: u32 = 2;
+pub const PICKER_PROTOCOL_VERSION: u32 = 3;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -35,7 +35,9 @@ pub struct Request {
     pub title: String,
     pub ok_label: String,
     pub folder: Option<String>,
+    pub explicit_folder: Option<String>,
     pub default_folder: Option<String>,
+    pub file_name_folder: Option<String>,
     pub remembered_folder: Option<String>,
     pub system_folder: Option<String>,
     pub clear_client_data: bool,
@@ -283,6 +285,14 @@ pub struct Response {
     pub windows: bool,
 }
 
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
+pub struct PickerReply {
+    #[serde(flatten)]
+    pub response: Response,
+    #[serde(default)]
+    pub requires_confirmation: bool,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SelectionConfirmation {
     pub accepted: bool,
@@ -293,8 +303,14 @@ pub struct SelectionCommit {
     pub committed: bool,
 }
 
+impl Request {
+    pub fn forced_start_folder(&self) -> Option<&String> {
+        if self.protocol_version == PICKER_PROTOCOL_VERSION { self.explicit_folder.as_ref() } else { self.folder.as_ref() }
+    }
+}
+
 pub fn requires_legacy_picker_fallback(request: &Request) -> bool {
-    request.protocol_version != PICKER_PROTOCOL_VERSION
+    !matches!(request.protocol_version, 2 | PICKER_PROTOCOL_VERSION)
 }
 
 /// The programs whose Open / Save windows stay Windows' own (issue 371: "a per-app blacklist ... One incompatible app wouldn't
@@ -449,7 +465,7 @@ mod tests {
     #[test]
     fn request_from_an_older_dll_defaults_new_folder_fields() {
         let mut value = serde_json::to_value(Request::default()).unwrap();
-        for field in ["protocol_version", "app_id", "client_guid", "default_folder", "remembered_folder", "system_folder", "clear_client_data", "clear_client_guid", "folder_label"] {
+        for field in ["protocol_version", "app_id", "client_guid", "explicit_folder", "default_folder", "file_name_folder", "remembered_folder", "system_folder", "clear_client_data", "clear_client_guid", "folder_label"] {
             value.as_object_mut().unwrap().remove(field);
         }
         let request: Request = serde_json::from_value(value).unwrap();
@@ -539,6 +555,29 @@ mod tests {
         assert_eq!(remembered_dialog_folder_at(&path, r"C:\Apps\one.exe", Some("{A}")).unwrap(), None);
         assert_eq!(remembered_dialog_folder_at(&path, r"C:\Apps\one.exe", Some("{B}")).unwrap().as_deref(), Some(r"C:\three"));
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn current_requests_keep_a_legacy_hint_distinct_from_an_explicit_folder() {
+        let mut req = Request { protocol_version: PICKER_PROTOCOL_VERSION, folder: Some("legacy-hint".into()), ..Default::default() };
+        assert!(req.forced_start_folder().is_none());
+        req.explicit_folder = Some("explicit".into());
+        assert_eq!(req.forced_start_folder().map(String::as_str), Some("explicit"));
+        req.protocol_version = 2;
+        assert_eq!(req.forced_start_folder().map(String::as_str), Some("legacy-hint"));
+    }
+
+    #[test]
+    fn legacy_answers_are_final_and_new_offers_are_acknowledged() {
+        let response = Response { ok: true, paths: vec!["document.txt".into()], filter_index: 1, windows: false };
+        let legacy: PickerReply = serde_json::from_value(serde_json::to_value(&response).unwrap()).unwrap();
+        assert!(!legacy.requires_confirmation);
+        assert_eq!(legacy.response, response);
+        let offer = PickerReply { response: response.clone(), requires_confirmation: true };
+        let wire = serde_json::to_value(&offer).unwrap();
+        assert_eq!(serde_json::from_value::<Response>(wire.clone()).unwrap(), response);
+        assert_eq!(serde_json::from_value::<PickerReply>(wire).unwrap(), offer);
+        assert!(!requires_legacy_picker_fallback(&Request { protocol_version: 2, ..Request::default() }));
     }
 
     #[test]

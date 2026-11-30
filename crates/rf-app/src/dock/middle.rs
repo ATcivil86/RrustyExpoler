@@ -400,7 +400,7 @@ impl MiddleIsland {
         let native = self.explorer_order.iter().find(|entry| entry.monitor == monitor)
             .or_else(|| self.explorer_order.iter().find(|entry| entry.primary))
             .map_or(&[][..], |entry| entry.apps.as_slice());
-        super::button_order::registered_icons(&mut items, native, rf_win::dock::iconload::has_own_icon_cached);
+        super::button_order::registered_icons(&mut items, native, &self.last_groups, rf_win::dock::iconload::has_own_icon_cached);
         if Self::flat_buttons(cx) {
             if !self.drag_order.is_empty() {
                 let current = super::button_order::keys(&items);
@@ -625,16 +625,18 @@ impl MiddleIsland {
         if let Some(d) = self.drag.as_mut() {
             d.moved(f32::from(at.x) / k, f32::from(at.y) / k, self.last_glass, &self.last_slots, now);
         }
-        self.released(cx);
+        let point = (f32::from(at.x) / k, f32::from(at.y) / k);
+        let inside_start = self.start_hit.is_some_and(|hit| rf_win::dock::empty_spot::contains(hit.icon, point));
+        self.released(inside_start, cx);
     }
 
-    fn released(&mut self, cx: &mut Context<Self>) {
+    fn released(&mut self, inside_start: bool, cx: &mut Context<Self>) {
         self.press_at = None;
         if self.drag.is_some() {
             self.end_drag(true, cx);
         }
         let was_pressed = self.pressed_ix.take().is_some();
-        let was_start_pressed = self.release_start_glyph(self.start_glyph.is_hovered());
+        let was_start_pressed = self.release_start_glyph(inside_start);
         if self.frozen.take().is_some() || was_pressed || was_start_pressed {
             cx.notify();
         }

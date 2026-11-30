@@ -223,20 +223,17 @@ mod com {
                     (None, st.file_name.clone())
                 }
             };
-            let system_folder = if file_dir.is_none() {
-                unsafe { self.real.GetFolder() }.ok().and_then(|item| item_path(&item))
-            } else {
-                None
-            };
-            let folder = st.folder.clone().or_else(|| file_dir.filter(|_| st.default_folder.is_none()));
+            let system_folder = unsafe { self.real.GetFolder() }.ok().and_then(|item| item_path(&item));
             Request {
                 protocol_version: PICKER_PROTOCOL_VERSION,
                 mode,
                 multi: st.options.0 & FOS_ALLOWMULTISELECT.0 != 0,
                 title: st.title.clone(),
                 ok_label: st.ok_label.clone(),
-                folder,
+                folder: st.folder.clone().or_else(|| st.default_folder.clone()).or_else(|| file_dir.clone()).or_else(|| system_folder.clone()),
+                explicit_folder: st.folder.clone(),
                 default_folder: st.default_folder.clone(),
+                file_name_folder: file_dir,
                 remembered_folder: None,
                 system_folder,
                 clear_client_data: false,
@@ -1027,17 +1024,22 @@ mod com {
             let full_file = std::path::PathBuf::from(r"C:\Projects\AE\project.aep");
             d.st.borrow_mut().file_name = full_file.to_string_lossy().into_owned();
             let req = d.request(HWND::default());
-            assert_eq!(req.folder, Some(r"C:\Projects\AE".to_string()));
+            assert_eq!(req.folder.as_deref(), Some(r"C:\Projects\AE"));
+            assert!(req.forced_start_folder().is_none());
+            assert_eq!(req.file_name_folder.as_deref(), Some(r"C:\Projects\AE"));
             assert_eq!(req.file_name, "project.aep");
             let default_dir = r"C:\Projects\Default";
             let explicit_dir = r"C:\Projects\Selected";
             d.st.borrow_mut().default_folder = Some(default_dir.into());
             let req = d.request(HWND::default());
-            assert_eq!(req.folder, None);
+            assert_eq!(req.folder.as_deref(), Some(default_dir));
+            assert!(req.forced_start_folder().is_none());
             assert_eq!(req.default_folder.as_deref(), Some(default_dir));
-            assert_eq!(req.system_folder, None);
+            assert_eq!(req.file_name_folder.as_deref(), Some(r"C:\Projects\AE"));
             d.st.borrow_mut().folder = Some(explicit_dir.into());
-            assert_eq!(d.request(HWND::default()).folder.as_deref(), Some(explicit_dir));
+            let req = d.request(HWND::default());
+            assert_eq!(req.folder.as_deref(), Some(explicit_dir));
+            assert_eq!(req.forced_start_folder().map(String::as_str), Some(explicit_dir));
         }
     }
 

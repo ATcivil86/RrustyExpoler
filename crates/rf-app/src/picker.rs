@@ -17,7 +17,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rf_core::Location;
-use rustyfiles_dialog::proto::{Mode, Request, Response, SelectionCommit, SelectionConfirmation, first_ext, read_msg, write_msg};
+use rustyfiles_dialog::proto::{Mode, PickerReply, Request, Response, SelectionCommit, SelectionConfirmation, first_ext, read_msg, write_msg};
 
 use crate::t;
 use crate::theme::{self, Palette};
@@ -129,7 +129,7 @@ pub fn begin(pipe: String, cx: &mut App) {
             write_msg(&mut f, &Response { ok: false, paths: Vec::new(), filter_index: req.filter_index, windows: true })?;
             return Ok::<_, std::io::Error>(None);
         }
-        if req.folder.is_none() {
+        if req.forced_start_folder().is_none() {
             req.remembered_folder = match rustyfiles_dialog::proto::remembered_dialog_folder(&req.app_id, req.client_guid.as_deref()) {
                 Ok(folder) => folder,
                 Err(_) => {
@@ -168,7 +168,8 @@ fn serve_picker_pipe(
                 return;
             }
             Ok(PickerCommand::Offer(response)) => {
-                if write_msg(&mut pipe, &response).is_err() {
+                let offer = PickerReply { response, requires_confirmation: true };
+                if write_msg(&mut pipe, &offer).is_err() {
                     notify_picker_disconnect(request.owner, &events);
                     return;
                 }
@@ -189,7 +190,7 @@ fn serve_picker_pipe(
                     let _ = write_msg(&mut pipe, &SelectionCommit { committed: false });
                     return;
                 }
-                if let Some(folder) = rustyfiles_dialog::proto::folder_for_confirmed_response(&request, &response, confirmation)
+                if let Some(folder) = rustyfiles_dialog::proto::folder_for_confirmed_response(&request, &offer.response, confirmation)
                     && rustyfiles_dialog::proto::remember_dialog_folder(&request.app_id, request.client_guid.as_deref(), &folder).is_err()
                 {
                     log::warn!("picker folder MRU write failed");
@@ -703,14 +704,14 @@ fn names_text(paths: &[PathBuf]) -> String {
 }
 
 fn start_folder_candidates(req: &Request, pinned: Option<String>) -> Vec<String> {
-    req.folder
-        .clone()
-        .into_iter()
-        .chain(pinned)
-        .chain(req.remembered_folder.clone())
-        .chain(req.system_folder.clone())
-        .chain(req.default_folder.clone())
-        .collect()
+    let remembered = req.remembered_folder.as_ref();
+    let system = req.system_folder.as_ref();
+    let defaults = match (req.file_name_folder.as_ref(), req.default_folder.as_ref()) {
+        (Some(directory), None) => [Some(directory), remembered, system, None],
+        (Some(directory), default) => [remembered, default, Some(directory), system],
+        (None, default) => [remembered, system, default, None],
+    };
+    req.forced_start_folder().into_iter().chain(pinned.iter()).chain(defaults.into_iter().flatten()).cloned().collect()
 }
 
 /// `"a.txt" "b.txt"` or `a.txt` → names.
@@ -1095,6 +1096,20 @@ mod tests {
     fn old_merged_folder_value_is_preserved_as_forced() {
         let request = Request { folder: Some("legacy-folder".into()), remembered_folder: Some("broker-mru".into()), ..Default::default() };
         assert_eq!(start_folder_candidates(&request, None), ["legacy-folder", "broker-mru"]);
+    }
+
+    #[test]
+    fn an_absolute_file_name_keeps_the_pin_and_the_recent_folder_as_fallbacks() {
+        let mut req = Request {
+            file_name_folder: Some("named-dir".into()),
+            remembered_folder: Some("last-dir".into()),
+            system_folder: Some("system-dir".into()),
+            ..Default::default()
+        };
+        let candidates = start_folder_candidates(&req, Some("pinned-dir".into()));
+        assert_eq!(candidates, ["pinned-dir", "named-dir", "last-dir", "system-dir"]);
+        req.default_folder = Some("default-dir".into());
+        assert_eq!(start_folder_candidates(&req, None), ["last-dir", "default-dir", "named-dir", "system-dir"]);
     }
 
     #[test]
