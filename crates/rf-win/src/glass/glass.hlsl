@@ -439,6 +439,6 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
             o = ApplyLens(i, o, pos.xy);
     }
     if (uExt.x > 0.5 && (any(isnan(o)) || any(isinf(o)))) return float4(1, 0, 1, 1);
-    // the window's own opacity (a dock island that is small and half transparent): the colour is premultiplied, so all four channels
+    // the window's own opacity (a dock island that fades out and in): the colour is premultiplied, so all four channels
     return o * uOpt.z;
 }

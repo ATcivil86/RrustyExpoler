@@ -2841,12 +2841,11 @@
  "19595131": "Vytvořit zde zástupce",
  "45a79fa6": "Skrytá cloudová a linuxová místa",
  "bc385a38": "Zkopírovat název",
- "668300b4": "Zmenšit",
  "d1a430c4": "Zobrazit jazyk při jeho změně",
  "b229d62f": "Když se změní jazyk klávesnice (Win+Mezerník, Alt+Shift nebo jakkoli jinak), u textového kurzoru se na okamžik zobrazí zkratka nového jazyka, nebo u ukazatele myši, pokud textový kurzor nelze najít.",
  "371f6a77": "Systémové zvuky",
  "a6eabdbb": "Tlačítko hlasitosti otevře směšovač aplikací",
  "b10b3ed5": "Kliknutí na tlačítko hlasitosti v Docku otevře ovládací centrum s rozbalenou hlasitostí aplikací: každé výstupní zařízení s vlastní úrovní a pod ním aplikace, které na tomto zařízení přehrávají, každá se svou ikonou a vlastní úrovní. Kolečko myši nad tlačítkem dál mění hlasitost systému. Jen když se používá ovládací centrum z rustyfiles.",
  "125e8b42": "Profily",
- "ed1eb628": "Vypnuto: Dock je vždy zobrazen. Skrýt: Dock čeká pod dolním okrajem obrazovky, vysune se, když ukazatel dosáhne dolního okraje, a znovu zmizí, když ho ukazatel opustí; oknům nezabírá žádné místo. Zmenšit: Dock zůstane na místě, zmenší se na čtvrtinu své velikosti a stane se poloprůhledným; do plné velikosti se vrátí, když se ukazatel přiblíží; ani tehdy oknům nezabírá žádné místo."
+ "4ce6c2e0": "Panel Dock čeká pod spodním okrajem obrazovky, zobrazí se, když se ukazatel dostane k tomuto okraji, a zase zmizí, když ho ukazatel opustí. Je-li zapnutý, pro okna nevyhrazuje žádné místo."
 }

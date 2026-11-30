@@ -2841,12 +2841,11 @@
  "19595131": "Crea dreceres aquí",
  "45a79fa6": "Ubicacions del núvol i de Linux amagades",
  "bc385a38": "Copia el nom",
- "668300b4": "Redueix",
  "d1a430c4": "Mostra la llengua quan canvia",
  "b229d62f": "Quan canvia la llengua del teclat (Win+Barra espaiadora, Alt+Shift o de qualsevol altra manera), el nom curt de la nova llengua es mostra un moment al costat del cursor de text, o al costat del punter del ratolí quan no es troba el cursor.",
  "371f6a77": "Sons del sistema",
  "a6eabdbb": "El botó de volum obre el mesclador d’aplicacions",
  "b10b3ed5": "Un clic al botó de volum del Dock obre el centre de control amb els volums de les aplicacions desplegats: cada dispositiu de sortida amb el seu propi nivell i, a sota, les aplicacions que sonen en aquest dispositiu, cadascuna amb la seva icona i el seu propi nivell. La roda del ratolí sobre el botó continua canviant el volum del sistema. Només mentre es fa servir el centre de control de rustyfiles.",
  "125e8b42": "Perfils",
- "ed1eb628": "Desactivat: el Dock es mostra sempre. Amaga: el Dock espera sota la vora inferior de la pantalla, apareix quan el punter arriba a la vora inferior i torna a marxar quan el punter se n’allunya; no pren espai a les finestres. Redueix: el Dock es queda on és, es redueix a una quarta part de la seva mida i es torna mig transparent; torna a la mida completa quan el punter s’hi acosta; tampoc no pren espai a les finestres."
+ "4ce6c2e0": "El Dock queda sota la vora inferior de la pantalla, apareix quan el punter arriba a la vora inferior i torna a amagar-se quan el punter en surt. Quan està activat, no reserva espai per a les finestres."
 }

@@ -30,7 +30,7 @@ pub fn radius_px(scale: f32) -> f32 {
 }
 
 /// The glass options of an island: its own radius, its own corners cut, its own rectangle inside the window (`shape`: x, y, w, h in
-/// device px from the window's top left corner), its opacity (1, but less while the dock is small: `rf_win::dock::mini`) and, only when
+/// device px from the window's top left corner), its opacity (1, but less while the island fades out or in) and, only when
 /// the dock's shadow is switched on (`layout::shadow_on`: the window region is expected to clip it away, see `rf_win::dock::hit`), the
 /// soft shadow around it. The window is bigger than the glass; everything outside the shape is transparent.
 pub fn options(dark: bool, scale: f32, shape: [f32; 4], opacity: f32) -> GlassOptions {
@@ -66,8 +66,8 @@ pub struct IslandGlass {
     /// The dock's "solid background" (`look::plain`): no glass at all, the island paints its own opaque fill. Apart from `hidden`, which
     /// the magnification switches on and off.
     plain: bool,
-    /// How opaque the glass is: 1, but half that while the dock is small (`rf_win::dock::mini`) and between the two while it grows or
-    /// shrinks. Kept like the shape: remembered while the glass is away, sent with every change of the options.
+    /// How opaque the glass is: 1, but less while the island fades out or in. Kept like the shape: remembered while the glass is away,
+    /// sent with every change of the options.
     opacity: f32,
 }
 
@@ -152,7 +152,7 @@ impl IslandGlass {
     }
 
     /// [`IslandGlass::set_shape`] and the glass's opacity (0 to 1) at once, in ONE message to the engine when either is new and while the
-    /// glass runs: a frame of the small dock's motion moves both, and two messages a frame for every island would be two draws.
+    /// glass runs: a frame of a motion that fades the island moves both, and two messages a frame for every island would be two draws.
     pub fn set_frame(&mut self, shape: [f32; 4], opacity: f32) {
         let opacity = opacity.clamp(0.0, 1.0);
         if shape == self.shape && opacity == self.opacity {
@@ -327,7 +327,7 @@ mod tests {
     fn an_island_uses_its_own_radius_and_cuts_its_own_corners() {
         let o = options(true, 1.5, [10.0, 10.0, 300.0, 72.0], 1.0);
         assert!(o.dark);
-        assert_eq!(o.opacity, 1.0, "an island's glass is whole unless the dock is small");
+        assert_eq!(o.opacity, 1.0, "an island's glass is whole unless it fades");
         assert_eq!(o.radius_px, Some(36.0));
         assert!(o.cut_corners);
         assert!(!options(false, 1.0, NO_SHAPE, 1.0).dark);
@@ -420,7 +420,7 @@ mod tests {
         assert!(!o.dark && o.shape == Some(NO_SHAPE));
     }
 
-    /// The opacity of the dock's mini mode is part of the same options as the shape and the tint: none of them undoes another, and a
+    /// The opacity of an island that fades is part of the same options as the shape and the tint: none of them undoes another, and a
     /// glass that is put away keeps the opacity it was told meanwhile for when it comes back.
     #[test]
     fn the_opacity_travels_with_the_shape_and_the_tint() {
@@ -443,7 +443,7 @@ mod tests {
         assert_eq!(g.opacity(), 1.0);
         g.set_frame(g.shape(), -1.0);
         assert_eq!(g.opacity(), 0.0);
-        // both at once, as a frame of the small dock's motion sends them: one value, the same as the two calls make
+        // both at once, as a frame of a fading motion sends them: one value, the same as the two calls make
         g.set_frame([1.0, 2.0, 30.0, 4.0], 0.6);
         let o = g.engine_options();
         assert_eq!((o.shape, o.opacity), (Some([1.0, 2.0, 30.0, 4.0]), 0.6));

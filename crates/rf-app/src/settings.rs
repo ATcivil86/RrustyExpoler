@@ -1305,13 +1305,11 @@ pub struct Settings {
     /// The left and the right island are as tall as the middle one (off: they are lower, as they always were). While the dock is thin
     /// under a maximised window all three are the thin height either way.
     pub dock_side_tall: bool,
-    /// What the dock does while the pointer is away from it (`dock/hide_pref.rs`; still the field and the booleans of the old switch):
-    /// it stays shown (the default); it hides at the bottom of the screen and comes up when the pointer reaches the edge (issue 112),
-    /// reserving no band, so windows use the whole screen; or it stays where it is a quarter of its size and half transparent, grows
-    /// back when the pointer comes near, and reserves no band either (`rf_win::dock::mini`).
-    pub dock_autohide: crate::dock::hide_pref::DockHide,
-    /// With auto-hide or the small dock on: the dock hides (or goes small) only while a window lies where it stands, and comes back up
-    /// when that window is minimised, closed or moved away (off: whenever the pointer leaves it). A user on Discord, 2026-11-20.
+    /// The dock hides at the bottom of the screen and comes up when the pointer reaches the edge (off; issue 112). It reserves no
+    /// band then: windows use the whole screen.
+    pub dock_autohide: bool,
+    /// With auto-hide on: the dock hides only while a window lies where it stands, and comes back up when that window is minimised,
+    /// closed or moved away (off: it hides whenever the pointer leaves it). A user on Discord, 2026-11-20.
     pub dock_autohide_windows: bool,
     /// With auto-hide on: how long the pointer may be away before the dock goes down, in tenths of a second (9 = 0.9 s, as before;
     /// 0 = at once). Pa.One1 on Discord, 2026-12-05: "remove the 1 sec wait after moving cursor away from the taskbar".
@@ -1752,7 +1750,7 @@ impl Default for Settings {
             dock_status_hidden: Vec::new(),
             dock_language_hint: false,
             dock_side_tall: false,
-            dock_autohide: crate::dock::hide_pref::DockHide::Shown,
+            dock_autohide: false,
             dock_autohide_windows: false,
             dock_autohide_delay: 9,
             dock_autohide_slide: false,
@@ -2168,7 +2166,12 @@ impl Settings {
     /// mistyped enum) falls back to its default instead of resetting every setting. Only a
     /// TOML syntax error fails.
     fn parse_lenient(text: &str) -> Result<Settings, toml::de::Error> {
-        let table: toml::Table = toml::from_str(text)?;
+        let mut table: toml::Table = toml::from_str(text)?;
+        // A test build had a third choice for auto-hide and wrote it as a word, `dock_autohide = "mini"` (the dock went small where it
+        // stood instead of below the edge). That dock was out of the way too: it reads as auto-hide, not as the default a wrong value is.
+        if table.get("dock_autohide").and_then(toml::Value::as_str).is_some_and(|v| v.trim().eq_ignore_ascii_case("mini")) {
+            table.insert("dock_autohide".into(), toml::Value::Boolean(true));
+        }
         // (before the loop takes the table apart) a file from before the one switch that has the dock on: which parts does it not name?
         let unnamed: Vec<String> = if matches!(table.get("dock_enabled"), Some(toml::Value::Boolean(true))) && !table.contains_key("dock_one_switch") {
             crate::dock::parts::Part::ALL.iter().map(|p| p.field()).filter(|f| !table.contains_key(*f)).map(str::to_string).collect()
@@ -2940,6 +2943,27 @@ mod dock_tests {
         assert!(!back.dock_own_control_centre);
         assert!(Settings::parse_lenient("dock_own_control_centre = 3
 ").unwrap().dock_own_control_centre, "a wrong value falls back to the default");
+    }
+
+    /// Auto-hide is the switch it always was; a file from the test build with the small dock (`"mini"`) keeps the dock out of the way.
+    #[test]
+    fn auto_hide_is_a_switch_and_the_small_dock_of_a_test_build_reads_as_auto_hide() {
+        assert!(!Settings::default().dock_autohide);
+        assert!(!Settings::parse_lenient("theme = \"dark\"\n").unwrap().dock_autohide, "a file without the setting: off");
+        assert!(!Settings::parse_lenient("dock_autohide = false\n").unwrap().dock_autohide);
+        assert!(Settings::parse_lenient("dock_autohide = true\n").unwrap().dock_autohide);
+        for word in ["\"mini\"", "\"Mini\"", "\" mini \""] {
+            let s = Settings::parse_lenient(&format!("dock_autohide = {word}\nshow_hidden = true\n")).unwrap();
+            assert!(s.dock_autohide && s.show_hidden, "{word}");
+        }
+        // what it saves is the boolean again
+        let back = toml::to_string_pretty(&Settings::parse_lenient("dock_autohide = \"mini\"\n").unwrap()).unwrap();
+        assert!(back.contains("dock_autohide = true"), "{back}");
+        // any other word is a wrong value: the default, and the rest of the file is kept
+        for text in ["\"hide\"", "\"tiny\"", "3"] {
+            let s = Settings::parse_lenient(&format!("dock_autohide = {text}\nshow_hidden = true\n")).unwrap();
+            assert!(!s.dock_autohide && s.show_hidden, "{text}");
+        }
     }
 
     /// The volume symbol opens the mixer only for a user who asked for it: off by default and for a file from before it.

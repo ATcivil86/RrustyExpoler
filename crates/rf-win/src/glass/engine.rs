@@ -2098,7 +2098,7 @@ mod tests {
         assert!(w.dirty && w.stale, "a theme change is a new backdrop pass even with a new shape");
     }
 
-    /// The dock's mini mode eases an island's opacity together with its shape: every step is one draw from the backdrop the window has,
+    /// A dock island that fades eases its opacity together with its shape: every step is one draw from the backdrop the window has,
     /// drawn at the display's rate like a moving shape, and the opacity of the moment is the one the draw is given.
     #[test]
     fn an_opacity_change_is_one_draw_and_the_draw_takes_it() {

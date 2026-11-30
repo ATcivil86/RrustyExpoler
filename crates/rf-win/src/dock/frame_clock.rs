@@ -1,8 +1,8 @@
 //! The clock the dock's motions are drawn on: the moment of the display's frame a view is drawing, not the moment its `render`
 //! happens to run.
 //!
-//! WHY. Every motion of the dock is a pure function of time (`magnify::Presence` for the magnification, the thin dock and the small
-//! dock, `grow::Motion` for a panel growing out of its island, `panel::frame` for a panel's own easing): a view reads the clock in
+//! WHY. Every motion of the dock is a pure function of time (`magnify::Presence` for the magnification and the thin dock,
+//! `grow::Motion` for a panel growing out of its island, `panel::frame` for a panel's own easing): a view reads the clock in
 //! `render` and draws the motion at that moment. GPUI draws its windows once the display's vertical blank has passed (its vsync
 //! thread waits in `DwmFlush` and then invalidates every window), and the display shows each of those frames exactly one refresh
 //! after the one before. But the UI thread paints the windows one after the other and runs what was queued between them (the
@@ -11,8 +11,8 @@
 //! not by one refresh: on a 144 Hz display (6.9 ms a refresh) a paint 0.5 ms after its blank followed by one 4 ms after the next is
 //! a step of 10 ms, and the frame after it a step of 3 ms, each shown 6.9 ms apart. The motion runs ahead and falls behind from one
 //! frame to the next: it is not slow, it is uneven, and the faster the display the larger that share of a refresh. Every window of
-//! the dock read its own moment too, so the side islands of the small dock and the panel's island were not quite at the moment of
-//! the middle island or of the panel drawn for the same refresh.
+//! the dock read its own moment too, so the left island and the panel's island were not quite at the moment of the middle island or
+//! of the panel drawn for the same refresh.
 //!
 //! WHAT IT DOES. [`now`] is the vertical blank the frame being drawn belongs to, on the compositor's own grid
 //! (`DwmGetCompositionTimingInfo`: its last blank and its refresh period, read twice a second and carried forward in between). Every
@@ -338,12 +338,12 @@ mod tests {
         assert_eq!(c.at(777), 777);
     }
 
-    /// The small dock's growth (and the thin dock's, and the magnification's) is a spring: drawn on the frame clock it is fed one
+    /// The thin dock's growth (and the magnification's) is a spring: drawn on the frame clock it is fed one
     /// refresh per frame, and a pointer that leaves in mid growth turns it round without a jump in place or in speed: the frame after
     /// the turn still goes up a little (the speed it had), and no step differs from the one before it by as much as a whole step (a
     /// clock run backwards, as `grow::Motion` turns, would go from the step to minus the step: twice that).
     #[test]
-    fn the_small_dock_turned_round_in_mid_growth_keeps_its_place_and_its_speed() {
+    fn a_growth_turned_round_in_mid_motion_keeps_its_place_and_its_speed() {
         let g = grid();
         let mut c = FrameClock::new();
         c.set_grid(Some(g), 0);

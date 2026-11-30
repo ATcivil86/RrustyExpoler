@@ -169,8 +169,8 @@ pub struct GlassOptions {
     pub shape: Option<[f32; 4]>,
     /// A soft shadow outside the shape, drawn in the same pass (`None`: none, and no cost). Only meaningful with a `shape`.
     pub shadow: Option<Shadow>,
-    /// How opaque the whole glass is, 0 to 1 (1: as always). The picture is the same, every pixel of it is multiplied: the dock's islands
-    /// are half transparent while they are small (`dock::mini`). Changing it alone is as cheap as moving the shape, so it can be eased.
+    /// How opaque the whole glass is, 0 to 1 (1: as always). The picture is the same, every pixel of it is multiplied: a dock island fades
+    /// out and in with it. Changing it alone is as cheap as moving the shape, so it can be eased.
     pub opacity: f32,
 }
 

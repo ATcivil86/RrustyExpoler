@@ -2841,12 +2841,11 @@
  "19595131": "Skapa genvägar här",
  "45a79fa6": "Dolda moln- och Linux-platser",
  "bc385a38": "Kopiera namn",
- "668300b4": "Krymp",
  "d1a430c4": "Visa språket när det ändras",
  "b229d62f": "När tangentbordsspråket ändras (Win+Blanksteg, Alt+Skift eller på något annat sätt) visas det nya språkets korta namn en stund bredvid textmarkören, eller bredvid muspekaren när markören inte går att hitta.",
  "371f6a77": "Systemljud",
  "a6eabdbb": "Volymknappen öppnar appmixern",
  "b10b3ed5": "Ett klick på volymknappen i Dock öppnar kontrollcentret med appvolymerna utfällda: varje utgångsenhet med sin egen nivå och under den apparna som spelar upp på den enheten, var och en med sin ikon och sin egen nivå. Mushjulet över knappen ändrar fortfarande systemvolymen. Bara när rustyfiles kontrollcenter används.",
  "125e8b42": "Profiler",
- "ed1eb628": "Av: Dock visas alltid. Dölj: Dock väntar nedanför skärmens nederkant, kommer upp när pekaren når nederkanten och försvinner igen när pekaren lämnar den; den reserverar inget utrymme för fönster. Krymp: Dock stannar där den är, krymper till en fjärdedel av sin storlek och blir halvgenomskinlig; den växer tillbaka till full storlek när pekaren kommer nära; den reserverar inte heller något utrymme för fönster."
+ "4ce6c2e0": "Docken väntar under skärmens nederkant, visas när pekaren når nederkanten och döljs igen när pekaren lämnar den. När den är på tar den ingen plats för fönstren."
 }

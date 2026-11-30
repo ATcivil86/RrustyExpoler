@@ -333,7 +333,7 @@ fn show_now(key: String, started: Instant, cx: &mut App) {
     let probe_took = probe_started.elapsed();
     // Never taller than the room above the dock: a layout that would not fit has its boxes capped (the rows are not cut off).
     // a small step over the glass, clear of the grown icon (`preview::preview_gap`). The glass is the island's FULL glass at rest, also
-    // while a thin or a small dock is growing back: the pointer on the island grows it, and the preview opens over the dock it grows into.
+    // while a thin dock is growing back: the pointer on the island grows it, and the preview opens over the dock it grows into.
     let gap = preview::preview_gap(info.reach, host::size_on(host::active(cx), cx));
     let layout = preview::layout_in(&sources, work.width() as f32 / scale, if host::vertical(cx) { work.height() as f32 / scale } else { preview::room_above(glass.top, scale, gap, work) });
     let size = layout.size();

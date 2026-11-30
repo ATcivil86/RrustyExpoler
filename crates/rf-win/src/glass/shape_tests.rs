@@ -381,7 +381,7 @@ fn a_shape_that_is_the_whole_window_is_the_plain_glass() {
     }
 }
 
-/// The window's opacity (the dock's mini islands): every pixel of the picture, glass and shadow, is the same picture multiplied, and an
+/// The window's opacity (a dock island that fades): every pixel of the picture, glass and shadow, is the same picture multiplied, and an
 /// opacity of 1 is the glass as it always was, to the bit.
 #[test]
 fn a_faded_glass_is_the_same_picture_let_through() {

@@ -2841,12 +2841,11 @@
  "19595131": "Criar atalhos aqui",
  "45a79fa6": "Locais na nuvem e Linux ocultos",
  "bc385a38": "Copiar nome",
- "668300b4": "Encolher",
  "d1a430c4": "Mostrar o idioma quando muda",
  "b229d62f": "Quando o idioma do teclado muda (Win+Espaço, Alt+Shift ou de qualquer outra forma), o nome abreviado do novo idioma aparece durante um momento junto ao cursor de texto, ou junto ao ponteiro do rato quando não é possível encontrar o cursor.",
  "371f6a77": "Sons do sistema",
  "a6eabdbb": "Botão de volume abre o misturador de aplicações",
  "b10b3ed5": "Um clique no botão de volume do Dock abre o centro de controlo com os volumes das aplicações à vista: cada dispositivo de saída com o seu próprio nível e, por baixo, as aplicações que reproduzem nesse dispositivo, cada uma com o seu ícone e o seu próprio nível. A roda do rato sobre o botão continua a alterar o volume do sistema. Apenas enquanto o centro de controlo do rustyfiles estiver em uso.",
  "125e8b42": "Perfis",
- "ed1eb628": "Desativado: o Dock é sempre mostrado. Ocultar: o Dock espera abaixo do limite inferior do ecrã, sobe quando o ponteiro chega ao limite inferior e volta a desaparecer quando o ponteiro sai dele; não reserva espaço para as janelas. Encolher: o Dock fica onde está, encolhe para um quarto do tamanho e fica semitransparente; volta ao tamanho total quando o ponteiro se aproxima; também não reserva espaço para as janelas."
+ "4ce6c2e0": "O Dock fica abaixo da margem inferior do ecrã, surge quando o ponteiro chega à margem inferior e volta a ocultar-se quando o ponteiro a abandona. Enquanto estiver ativado, não reserva espaço para as janelas."
 }

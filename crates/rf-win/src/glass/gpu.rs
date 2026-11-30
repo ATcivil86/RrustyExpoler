@@ -160,8 +160,7 @@ impl Look {
     }
 
     /// This look drawn at `opacity` (0 to 1; what is not a number is the whole glass): the picture the shader made, every pixel of it
-    /// multiplied, so the glass keeps its optics and only lets more of what is behind it through. The dock's mini mode is its user
-    /// (`rf_win::dock::mini`): half transparent while small.
+    /// multiplied, so the glass keeps its optics and only lets more of what is behind it through (a dock island fading out and in).
     pub(super) fn faded(self, opacity: f32) -> Look {
         Look { opacity: if opacity.is_nan() { 1.0 } else { opacity.clamp(0.0, 1.0) }, ..self }
     }

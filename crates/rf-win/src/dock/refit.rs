@@ -1,12 +1,12 @@
 //! After the work area changes, the maximised windows that laid themselves out for the old one are asked to measure their frame again.
 //!
-//! WHY. The dock changes the work area: it hides Windows' taskbar when it starts, reserves its band or none (auto-hide, the mini
-//! dock), and gives the taskbar back when it stops. Windows then resizes every maximised window to the new work area, and most programs
-//! follow. Some that draw their own title bar do not: they answer the resize with the frame they computed for the OLD work area and lay
-//! their contents under the window's invisible borders, cut off at every edge, until they are maximised again. Seen on a user's PC
-//! with Telegram (Qt): a client area of 2576 x 1456 in a visible frame of 2560 x 1440, after the dock started. One
-//! `SWP_FRAMECHANGED` (the program is asked for `WM_NCCALCSIZE` again, nothing is moved or resized) set it right, without the flicker of
-//! maximising it again; the same was measured right after a work area change.
+//! WHY. The dock changes the work area: it hides Windows' taskbar when it starts, reserves its band or none (auto-hide), and gives the
+//! taskbar back when it stops. Windows then resizes every maximised window to the new work area, and most programs follow. Some that
+//! draw their own title bar do not: they answer the resize with the frame they computed for the OLD work area and lay their contents
+//! under the window's invisible borders, cut off at every edge, until they are maximised again. Seen on a user's PC with Telegram
+//! (Qt): a client area of 2576 x 1456 in a visible frame of 2560 x 1440, after the dock started. One `SWP_FRAMECHANGED` (the program
+//! is asked for `WM_NCCALCSIZE` again, nothing is moved or resized) set it right, without the flicker of maximising it again; the same
+//! was measured right after a work area change.
 //!
 //! WHAT IS TOUCHED. Only a visible maximised window of another process whose client area is bigger than its visible frame
 //! ([`overflows`]): a window that is right is left alone. The call is asynchronous (`SWP_ASYNCWINDOWPOS`), so a program that hangs does
