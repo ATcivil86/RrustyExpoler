@@ -375,14 +375,16 @@ pub fn mixer_rows(sessions: Vec<(String, MixerApp)>) -> Vec<(String, MixerApp)> 
     out
 }
 
-/// The mixer's sections: every device with the rows that play on it, the default device first and the others by name. A row of a
-/// device that is not in the list (it went while it was read) is left out.
+/// The mixer's sections: the default device and every other device a program plays on, each with its rows, the default device first
+/// and the others by name. Another device with nothing but the system's own sounds (a monitor's speakers Windows keeps ready) is left
+/// out, as is a row of a device that is not in the list (it went while it was read).
 pub fn mixer_devices(mut devices: Vec<MixerDevice>, rows: Vec<(String, MixerApp)>) -> Vec<MixerDevice> {
     for (device, app) in rows {
         if let Some(d) = devices.iter_mut().find(|d| d.id == device) {
             d.apps.push(app);
         }
     }
+    devices.retain(|d| d.default || d.apps.iter().any(|a| !a.system));
     devices.sort_by_key(|d| (!d.default, d.name.to_lowercase()));
     devices
 }
@@ -552,15 +554,23 @@ mod tests {
     #[test]
     fn the_default_device_leads_the_mixer_and_the_others_follow_by_name() {
         let dev = |id: &str, name: &str, default: bool| MixerDevice { id: id.into(), name: name.into(), default, level: Level { volume: 0.5, muted: false }, apps: Vec::new() };
-        let devices = vec![dev("tv", "LG TV (NVIDIA High Definition Audio)", false), dev("hp", "Hoparlör (Realtek)", true), dev("bt", "AirPods", false)];
-        let rows = mixer_rows(vec![on("hp", "chrome", 40, false), on("bt", "Spotify", 80, false), on("bt", "chrome", 20, false), on("gone", "vlc", 100, false)]);
+        let devices = vec![
+            dev("tv", "LG TV (NVIDIA High Definition Audio)", false),
+            dev("hp", "Hoparlör (Realtek)", true),
+            dev("bt", "AirPods", false),
+            dev("mon", "GO27Q24 (AMD High Definition Audio)", false),
+        ];
+        let mut system = on("mon", "", 90, false);
+        system.1.system = true;
+        let rows = mixer_rows(vec![on("hp", "chrome", 40, false), on("bt", "Spotify", 80, false), on("bt", "chrome", 20, false), on("gone", "vlc", 100, false), system]);
         let out = mixer_devices(devices, rows);
         let ids: Vec<&str> = out.iter().map(|d| d.id.as_str()).collect();
-        assert_eq!(ids, ["hp", "bt", "tv"]);
+        assert_eq!(ids, ["hp", "bt"], "another device with no program on it, or only the system's sounds, is left out");
         let apps = |i: usize| out[i].apps.iter().map(|a| a.name.as_str()).collect::<Vec<_>>();
         assert_eq!(apps(0), ["chrome"]);
         assert_eq!(apps(1), ["chrome", "Spotify"], "a device's programs by name, as before");
-        assert!(apps(2).is_empty(), "a device nothing plays on still has its section and its own slider");
+        let quiet = mixer_devices(vec![dev("hp", "Hoparlör (Realtek)", true)], Vec::new());
+        assert_eq!(quiet.len(), 1, "the default device keeps its section and its own slider with nothing playing");
         assert!(out.iter().all(|d| d.apps.iter().all(|a| a.name != "vlc")), "a device that went while it was read takes its rows with it");
         assert!(mixer_devices(Vec::new(), Vec::new()).is_empty());
     }

@@ -1797,7 +1797,7 @@ impl CcView {
         (self.detail_head(t!("Çıkış aygıtları").to_string(), None, look, cx), rows)
     }
 
-    /// The mixer: a section for every output device in use, as in EarTrumpet's flyout (its name, its own slider), and under it every
+    /// The mixer: a section for the default device and every other one a program plays on, as in EarTrumpet's flyout (its name, its own slider), and under it every
     /// program that plays on that device with a slider for its own level there (Windows' volume mixer, here), then Windows' own page
     /// for it. It has a button of its own on the sound card: under the output devices, where it first stood, it was two clicks and a
     /// scroll away (issue 22: "Is it possible to make selection of sound apps more comfortable? with one click").
