@@ -517,7 +517,7 @@ fn open_waiting(cx: &mut App) {
 }
 
 pub(super) fn grown_content(id: PanelId, window: Rect, panel: Rect, side: Side) -> Rect {
-    if id == PanelId::CONTROL_CENTRE {
+    if matches!(id, PanelId::CONTROL_CENTRE | NOTIFICATIONS) {
         grow_panels::content_rect_full_width(window, panel)
     } else {
         grow_panels::content_rect_in(window, panel, Corner::from(side), id != OVERFLOW)
@@ -1031,6 +1031,26 @@ pub fn shutdown(cx: &mut App) {
     let p = cx.remove_global::<PanelHost>();
     for s in &p.slots {
         s.hooks.remove(cx);
+    }
+}
+
+#[cfg(test)]
+mod expanded_panel_tests {
+    use super::*;
+
+    #[test]
+    fn notifications_and_quick_settings_fill_the_expanded_row_on_each_monitor() {
+        for (left, glass_width, scale) in [(0, 1116, 2.0_f32), (-700, 680, 1.25_f32)] {
+            let glass = Rect::from_xywh(left, 120, glass_width, 540);
+            for (panel_id, preferred_width) in [(NOTIFICATIONS, 380.0), (PanelId::CONTROL_CENTRE, 360.0)] {
+                let width = (preferred_width * scale).round() as i32;
+                let panel = Rect::from_xywh(glass.right - width, 130, width, 410);
+                assert_eq!(grown_content(panel_id, glass, panel, Side::Right), Rect::from_xywh(left, 130, glass_width, 410));
+            }
+            let overflow_width = (232.0 * scale).round() as i32;
+            let overflow = Rect::from_xywh(glass.right - overflow_width, 130, overflow_width, 180);
+            assert_eq!(grown_content(OVERFLOW, glass, overflow, Side::Right), overflow);
+        }
     }
 }
 
