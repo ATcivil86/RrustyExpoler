@@ -55,7 +55,7 @@ pub use more::{CALENDAR, NOTIFICATIONS, init_extra, toggle_calendar_on, toggle_n
 // The overflow panel of the tray strip (its slot and hooks are in `tray_panel.rs`, a child module for the same reason).
 #[path = "tray_panel.rs"]
 mod tray_panel;
-pub use tray_panel::{OVERFLOW, overflow_rect, toggle_overflow_from_keyboard_on, toggle_overflow_on};
+pub use tray_panel::{OVERFLOW, overflow_monitor, overflow_rect, toggle_overflow_from_keyboard_on, toggle_overflow_on};
 // The safe-removal panel (its slot and hooks are in `eject_panel.rs`, a child module for the same reason).
 #[path = "eject_panel.rs"]
 mod eject_panel;

@@ -133,11 +133,11 @@ fn create(id: PanelId, mon: MonId, cx: &mut App) -> bool {
     if id == super::eject_panel::EJECT {
         return super::eject_panel::create(mon, cx);
     }
-    let Some((scale, _)) = host::monitor_work(cx) else { return false };
-    let Some(near) = host::visible_glass_rect(Kind::Right, cx) else { return false };
+    let Some((scale, _)) = host::monitor_work_on(mon, cx) else { return false };
+    let Some(near) = host::visible_glass_rect_on(mon, Kind::Right, cx) else { return false };
     // (the tone of the clock's and the bell's panel is the right island's)
-    let Some(island) = panel(cx).and_then(|p| p.right_island.clone()) else { return false };
-    let display = cx.primary_display().map(|d| d.id());
+    let Some(island) = host::right_island_on(mon, cx).map(|right| right.read(cx).island_glass()) else { return false };
+    let display = host::right_display_on(mon, cx);
     if id == CALENDAR {
         let isl = island.clone();
         let Some(handle) = open_hidden(cal_view::size(), display, near, scale, move |window, cx| CalView::new(isl, window, cx), cx) else { return false };

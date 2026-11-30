@@ -285,9 +285,10 @@ pub fn without_seconds(pattern: &str) -> String {
         let prefix = &formatted[..seconds.start];
         let suffix = &formatted[seconds.end..];
         let punctuation = |text: &str| !text.chars().any(char::is_alphanumeric);
-        let start = time_field(prefix, 'm')
-            .filter(|minutes| punctuation(&prefix[minutes.end..]))
-            .map_or_else(|| prefix.trim_end().len(), |minutes| minutes.end);
+        let preceding_field = ['m', 'h', 'H'].into_iter().filter_map(|field| time_field(prefix, field)).max_by_key(|span| span.end);
+        let start = preceding_field
+            .filter(|span| punctuation(&prefix[span.end..]))
+            .map_or_else(|| prefix.trim_end().len(), |span| span.end);
         let end = if start == 0 {
             time_field(suffix, 'm')
                 .filter(|minutes| punctuation(&suffix[..minutes.start]))
@@ -559,6 +560,7 @@ mod tests {
         assert_eq!(with_seconds("h:mm 's o''clock' tt"), "h:mm:ss 's o''clock' tt");
         assert_eq!(with_seconds("hh'.'m tt"), "hh'.'m'.'ss tt");
         assert_eq!(without_seconds("H:mm:ss"), "H:mm");
+        assert_eq!(without_seconds("hh:ss tt"), "hh tt");
         assert_eq!(without_seconds("h.mm.ss tt"), "h.mm tt");
         assert_eq!(without_seconds("h:mm 's o''clock' tt"), "h:mm 's o''clock' tt");
         assert_eq!(without_seconds("tt hh'.'m'.'ss"), "tt hh'.'m");

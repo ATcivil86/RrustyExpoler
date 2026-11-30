@@ -89,6 +89,11 @@ pub fn toggle_overflow_from_keyboard_on(mon: MonId, previous: isize, cx: &mut Ap
     toggle_overflow_on(mon, cx);
 }
 
+pub fn overflow_monitor(cx: &App) -> Option<MonId> {
+    let panel = panel(cx)?;
+    (panel.open == Some(OVERFLOW)).then(|| host::active(cx))
+}
+
 /// Where the overflow panel's own content is on the screen (device px, the client area) while it is open; `None` while it is closed or
 /// easing out. (When the panel has grown out of the island the window is the whole glass, with the island's row; the icons' cells are
 /// counted from the content's rectangle.)

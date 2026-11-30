@@ -421,10 +421,11 @@ fn after_change(cx: &mut App) {
             });
         }
     }
-    if overflow_rect(cx).is_some() {
-        let open_mon = host::active(cx);
-        let layout_present = cx.try_global::<TrayState>().is_some_and(|state| state.monitor_layouts.contains_key(&open_mon));
-        if gone || !layout_present {
+    if let Some(open_mon) = super::panel::overflow_monitor(cx) {
+        let close_panel = cx
+            .try_global::<TrayState>()
+            .is_none_or(|state| should_close_overflow(gone, open_mon, &state.monitor_layouts));
+        if close_panel {
             // the host went away under an open panel
             super::panel::close(CloseCause::LayoutChanged, cx);
         } else {
@@ -490,6 +491,10 @@ fn monitor_layout_for(
 
 fn current_dock_unit(scale: f32, size: f32) -> f32 {
     (scale.max(0.01) * size.max(0.01)).max(0.01)
+}
+
+fn should_close_overflow(gone: bool, mon: host::MonId, layouts: &HashMap<host::MonId, MonitorLayout>) -> bool {
+    gone || !layouts.contains_key(&mon)
 }
 
 /// What a refresh does.
@@ -591,7 +596,7 @@ fn source_rect_on(mon: host::MonId, src: Source, cx: &App) -> Option<Rect> {
         Source::Chevron => layout.lay.chevron.then(|| ts::chevron_rect(glass, layout.unit, layout.lay.visible.len())),
         Source::Overflow(k) => {
             // the overflow panel is a window of its own: its cells are in the monitor's scale, not the dock's size
-            if host::active(cx) != mon {
+            if super::panel::overflow_monitor(cx) != Some(mon) {
                 return None;
             }
             let panel = overflow_rect(cx)?;
@@ -651,7 +656,10 @@ pub fn report_rects(cx: &App) {
     let Some(snap) = &st.snap else { return };
     let Some(home) = monitor_layout(st, host::MonId::HOME) else { return };
     let Some((glass, unit)) = glass_and_unit(cx) else { return };
-    let open_panel = overflow_rect(cx).and_then(|panel| monitor_layout(st, host::active(cx)).map(|layout| (host::active(cx), layout, panel)));
+    let open_panel = overflow_rect(cx).and_then(|panel| {
+        let mon = super::panel::overflow_monitor(cx)?;
+        monitor_layout(st, mon).map(|layout| (mon, layout, panel))
+    });
     let rects = reported_rects(snap, home, glass, unit, open_panel);
     if SENT.with(|s| s.borrow_mut().changed(&rects)) {
         tray_source::report_icon_rects(&rects);
@@ -1077,7 +1085,7 @@ fn drop_target_at(cursor: (i32, i32), cx: &App) -> Option<(host::MonId, DropTarg
     let st = cx.try_global::<TrayState>()?;
     let layout = monitor_layout(st, mon)?;
     let (glass, unit) = glass_and_unit_on(mon, cx)?;
-    let overflow = (host::active(cx) == mon).then(|| overflow_rect(cx)).flatten();
+    let overflow = (super::panel::overflow_monitor(cx) == Some(mon)).then(|| overflow_rect(cx)).flatten();
     Some((mon, ts::drop_target(&Geometry { glass, scale: unit, visible: layout.lay.visible.len(), chevron: layout.lay.chevron, overflow }, cursor)))
 }
 
@@ -1312,7 +1320,8 @@ mod tests {
     // (not `super::*`: that would bring in the toolkit's own `test` attribute, which shadows the standard one)
     use super::{
         Arrangement, Arc, Dest, Drag, DropTarget, HashMap, IconKey, Instant, Keyboard, Layout, MonitorLayout, Mutex, Source, StableId,
-        TrayOrder, TrayState, current_dock_unit, monitor_layout_for, reported_rects, rules, source_rect_in, to_image, tray_source, ts,
+        TrayOrder, TrayState, current_dock_unit, monitor_layout_for, reported_rects, rules, should_close_overflow, source_rect_in,
+        to_image, tray_source, ts,
     };
 
     #[test]
@@ -1483,7 +1492,7 @@ mod tests {
         let hidden = vec![false; ordered.len()];
         let primary = monitor_layout_for(&ordered, &hidden, 1920.0, 1080.0, 1.0, 1.0, 500.0);
         let secondary = monitor_layout_for(&ordered, &hidden, 1280.0, 2160.0, 2.0, 2.0, 600.0);
-        assert_eq!(current_dock_unit(2.0, 0.8), 1.6);
+        assert!((current_dock_unit(2.0, 0.8) - 1.6).abs() < 0.0001);
         assert!(primary.lay.visible.len() > secondary.lay.visible.len());
         assert!(secondary.lay.overflow.len() > primary.lay.overflow.len());
 
@@ -1536,6 +1545,21 @@ mod tests {
         let panel_index = home.lay.overflow.iter().position(|index| *index == icon_index).unwrap();
         let actual_cell = source_rect_in(&home, Source::Overflow(panel_index), home_glass, Some(home_panel)).unwrap();
         assert_eq!(home_open[icon_index].1, actual_cell);
+    }
+
+    #[test]
+    fn an_open_overflow_closes_when_its_monitor_layout_is_removed() {
+        let home = MonitorLayout {
+            lay: Layout::default(),
+            strip_limit: ts::strip_limit(1920.0),
+            limits: ts::OvfLimits::for_work(1920.0, 1080.0),
+            scale: 1.0,
+            unit: 1.0,
+        };
+        let layouts = HashMap::from([(super::host::MonId::HOME, home)]);
+        assert!(!should_close_overflow(false, super::host::MonId::HOME, &layouts));
+        assert!(should_close_overflow(false, super::host::MonId(1), &layouts));
+        assert!(should_close_overflow(true, super::host::MonId::HOME, &layouts));
     }
 
     #[test]
