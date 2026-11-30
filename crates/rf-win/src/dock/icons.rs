@@ -412,6 +412,8 @@ mod tests {
         assert!(rb.data.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
         let dl = icon_bgra(&super::super::model::Place::Downloads.icon_source(), 56).unwrap();
         assert!(dl.data.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
+        let tm = icon_bgra(&super::super::model::Place::TaskManager.icon_source(), 56).unwrap();
+        assert!(tm.data.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
     }
 
     #[test]

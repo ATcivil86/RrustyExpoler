@@ -14133,5 +14133,17 @@
   "key": "Sağ tık menüsünde yönetici olarak çalıştırma, yeni sekmede açma, sola döndürme ve diğer panele taşıma, ana komutun satırının solunda küçük bir düğmedir. Kapalıyken her biri ayrı bir satırdır.",
   "tr": "Sağ tık menüsünde yönetici olarak çalıştırma, yeni sekmede açma, sola döndürme ve diğer panele taşıma, ana komutun satırının solunda küçük bir düğmedir. Kapalıyken her biri ayrı bir satırdır.",
   "en": "In the right-click menu, running as administrator, opening in a new tab, turning left and moving to the other pane are small buttons at the left of their main command's row. Off, each is a row of its own."
+ },
+ {
+  "id": "e30fefd3",
+  "key": "Görev Yöneticisi'ni dock'ta göster",
+  "tr": "Görev Yöneticisi'ni dock'ta göster",
+  "en": "Show Task Manager in the Dock"
+ },
+ {
+  "id": "67d4e73d",
+  "key": "Orta adanın sonuna bir Görev Yöneticisi simgesi eklenir.",
+  "tr": "Orta adanın sonuna bir Görev Yöneticisi simgesi eklenir.",
+  "en": "A Task Manager icon is added to the end of the middle island."
  }
 ]

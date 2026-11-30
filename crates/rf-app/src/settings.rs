@@ -1005,6 +1005,8 @@ pub struct Settings {
     pub dock_pins_left: bool,
     /// The middle island without the Recycle Bin and Downloads (off; a Discord request, 2026-11-28).
     pub dock_hide_places: bool,
+    /// Task Manager shown in the middle island beside the places (off).
+    pub dock_show_task_manager: bool,
     /// A line between the pinned apps and the running ones that are not pinned (off; the same request).
     pub dock_running_divider: bool,
     /// The dock's springs swing a little past their target and back (off): the icons' growth as the pointer comes in, an icon's
@@ -1350,6 +1352,7 @@ impl Default for Settings {
             dock_labels: false,
             dock_pins_left: false,
             dock_hide_places: false,
+            dock_show_task_manager: false,
             dock_running_divider: false,
             dock_lively: false,
             dock_lock_icons: false,
@@ -2346,11 +2349,13 @@ dock_own_notifications = 3
 
     #[test]
     fn the_dock_settings_round_trip() {
-        let s = Settings { dock_enabled: true, dock_reserve: false, dock_weather_city: "Erzincan".into(), ..Default::default() };
+        let s = Settings { dock_enabled: true, dock_reserve: false, dock_show_task_manager: true, dock_weather_city: "Erzincan".into(), ..Default::default() };
         let text = toml::to_string_pretty(&s).unwrap();
         let back = Settings::parse_lenient(&text).unwrap();
         assert!(back.dock_enabled);
         assert!(!back.dock_reserve);
+        assert!(back.dock_show_task_manager);
+        assert!(!Settings::default().dock_show_task_manager);
         assert_eq!(back.dock_weather_city, "Erzincan");
     }
 
