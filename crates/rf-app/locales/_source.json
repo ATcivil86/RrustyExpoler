@@ -14129,10 +14129,6 @@
   "en": "Off, the commands needed less often (Duplicate, Programs using it, Delete permanently, Create shortcut, alias, disk usage…) come with Shift held: Shift+right click or Shift+F10."
  },
  {
-  "id": "e9d341f7",
-  "key": "Sağ tık menüsünde yönetici olarak çalıştırma, yeni sekmede açma, sola döndürme ve diğer panele taşıma, ana komutun satırının solunda küçük bir düğmedir. Kapalıyken her biri ayrı bir satırdır.",
-  "tr": "Sağ tık menüsünde yönetici olarak çalıştırma, yeni sekmede açma, sola döndürme ve diğer panele taşıma, ana komutun satırının solunda küçük bir düğmedir. Kapalıyken her biri ayrı bir satırdır.",
-  "en": "In the right-click menu, running as administrator, opening in a new tab, turning left and moving to the other pane are small buttons at the left of their main command's row. Off, each is a row of its own.",
   "id": "81f4232c",
   "key": "Masaüstündeyken Dock'u gizle",
   "tr": "Masaüstündeyken Dock'u gizle",
@@ -14227,5 +14223,23 @@
   "key": "Camın üstüne temanın kendi rengi bir tabaka olarak serilir: hareketli ya da dağınık bir duvar kâğıdında simgeler ve yazılar daha rahat okunur. Adalar ve Başlat, denetim merkezi gibi paneller aynı tabakayı alır. \"Düz arka plan\" bunun son noktasıdır.",
   "tr": "Camın üstüne temanın kendi rengi bir tabaka olarak serilir: hareketli ya da dağınık bir duvar kâğıdında simgeler ve yazılar daha rahat okunur. Adalar ve Başlat, denetim merkezi gibi paneller aynı tabakayı alır. \"Düz arka plan\" bunun son noktasıdır.",
   "en": "A layer of the theme's own tone is laid over the glass, so icons and text read better on a busy or moving wallpaper. The islands and the panels (Start, the control centre...) get the same layer. \"Solid background\" is its end point."
+ },
+ {
+  "id": "e9d341f7",
+  "key": "Sağ tık menüsünde yönetici olarak çalıştırma, yeni sekmede açma, sola döndürme ve diğer panele taşıma, ana komutun satırının solunda küçük bir düğmedir. Kapalıyken her biri ayrı bir satırdır.",
+  "tr": "Sağ tık menüsünde yönetici olarak çalıştırma, yeni sekmede açma, sola döndürme ve diğer panele taşıma, ana komutun satırının solunda küçük bir düğmedir. Kapalıyken her biri ayrı bir satırdır.",
+  "en": "In the right-click menu, running as administrator, opening in a new tab, turning left and moving to the other pane are small buttons at the left of their main command's row. Off, each is a row of its own."
+ },
+ {
+  "id": "fbfa5b34",
+  "key": "Dock tek çubuk olsun",
+  "tr": "Dock tek çubuk olsun",
+  "en": "Dock as one straight bar"
+ },
+ {
+  "id": "ede0d5fb",
+  "key": "Üç ada birleşir: aralarında boşluk kalmaz, köşeler keskindir ve hepsi aynı yükseklikte tek bir düz çizgi olur. Kapalıyken üç ayrı ada.",
+  "tr": "Üç ada birleşir: aralarında boşluk kalmaz, köşeler keskindir ve hepsi aynı yükseklikte tek bir düz çizgi olur. Kapalıyken üç ayrı ada.",
+  "en": "The three islands join: no gap is left between them, the corners are square and all have the same height, one straight line. Off: three separate islands."
  }
 ]

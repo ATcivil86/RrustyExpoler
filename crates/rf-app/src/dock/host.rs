@@ -97,6 +97,8 @@ pub struct Prefs {
     pub pins_left: bool,
     /// The side islands are as tall as the middle one.
     pub side_tall: bool,
+    /// The three islands as one straight bar (they touch, square corners; `layout::islands_bar`).
+    pub bar: bool,
     /// The right island's own buttons: their order and the hidden ones (the island draws them from the settings; kept here to see a change).
     pub status: [Vec<String>; 2],
     /// The left island's search: a field, a button, or none.
@@ -119,12 +121,13 @@ impl Prefs {
             all_monitors: s.dock_all_monitors,
             apps_where: s.dock_apps_where,
             pins_left: s.dock_pins_left,
-            side_tall: s.dock_side_tall,
+            side_tall: s.dock_side_tall || s.dock_bar,
+            bar: s.dock_bar,
             status: [s.dock_status_order.clone(), s.dock_status_hidden.clone()],
             search: s.dock_search,
             autohide: s.dock_autohide,
             opaque: s.dock_opaque || s.dock_performance,
-            radius: s.dock_corner_radius,
+            radius: if s.dock_bar { 0 } else { s.dock_corner_radius },
         }
     }
 
@@ -163,7 +166,7 @@ pub fn changes(old: &Prefs, new: &Prefs) -> Changes {
         monitors: old.all_monitors != new.all_monitors,
         apps: old.apps_where != new.apps_where || old.pins_left != new.pins_left,
         // (a new corner radius: the islands' windows take new regions and their glass new corners, as when their height changes)
-        side: old.side_tall != new.side_tall || old.radius != new.radius,
+        side: old.side_tall != new.side_tall || old.bar != new.bar || old.radius != new.radius,
         status: old.status != new.status,
         search: old.search != new.search,
         autohide: old.autohide != new.autohide,
@@ -378,7 +381,7 @@ impl Host {
     /// The layout for a dock's display as it is now.
     fn compute_geo(&self, dock: &Dock) -> Option<Geo> {
         let (mon, area) = self.area_of(dock)?;
-        Some(geo_for(&mon, area, dock.widths, fitted_factor(self.prefs.size, &mon), self.prefs.side_tall))
+        Some(geo_for(&mon, area, dock.widths, fitted_factor(self.prefs.size, &mon), self.prefs.side_tall, self.prefs.bar))
     }
 
     /// The scale and the size factor a dock is drawn at.
@@ -416,10 +419,10 @@ impl Host {
 /// length of the layout is a number of dock units, so the layout is given the unit (the monitor's scale times the size) where it used
 /// to be given the monitor's scale: the one place the size enters.
 /// `side_tall`: the side islands are as tall as the middle one (the setting); the layout then gives them that height at rest.
-fn geo_for(mon: &MonitorInfo, area: Rect, widths: Widths, size: f32, side_tall: bool) -> Geo {
+fn geo_for(mon: &MonitorInfo, area: Rect, widths: Widths, size: f32, side_tall: bool, bar: bool) -> Geo {
     let scale = mon.scale();
     let unit = rf_win::dock::size::unit(scale, size);
-    let islands = layout::islands_with(area, unit, widths, layout::side_height(side_tall));
+    let islands = if bar { layout::islands_bar(area, unit, widths) } else { layout::islands_with(area, unit, widths, layout::side_height(side_tall)) };
     Geo { scale, unit, islands, placements: layout::placements(&islands, mon.rect, unit, layout::shadow_on()), growth_px: layout::growth_room(&islands, unit), area_width: area.width() }
 }
 
@@ -1971,7 +1974,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
 
     let lines = rf_win::dock::clock::system_lines();
     let widths = Widths { left: plan::left_width(None), middle: plan::middle_width_at_rest(2, 0), right: plan::right_width(&lines) };
-    let geo = geo_for(&monitor, area, widths, size, prefs.side_tall);
+    let geo = geo_for(&monitor, area, widths, size, prefs.side_tall, prefs.bar);
 
     let mut home = Dock {
         id: MonId::HOME,
@@ -2243,7 +2246,7 @@ mod tests {
     }
 
     fn prefs(reserve: bool, city: &str) -> Prefs {
-        Prefs { reserve, city: city.into(), location: false, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, pins_left: false, side_tall: false, status: Default::default(), search: Default::default(), autohide: false, opaque: false, radius: 24 }
+        Prefs { reserve, city: city.into(), location: false, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, pins_left: false, side_tall: false, bar: false, status: Default::default(), search: Default::default(), autohide: false, opaque: false, radius: 24 }
     }
 
     #[test]

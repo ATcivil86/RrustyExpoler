@@ -188,7 +188,7 @@ impl Keys {
             own_calendar: s.dock_own_calendar,
             own_notifications: s.dock_own_notifications,
             status: [s.dock_status_order.clone(), s.dock_status_hidden.clone()],
-            side_tall: s.dock_side_tall,
+            side_tall: s.dock_side_tall || s.dock_bar,
             tray_compact: s.dock_tray_compact,
             tray_two_rows: s.dock_tray_two_rows,
             show_desktop: s.dock_show_desktop,
@@ -205,7 +205,7 @@ impl Keys {
             apps_where: s.dock_apps_where,
             middle_shape: (s.dock_hide_places, s.dock_running_divider, s.dock_ignored_apps.clone()),
             shell: super::parts::run_flags(s),
-            corner_radius: s.dock_corner_radius,
+            corner_radius: if s.dock_bar { 0 } else { s.dock_corner_radius },
             preview_size: s.dock_preview_size,
         }
     }
@@ -435,6 +435,7 @@ mod tests {
             Settings { dock_status_order: vec!["volume".into(), "network".into()], ..base.clone() },
             Settings { dock_status_hidden: vec!["security".into()], ..base.clone() },
             Settings { dock_side_tall: true, ..base.clone() },
+            Settings { dock_bar: true, ..base.clone() },
         ] {
             let mut told = Some(k.clone());
             assert!(needs_reload(&mut told, Keys::of(&change)), "{:?}", Keys::of(&change));

@@ -2339,7 +2339,6 @@
  "e09c5fc4": "Variantes en boutons à côté de leur commande",
  "a64c6129": "Toujours toutes les commandes dans le menu contextuel",
  "9519dc7d": "Désactivé, les commandes moins utilisées (Dupliquer, Programmes qui l'utilisent, Supprimer définitivement, Créer un raccourci, alias, utilisation du disque…) apparaissent en maintenant Maj : Maj+clic droit ou Maj+F10.",
- "e9d341f7": "Dans le menu contextuel, exécuter en tant qu'administrateur, ouvrir dans un nouvel onglet, tourner à gauche et déplacer vers l'autre volet sont de petits boutons à gauche de la ligne de leur commande principale. Désactivé, chacun a sa propre ligne.",
  "81f4232c": "Masquer le dock sur le bureau",
  "1c62b99a": "Quand le masquage automatique est activé, le dock se cache tant qu'aucune fenêtre agrandie ne remplit l'écran (le bureau, même avec de petites fenêtres posées dessus) et revient quand une fenêtre est agrandie ou que le pointeur atteint le bord inférieur. Cela évite la rémanence sur un écran OLED.",
  "bf830177": "Hauteur du dock",
@@ -2355,5 +2354,8 @@
  "3e10ae30": "Lecteurs amovibles",
  "f6c1940c": "Lecteurs réseau",
  "5111fdd3": "Arrière-plan du dock",
- "44e09a54": "Une couche de la teinte du thème est posée sur le verre, pour mieux lire les icônes et les textes sur un fond d'écran chargé ou animé. Les îlots et les panneaux (Démarrer, centre de contrôle...) reçoivent la même couche. « Arrière-plan uni » en est le point extrême."
+ "44e09a54": "Une couche de la teinte du thème est posée sur le verre, pour mieux lire les icônes et les textes sur un fond d'écran chargé ou animé. Les îlots et les panneaux (Démarrer, centre de contrôle...) reçoivent la même couche. « Arrière-plan uni » en est le point extrême.",
+ "e9d341f7": "Dans le menu contextuel, exécuter en tant qu'administrateur, ouvrir dans un nouvel onglet, tourner à gauche et déplacer vers l'autre volet sont de petits boutons à gauche de la ligne de leur commande principale. Désactivé, chacun a sa propre ligne.",
+ "fbfa5b34": "Dock en une seule barre",
+ "ede0d5fb": "Les trois îlots se rejoignent : aucun espace entre eux, les angles sont droits et tous ont la même hauteur, pour une seule ligne droite. Désactivé : trois îlots séparés."
 }
