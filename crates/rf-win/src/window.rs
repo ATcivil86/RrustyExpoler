@@ -223,6 +223,15 @@ pub fn hand_foreground(owner: isize) {
     }
 }
 
+pub fn reveal_workspace(hwnd: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, SW_SHOW, ShowWindowAsync};
+    let window = HWND(hwnd as *mut _);
+    if hwnd != 0 && !unsafe { IsWindowVisible(window) }.as_bool() {
+        unsafe { let _ = ShowWindowAsync(window, SW_SHOW); }
+    }
+}
+
 /// Brings `hwnd` to the front and gives it the keyboard (the caller was allowed to by the app
 /// in front, see AllowSetForegroundWindow).
 ///

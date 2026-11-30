@@ -126,7 +126,10 @@ fn on_tray(e: rf_win::tray::TrayEvent, cx: &mut App) {
                 None => crate::open_main_window(None, None, None, cx),
             }
         }
-        TrayEvent::NewWindow => crate::open_main_window(Some(rf_core::Location::Home), None, None, cx),
+        TrayEvent::NewWindow => {
+            let start = crate::workspace::untargeted_launch_tab(cx.global::<crate::settings::Settings>());
+            crate::open_main_window(Some(start), None, None, cx);
+        }
         TrayEvent::Settings => {
             crate::workspace::show_settings(cx);
         }

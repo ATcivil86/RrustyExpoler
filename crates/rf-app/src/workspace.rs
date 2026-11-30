@@ -681,7 +681,8 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
         return true;
     }
     if msg.trim() == rf_win::jumplist::NEW_WINDOW_ARG {
-        return crate::open_main_window_made(Some(Location::Home), None, None, cx);
+        let start = untargeted_launch_tab(cx.global::<crate::settings::Settings>());
+        return crate::open_main_window_made(Some(start), None, None, cx);
     }
     if msg.trim() == crate::downloads_view::LAUNCH_ARG {
         crate::downloads_view::open_window(cx);
@@ -697,7 +698,11 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
         return true;
     }
     crate::shell::desktop::open::mark("main: the line to open a place arrived");
-    let (loc, select) = parse_launch(&msg);
+    let (loc, select) = if msg.trim().is_empty() {
+        (untargeted_launch_tab(cx.global::<crate::settings::Settings>()), None)
+    } else {
+        parse_launch(&msg)
+    };
     // (with "open folders from other programs in a new window" on, no window takes it as a tab: issue 77)
     let list = if cx.global::<crate::settings::Settings>().launch_in_new_window {
         Vec::new()
@@ -719,6 +724,7 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
                 // desktop, a download manager), so this program is not the one in front and a plain request to come forward was
                 // refused (issue 379). The switcher's way to the front tries harder and flashes the button at worst.
                 let hwnd = crate::look::window::hwnd_of(window);
+                rf_win::window::reveal_workspace(hwnd);
                 if hwnd == 0 || rf_win::switcher::activate::activate(&mut rf_win::switcher::activate::Win32Ops, hwnd) == rf_win::switcher::activate::Outcome::Gone {
                     window.activate_window();
                 }
@@ -5519,6 +5525,13 @@ fn breadcrumbs(path: &Path, real: bool) -> Vec<(String, Location)> {
     out
 }
 
+pub(crate) fn untargeted_launch_tab(settings: &crate::settings::Settings) -> Location {
+    if settings.startup == crate::settings::StartupPref::Pages {
+        return settings.startup_pages.first().and_then(|page| parse_location(page)).unwrap_or(Location::Home);
+    }
+    Location::Home
+}
+
 fn parse_location(text: &str) -> Option<Location> {
     let t = text.trim().trim_matches('"');
     if t.is_empty() {
@@ -5528,7 +5541,12 @@ fn parse_location(text: &str) -> Option<Location> {
     if lower == "home" || lower == "ana sayfa" {
         return Some(Location::Home);
     }
-    // Environment variables like %USERPROFILE%
+    if t.starts_with(SHELL_PREFIX) {
+        return Some(parse_launch(t).0);
+    }
+    if let Some(place) = Location::from_shell_name(t) {
+        return Some(place);
+    }
     let expanded = expand_env(t);
     let mut p = PathBuf::from(&expanded);
     if expanded.starts_with(crate::aliases::PREFIX) {
@@ -6599,6 +6617,20 @@ mod tests {
 #[cfg(test)]
 mod launch_tests {
     use super::{SELECT_PREFIX, parse_launch};
+
+    #[test]
+    fn configured_this_pc_is_a_shell_folder_for_a_new_or_background_window() {
+        let settings = crate::settings::Settings {
+            startup: crate::settings::StartupPref::Pages,
+            startup_pages: vec!["shell:MyComputerFolder".into()],
+            ..Default::default()
+        };
+        let expected = rf_core::Location::this_pc();
+        assert_eq!(super::parse_location(&settings.startup_pages[0]), Some(expected.clone()));
+        assert_eq!(super::untargeted_launch_tab(&settings), expected);
+        assert_eq!(parse_launch("shell:MyComputerFolder").0, expected);
+    }
+
     use rf_core::Location;
     use std::path::PathBuf;
 
