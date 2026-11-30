@@ -2510,4 +2510,6 @@ pub const EN: &[(&str, &str)] = &[
     ("Ağ sürücüleri", "Network drives"),
     ("Dock arka planı", "Dock background"),
     ("Camın üstüne temanın kendi rengi bir tabaka olarak serilir: hareketli ya da dağınık bir duvar kâğıdında simgeler ve yazılar daha rahat okunur. Adalar ve Başlat, denetim merkezi gibi paneller aynı tabakayı alır. \"Düz arka plan\" bunun son noktasıdır.", "A layer of the theme's own tone is laid over the glass, so icons and text read better on a busy or moving wallpaper. The islands and the panels (Start, the control centre...) get the same layer. \"Solid background\" is its end point."),
+    ("Dock tek çubuk olsun", "Dock as one straight bar"),
+    ("Üç ada birleşir: aralarında boşluk kalmaz, köşeler keskindir ve hepsi aynı yükseklikte tek bir düz çizgi olur. Kapalıyken üç ayrı ada.", "The three islands join: no gap is left between them, the corners are square and all have the same height, one straight line. Off: three separate islands."),
 ];
