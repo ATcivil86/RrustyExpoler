@@ -20,6 +20,7 @@ use rf_win::sysstatus::wifi::{Listing, WifiSnapshot};
 pub const WIDTH: f32 = 360.0;
 /// The space between the window's edge and the cards.
 pub const PAD: f32 = 12.0;
+pub const CARD_HORIZONTAL_PADDING: f32 = 24.0;
 pub const GAP: f32 = 10.0;
 pub const TILE_H: f32 = 64.0;
 pub const MEDIA_H: f32 = 88.0;
@@ -32,7 +33,7 @@ pub const HEAD: f32 = 28.0;
 /// The gap between two things of a card's row.
 pub const ROW_GAP: f32 = 8.0;
 /// The inner width of a card (the panel less its padding and the card's own).
-pub const CARD_INNER: f32 = WIDTH - 2.0 * PAD - 24.0;
+pub const CARD_INNER: f32 = WIDTH - 2.0 * PAD - CARD_HORIZONTAL_PADDING;
 /// The line that says who is using the microphone or the camera.
 pub const IN_USE_H: f32 = 20.0;
 /// A detail (the outputs, a tile's list) is one card: this padding round it, a head (its name, and a radio's switch), rows.
@@ -465,23 +466,35 @@ pub fn mixer_rows(apps: usize) -> usize {
 }
 
 pub fn open_width(items: usize, room: f32) -> f32 {
-    room - items.saturating_sub(1) as f32 * (HEAD + ROW_GAP)
+    (room - items.saturating_sub(1) as f32 * (HEAD + ROW_GAP)).max(0.0)
 }
 
-/// The slider's width in an open item: the item less its round button, and no wider than a card's own slider.
-pub fn open_slider(open: f32) -> f32 {
-    (open - HEAD - ROW_GAP).min(SLIDER_W)
+pub fn card_inner_width(panel_width: f32) -> f32 {
+    (panel_width - 2.0 * PAD - CARD_HORIZONTAL_PADDING).max(0.0)
+}
+
+pub fn open_slider(open: f32, room: f32) -> f32 {
+    let max_width = SLIDER_W + (room - CARD_INNER).max(0.0);
+    (open - HEAD - ROW_GAP).clamp(0.0, max_width)
 }
 
 /// The size of the round buttons of the bottom row and the gap between two of them, for `count` buttons in a row `room` wide: the
 /// full size while they fit, smaller and closer when the user shows more than fit.
 pub fn bottom_buttons(count: usize, room: f32) -> (f32, f32) {
+    let room = room.max(0.0);
     let fits = |size: f32, gap: f32| count as f32 * size + count.saturating_sub(1) as f32 * gap <= room;
     if fits(BOTTOM_H, 6.0) {
         return (BOTTOM_H, 6.0);
     }
-    let gap = 4.0;
-    (((room - count.saturating_sub(1) as f32 * gap) / count.max(1) as f32).floor().clamp(20.0, BOTTOM_H), gap)
+    let compact_gap = if room >= count as f32 * 16.0 + count.saturating_sub(1) as f32 * 4.0 {
+        4.0
+    } else {
+        0.0
+    };
+    (
+        ((room - count.saturating_sub(1) as f32 * compact_gap) / count.max(1) as f32).floor().clamp(0.0, BOTTOM_H),
+        compact_gap,
+    )
 }
 
 // ------------------------------------------------------------------ the quick buttons, and what can be hidden
@@ -1334,12 +1347,32 @@ mod tests {
         // the speaker and the microphone beside the list's button: the open one is as wide as a card's own slider with its button
         let sound_room = CARD_INNER - HEAD - ROW_GAP;
         assert_eq!(open_width(2, sound_room), CARD_INNER - 2.0 * (HEAD + ROW_GAP));
-        assert_eq!(open_slider(open_width(1, sound_room)), SLIDER_W, "one alone keeps the slider it had");
-        assert!(open_slider(open_width(2, sound_room)) < SLIDER_W);
+        assert_eq!(open_slider(open_width(1, sound_room), sound_room), SLIDER_W, "one alone keeps the slider it had");
+        assert!(open_slider(open_width(2, sound_room), sound_room) < SLIDER_W);
         // displays: two keep the full slider, each further one takes a button's room from it, and four still have a slider to drag
-        assert_eq!(open_slider(open_width(2, CARD_INNER)), SLIDER_W);
-        assert_eq!(open_slider(open_width(3, CARD_INNER)), SLIDER_W - (HEAD + ROW_GAP));
-        assert!(open_slider(open_width(4, CARD_INNER)) > 150.0);
+        assert_eq!(open_slider(open_width(2, CARD_INNER), CARD_INNER), SLIDER_W);
+        assert_eq!(open_slider(open_width(3, CARD_INNER), CARD_INNER), SLIDER_W - (HEAD + ROW_GAP));
+        assert!(open_slider(open_width(4, CARD_INNER), CARD_INNER) > 150.0);
+        assert_eq!(open_slider(open_width(1, 496.0), 496.0), 424.0);
+        assert_eq!(open_slider(open_width(1, 608.0), 608.0), 536.0);
+        assert_eq!(open_slider(open_width(5, 152.0), 152.0), 0.0);
+        assert_eq!(open_width(5, 24.0), 0.0);
+    }
+
+    #[test]
+    fn the_card_inner_width_tracks_logical_viewport_width_at_each_scale() {
+        assert_eq!(card_inner_width(WIDTH), CARD_INNER);
+        let cases = [
+            (680.0f32, 1.25f32, 496.0),
+            (820.0, 1.25, 608.0),
+            (1088.0, 2.0, 496.0),
+            (1312.0, 2.0, 608.0),
+        ];
+        for (physical_width, scale, expected) in cases {
+            assert_eq!(card_inner_width(physical_width / scale), expected);
+        }
+        assert_eq!(card_inner_width(200.0), 152.0);
+        assert_eq!(card_inner_width(24.0), 0.0);
     }
 
     #[test]
@@ -1353,9 +1386,13 @@ mod tests {
         let (size, gap) = bottom_buttons(11, room);
         assert!(size < BOTTOM_H && size >= 24.0, "{size}");
         assert!(11.0 * size + 10.0 * gap <= room);
+        let (compact_size, compact_gap) = bottom_buttons(11, 176.0);
+        assert_eq!((compact_size, compact_gap), (16.0, 0.0));
+        assert!(11.0 * compact_size + 10.0 * compact_gap <= 176.0);
         // never nothing, never more than the full size
         assert_eq!(bottom_buttons(0, room).0, BOTTOM_H);
-        assert!(bottom_buttons(40, room).0 >= 20.0);
+        let (many_size, many_gap) = bottom_buttons(40, room);
+        assert!(many_size > 0.0 && 40.0 * many_size + 39.0 * many_gap <= room);
     }
 
     #[test]
@@ -1614,15 +1651,16 @@ mod tests {
     #[test]
     fn the_pointer_maps_to_the_slider_the_way_the_thumb_is_placed() {
         // the inverse of liquid::slider_layout: the thumb's centre travels half a resting thumb in from both edges
-        let (left, w) = (100.0, 240.0);
         let half = crate::liquid::SL_REST_W / 2.0;
-        assert_eq!(slider_fraction_at(left + half, left, w), 0.0);
-        assert_eq!(slider_fraction_at(left + w - half, left, w), 1.0);
-        assert_eq!(slider_fraction_at(left - 50.0, left, w), 0.0, "left of the box");
-        assert_eq!(slider_fraction_at(left + w + 50.0, left, w), 1.0, "right of the box");
-        for frac in [0.0f32, 0.25, 0.5, 0.99, 1.0] {
-            let centre = left + crate::liquid::slider_layout(w, frac).centre(false);
-            assert!((slider_fraction_at(centre, left, w) - frac).abs() < 1e-4, "{frac}");
+        for (left, width) in [(100.0, 240.0), (940.0, 424.0)] {
+            assert_eq!(slider_fraction_at(left + half, left, width), 0.0);
+            assert_eq!(slider_fraction_at(left + width - half, left, width), 1.0);
+            assert_eq!(slider_fraction_at(left - 50.0, left, width), 0.0, "left of the box");
+            assert_eq!(slider_fraction_at(left + width + 50.0, left, width), 1.0, "right of the box");
+            for frac in [0.0f32, 0.25, 0.5, 0.99, 1.0] {
+                let centre = left + crate::liquid::slider_layout(width, frac).centre(false);
+                assert!((slider_fraction_at(centre, left, width) - frac).abs() < 1e-4, "{frac}");
+            }
         }
         // a box narrower than the thumb does not divide by zero
         assert!(slider_fraction_at(5.0, 0.0, 0.0).is_finite());

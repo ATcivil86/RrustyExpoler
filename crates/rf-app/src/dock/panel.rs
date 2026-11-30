@@ -516,6 +516,14 @@ fn open_waiting(cx: &mut App) {
     }
 }
 
+pub(super) fn grown_content(id: PanelId, window: Rect, panel: Rect, side: Side) -> Rect {
+    if id == PanelId::CONTROL_CENTRE {
+        grow_panels::content_rect_full_width(window, panel)
+    } else {
+        grow_panels::content_rect_in(window, panel, Corner::from(side), id != OVERFLOW)
+    }
+}
+
 /// Where a panel's own content stands: inside the grown glass when it grows, else it is the window.
 struct PanelAnchor {
     glass: Rect,
@@ -546,7 +554,7 @@ impl PanelAnchor {
 
     fn content(&self, id: PanelId, grown: Option<Rect>, panel: Rect) -> Rect {
         match (self.centered, grown) {
-            (None, Some(window)) => grow_panels::content_rect_in(window, panel, Corner::from(self.side), id != OVERFLOW),
+            (None, Some(window)) => grown_content(id, window, panel, self.side),
             _ => panel,
         }
     }
