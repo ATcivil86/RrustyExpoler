@@ -2339,5 +2339,9 @@
  "e09c5fc4": "Varianten als knoppen naast hun opdracht",
  "a64c6129": "Altijd alle opdrachten in het snelmenu",
  "9519dc7d": "Uit: de minder vaak nodige opdrachten (Dupliceren, Programma's die het gebruiken, Permanent verwijderen, Snelkoppeling maken, alias, schijfgebruik…) verschijnen met Shift ingedrukt: Shift+rechtsklik of Shift+F10.",
- "e9d341f7": "In het snelmenu zijn als administrator uitvoeren, openen in nieuw tabblad, linksom draaien en verplaatsen naar het andere deelvenster kleine knoppen links in de rij van hun hoofdopdracht. Uit: elk is een eigen rij."
+ "e9d341f7": "In het snelmenu zijn als administrator uitvoeren, openen in nieuw tabblad, linksom draaien en verplaatsen naar het andere deelvenster kleine knoppen links in de rij van hun hoofdopdracht. Uit: elk is een eigen rij.",
+ "a62108e5": "De Start-knop, het zoekveld, de apps en de klok staan onderaan elke monitor. Het weer blijft op de hoofdmonitor. Op smalle schermen wordt het zoekveld een knop en verdwijnt de bel als dat nodig is.",
+ "359abea7": "Het systeemvak op andere monitoren tonen",
+ "fca0e321": "Als elke monitor een Dock heeft, toont elke Dock de systeemvakpictogrammen van de apps en de systeemknoppen. Verborgen pictogrammen en menu's openen op de monitor waarop u klikt.",
+ "31d52f05": "De Start-knop en de apps op één paneel centreren"
 }

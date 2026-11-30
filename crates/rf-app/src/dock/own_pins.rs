@@ -3,7 +3,7 @@
 //!
 //! WHICH LIST THE ISLAND SHOWS. Until the user pins or unpins from the dock's own menu, the apps pinned to the Windows taskbar (read
 //! only, as always). The first such change copies the taskbar's pins into `dock-pins.json` and applies the change; from then on that
-//! file is the list and the taskbar's pins are not read for the island. Windows' stores are never written, by this or by anything.
+//! changes are reconciled with later taskbar edits. The Dock writes only its own pin file and shortcut copies.
 
 use std::path::PathBuf;
 
@@ -19,29 +19,57 @@ pub fn path() -> Option<PathBuf> {
     crate::settings::app_dir().map(|d| d.join(ownpins::FILE))
 }
 
-/// The pins the island shows: the dock's own list when it is in force, else the Windows taskbar's. Blocks (disk, the shell): a worker
-/// thread.
-pub fn effective_pins() -> Vec<PinnedApp> {
-    // the list the island showed last; it stays while the file cannot be read for a moment
-    static LAST_OWN: std::sync::Mutex<Option<Vec<PinnedApp>>> = std::sync::Mutex::new(None);
-    let Some(p) = path() else { return rf_win::dock::pins::read_pins() };
-    // (a pinned app that updated itself into a new version folder is followed there first, or it would drop off the island)
-    ownpins::heal(&p);
-    let mut last = LAST_OWN.lock().unwrap_or_else(|e| e.into_inner());
-    match ownpins::effective(&p, |f| f.exists()) {
-        ownpins::Effective::Own(own) => {
-            *last = Some(own.clone());
-            own
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(super) struct ScreenOrder {
+    pub monitor: isize,
+    pub primary: bool,
+    pub apps: Vec<rf_win::apps::TaskbarApp>,
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(super) struct ButtonLayout {
+    pub pins: Vec<PinnedApp>,
+    pub explorer: Vec<ScreenOrder>,
+    pub saved: Vec<String>,
+    pub anchors: Vec<String>,
+}
+
+pub(super) fn effective_pins() -> ButtonLayout {
+    static LAST: std::sync::Mutex<Option<ButtonLayout>> = std::sync::Mutex::new(None);
+    let native = read_taskbar_for_seed();
+    let explorer: Vec<_> = rf_win::dock::explorer_order::read_monitors().into_iter().map(|screen| {
+        let mut apps = rf_win::apps::taskbar_apps(screen.ids);
+        for (app, name) in apps.iter_mut().zip(screen.names) {
+            app.name = name;
         }
-        ownpins::Effective::Unreadable => {
-            log::warn!("dock: {} could not be read; the pins shown before stay", p.display());
-            last.clone().unwrap_or_else(rf_win::dock::pins::read_pins)
+        ScreenOrder { monitor: screen.monitor, primary: screen.primary, apps }
+    }).collect();
+    let local = path().map(|path| {
+        ownpins::heal(&path);
+        ownpins::effective_layout(&path, native.as_deref(), |file| file.exists())
+    });
+    let mut last = LAST.lock().unwrap_or_else(|error| error.into_inner());
+    let mut layout = last.clone().unwrap_or_default();
+    if !explorer.is_empty() {
+        layout.explorer = explorer;
+    }
+    match local {
+        Some((ownpins::Effective::Own(pins), saved, anchors)) => {
+            layout.pins = pins;
+            layout.saved = saved;
+            layout.anchors = anchors;
         }
-        ownpins::Effective::Taskbar => {
-            *last = None;
-            rf_win::dock::pins::read_pins()
+        Some((ownpins::Effective::Unreadable, _, _)) => {}
+        _ => {
+            if let Some(pins) = native {
+                layout.pins = pins;
+                layout.saved.clear();
+                layout.anchors.clear();
+            }
         }
     }
+    *last = Some(layout.clone());
+    layout
 }
 
 /// The middle islands (one for each monitor's dock), so that a change of the list shows at once instead of at the island's next look
@@ -71,8 +99,22 @@ fn reload_islands(cx: &mut App) {
 
 /// Pins (`pin`) or unpins an app on the dock's own list, on a worker thread; the island reads the list again when it is written.
 pub fn set_pinned(app: DockApp, pin: bool, cx: &mut App) {
+    let mon = super::host::active(cx);
+    let order = super::host::middle_island_on(mon, cx).map(|island| island.read(cx).visible_button_order());
+    let complete = super::host::apps_rule(mon, cx).0 == rf_win::dock::monitors::AppsWhere::Everywhere;
     cx.spawn(async move |cx| {
-        let done = cx.background_executor().spawn(async move { apply(&app, pin) }).await;
+        let done = cx.background_executor().spawn(async move {
+            apply_with(|file| {
+                let changed = if pin { file.pin(&app) } else { file.unpin_selected(&app) };
+                if changed && let Some(order) = &order {
+                    let id = super::button_order::key(&app);
+                    file.button_anchors.retain(|anchor| anchor != &id);
+                    if pin { file.button_anchors.push(id); }
+                    file.button_order = if file.button_anchors.is_empty() { Vec::new() } else if complete { order.clone() } else { super::button_order::remember(&file.button_order, order) };
+                }
+                changed
+            })
+        }).await;
         match done {
             Ok(Changed::Written) => {
                 log::info!("dock: {} {} the dock's own pin list", if pin { "pinned" } else { "took off" }, if pin { "to" } else { "from" });
@@ -143,8 +185,22 @@ fn apply_start_app(app: &rf_win::apps::App) -> Result<Changed, ownpins::ChangeEr
     })
 }
 
-fn apply(app: &DockApp, pin: bool) -> Result<Changed, ownpins::ChangeError> {
-    apply_with(|f| if pin { f.pin(app) } else { f.unpin(app) })
+pub(super) fn save_button_order(order: Vec<String>, anchors: Vec<String>, complete: bool, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let result = cx.background_executor().spawn(async move {
+            apply_with(|file| {
+                let next = if complete { order } else { super::button_order::remember(&file.button_order, &order) };
+                let mut anchored = if complete { Vec::new() } else { file.button_anchors.clone() };
+                for id in anchors { if !anchored.contains(&id) { anchored.push(id); } }
+                if file.button_order == next && file.button_anchors == anchored { return false }
+                file.button_order = next;
+                file.button_anchors = anchored;
+                true
+            })
+        }).await;
+        if let Err(error) = result { log::warn!("dock: could not save app order: {error:?}") }
+        cx.update(reload_islands);
+    }).detach();
 }
 
 fn apply_with(edit: impl FnOnce(&mut ownpins::PinFile) -> bool) -> Result<Changed, ownpins::ChangeError> {
@@ -165,25 +221,7 @@ fn apply_with(edit: impl FnOnce(&mut ownpins::PinFile) -> bool) -> Result<Change
 /// dock's list for good).
 fn read_taskbar_for_seed() -> Option<Vec<PinnedApp>> {
     use rf_win::dock::pins;
-    let reports = rf_win::sta::call(std::time::Duration::from_secs(15), || pins::inspect_pins(&pins::RealDisk))?;
-    let apps: Vec<PinnedApp> = reports.iter().filter_map(|r| r.app.clone()).collect();
-    if !apps.is_empty() {
-        return Some(apps);
-    }
-    let listed = match pins::pin_folder() {
-        Some(dir) => match std::fs::read_dir(&dir) {
-            Ok(_) => true,
-            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-        },
-        None => false,
-    };
-    let unreadable = reports.iter().filter(|r| r.facts.is_none()).count();
-    if ownpins::empty_read_is_believable(listed, unreadable) {
-        Some(apps)
-    } else {
-        log::warn!("dock: the taskbar's pins came back empty but could not be read properly (folder listed: {listed}, unreadable shortcuts: {unreadable}); nothing is seeded");
-        None
-    }
+    rf_win::sta::call(std::time::Duration::from_secs(3), || pins::complete_pins(&pins::RealDisk)).flatten()
 }
 
 /// The folder next to the pin file that holds the copies of the shortcuts of the taskbar's pins.

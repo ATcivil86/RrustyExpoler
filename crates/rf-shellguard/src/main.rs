@@ -5,6 +5,8 @@
 
 #![windows_subsystem = "windows"]
 
+mod appbar_position;
+
 use std::io::Write;
 use std::process::ExitCode;
 
@@ -47,7 +49,11 @@ impl Log {
 }
 
 fn main() -> ExitCode {
-    let args = match cli::parse(std::env::args_os().skip(1)) {
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    if arguments.iter().any(|argument| argument == cli::APPBAR_POSITION_ARG) {
+        return appbar_position::run(&arguments);
+    }
+    let args = match cli::parse(arguments) {
         Ok(a) => a,
         Err(e) => {
             let _ = writeln!(console::out(), "rustyfiles-shellguard: {e}");

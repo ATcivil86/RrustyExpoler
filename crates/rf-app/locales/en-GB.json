@@ -2342,5 +2342,6 @@
  "e9d341f7": "In the right-click menu, running as administrator, opening in a new tab, turning left and moving to the other pane are small buttons at the left of their main command's row. Off, each is a row of its own.",
  "a62108e5": "Show Start, search, apps and a clock at the bottom of each monitor. Weather stays on the main monitor. On narrow screens, search collapses to a button and the bell hides if needed.",
  "359abea7": "Show the notification area on other monitors",
- "fca0e321": "When the Dock is on every monitor, show app tray icons and system buttons on each one. Hidden icons and menus open on the monitor you click."
+ "fca0e321": "When the Dock is on every monitor, show app tray icons and system buttons on each one. Hidden icons and menus open on the monitor you click.",
+ "31d52f05": "Centre Start and apps on one panel"
 }

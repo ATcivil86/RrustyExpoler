@@ -2339,5 +2339,9 @@
  "e09c5fc4": "Vaihtoehdot painikkeina komennon vieressä",
  "a64c6129": "Aina kaikki komennot pikavalikossa",
  "9519dc7d": "Pois päältä harvemmin tarvittavat komennot (Monista, Tätä käyttävät ohjelmat, Poista pysyvästi, Luo pikakuvake, alias, levyn käyttö…) tulevat esiin Vaihto pohjassa: Vaihto+hiiren kakkospainike tai Vaihto+F10.",
- "e9d341f7": "Pikavalikossa suorittaminen järjestelmänvalvojana, avaaminen uudessa välilehdessä, kiertäminen vasemmalle ja siirtäminen toiseen ruutuun ovat pieniä painikkeita pääkomennon rivin vasemmassa reunassa. Pois päältä kukin on oma rivinsä."
+ "e9d341f7": "Pikavalikossa suorittaminen järjestelmänvalvojana, avaaminen uudessa välilehdessä, kiertäminen vasemmalle ja siirtäminen toiseen ruutuun ovat pieniä painikkeita pääkomennon rivin vasemmassa reunassa. Pois päältä kukin on oma rivinsä.",
+ "a62108e5": "Jokaisen näytön alareunassa näkyvät Käynnistä-painike, haku, sovellukset ja kello. Sää näkyy edelleen päänäytöllä. Kapeilla näytöillä hakukenttä muuttuu painikkeeksi ja ilmoituskello piilotetaan tarvittaessa.",
+ "359abea7": "Näytä ilmaisinalue muilla näytöillä",
+ "fca0e321": "Kun Dock on jokaisella näytöllä, kussakin Dockissa näkyvät sovellusten ilmaisinalueen kuvakkeet ja järjestelmäpainikkeet. Piilotetut kuvakkeet ja valikot avautuvat sillä näytöllä, jota napsautat.",
+ "31d52f05": "Keskitä Käynnistä-painike ja sovellukset samaan paneeliin"
 }

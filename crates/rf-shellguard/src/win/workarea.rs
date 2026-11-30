@@ -14,7 +14,7 @@ use std::ffi::c_void;
 use windows::Win32::Foundation::{LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
-use windows::Win32::UI::WindowsAndMessaging::{SPI_SETWORKAREA, SPIF_SENDCHANGE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
+use windows::Win32::UI::WindowsAndMessaging::{SPI_SETWORKAREA, SPIF_SENDCHANGE, SystemParametersInfoW};
 use windows::core::BOOL;
 
 use crate::statefile::WorkAreaRec;
@@ -46,24 +46,6 @@ pub fn set_work_area(rect: [i32; 4]) -> Result<(), String> {
     let mut r = RECT { left, top, right, bottom };
     // SAFETY: `r` is a valid RECT for the call. Not persisted (no SPIF_UPDATEINIFILE).
     aware(|| unsafe { SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut r as *mut RECT as *mut c_void), SPIF_SENDCHANGE) }).map_err(|e| e.to_string())
-}
-
-/// Holds the work area of a monitor for a host that keeps Explorer's taskbar hidden.
-///
-/// WITHOUT the change broadcast, unlike [`set_work_area`]. Measured on the user's PC (Windows 11 build 26300, two monitors, both
-/// taskbars hidden): set with `SPIF_SENDCHANGE`, both monitors were back at Explorer's own rectangles 290 ms later, every time (it
-/// answers the broadcast by working its taskbars' strips out again, hidden or not); set without it, both rectangles were still
-/// ours a minute later. The price, also measured: without the broadcast the maximized windows stay at their old size. Moving them
-/// is the HOST's work (`rf_win::workfit`, with the rule `tbmodel::refit_maximized`): this crate changes no window but Explorer's
-/// taskbar (`tests/tb_static.rs`).
-pub fn hold_work_area(to: [i32; 4]) -> Result<(), String> {
-    let [left, top, right, bottom] = to;
-    if right <= left || bottom <= top {
-        return Err("an empty rectangle".into());
-    }
-    let mut r = RECT { left, top, right, bottom };
-    // SAFETY: `r` is a valid RECT for the call. Not persisted and not broadcast (no flags).
-    aware(|| unsafe { SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut r as *mut RECT as *mut c_void), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) }).map_err(|e| e.to_string())
 }
 
 unsafe extern "system" fn monitor_cb(hmon: HMONITOR, _dc: HDC, _r: *mut RECT, lparam: LPARAM) -> BOOL {

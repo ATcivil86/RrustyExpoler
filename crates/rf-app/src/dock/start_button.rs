@@ -94,7 +94,7 @@ pub const OUTSIDE_MS: u32 = 160;
 pub const OWN_CLICK_MS: u64 = 1500;
 
 /// The number of diagonals: the top left square, the top right and bottom left ones, the bottom right one.
-const DIAGONALS: usize = 3;
+pub(super) const DIAGONALS: usize = 3;
 
 // ---------------------------------------------------------------- the gradient
 

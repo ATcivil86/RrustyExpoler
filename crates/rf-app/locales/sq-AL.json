@@ -2339,5 +2339,9 @@
  "e09c5fc4": "Variantet si butona pranë komandës së tyre",
  "a64c6129": "Gjithmonë të gjitha komandat në menynë e klikimit të djathtë",
  "9519dc7d": "Kur është çaktivizuar, komandat që duhen më rrallë (Dyfisho, Programet që e përdorin, Fshije përgjithmonë, Krijo shkurtore, pseudonim, përdorimi i diskut…) shfaqen duke mbajtur Shift: Shift+klikim i djathtë ose Shift+F10.",
- "e9d341f7": "Në menynë e klikimit të djathtë, ekzekutimi si administrator, hapja në një skedë të re, rrotullimi majtas dhe zhvendosja te paneli tjetër janë butona të vegjël në të majtë të rreshtit të komandës kryesore. Kur është çaktivizuar, secili ka rreshtin e vet."
+ "e9d341f7": "Në menynë e klikimit të djathtë, ekzekutimi si administrator, hapja në një skedë të re, rrotullimi majtas dhe zhvendosja te paneli tjetër janë butona të vegjël në të majtë të rreshtit të komandës kryesore. Kur është çaktivizuar, secili ka rreshtin e vet.",
+ "a62108e5": "Në fund të çdo monitori shfaqen butoni Fillimi, fusha e kërkimit, aplikacionet dhe ora. Moti mbetet në monitorin kryesor. Në ekranet e ngushta, fusha e kërkimit kthehet në buton dhe zilja fshihet nëse nuk ka vend.",
+ "359abea7": "Shfaq zonën e njoftimeve në monitorët e tjerë",
+ "fca0e321": "Kur Dock-u shfaqet në të gjithë monitorët, në secilin prej tyre shfaqen ikonat e aplikacioneve në zonën e njoftimeve dhe butonat e sistemit. Ikonat e fshehura dhe menutë hapen në monitorin ku klikoni.",
+ "31d52f05": "Vendos butonin Fillimi dhe aplikacionet në qendër të një paneli të përbashkët"
 }

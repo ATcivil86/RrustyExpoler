@@ -137,6 +137,7 @@ pub struct Keys {
     pub status: [Vec<String>; 2],
     /// The side islands are as tall as the middle one: the running dock lays its islands out again.
     pub side_tall: bool,
+    pub center_start: bool,
     /// The compact tray: the running dock lays its tray strip out again.
     pub tray_compact: bool,
     /// The tray in two rows: the same.
@@ -162,7 +163,7 @@ pub struct Keys {
     pub apps_where: crate::settings::DockAppsWhere,
     pub secondary_tray: bool,
     /// The middle island's places, ignored apps and line between pinned and running apps: the island is built again when they change.
-    pub middle_shape: (bool, bool, String),
+    pub middle_shape: (bool, Vec<rf_win::dock::Place>, String, bool),
     /// Which of the dock's five parts run (`parts::run_flags`), in this order: desktop cover, hiding Windows' taskbar, the Windows key,
     /// Alt+Tab, the tray host. The dock starts or stops each of them when it reads the file, so the reload must not wait for its 5 s
     /// look at the file's date. These are the RESULT of the one switch and each part's own value, so the one switch moves all five.
@@ -188,6 +189,7 @@ impl Keys {
             own_notifications: s.dock_own_notifications,
             status: [s.dock_status_order.clone(), s.dock_status_hidden.clone()],
             side_tall: s.dock_side_tall,
+            center_start: s.dock_center_start,
             tray_compact: s.dock_tray_compact,
             tray_two_rows: s.dock_tray_two_rows,
             show_desktop: s.dock_show_desktop,
@@ -202,7 +204,7 @@ impl Keys {
             all_monitors: s.dock_all_monitors,
             apps_where: s.dock_apps_where,
             secondary_tray: s.dock_secondary_tray,
-            middle_shape: (s.dock_hide_places, s.dock_running_divider, s.dock_ignored_apps.clone()),
+            middle_shape: (s.dock_hide_places, s.dock_hidden_places.clone(), s.dock_ignored_apps.clone(), s.dock_running_divider),
             shell: super::parts::run_flags(s),
             corner_radius: s.dock_corner_radius,
             preview_size: s.dock_preview_size,
@@ -386,7 +388,7 @@ mod tests {
     }
 
     fn keys(reserve: bool, city: &str) -> Keys {
-        Keys { reserve, city: city.into(), weather_location: false, look: [52, 50, 67, 62], magnify: crate::settings::DockMagnify::Full, animations: crate::settings::AnimPref::System, own_start: true, own_control_centre: true, own_calendar: true, own_notifications: true, status: Default::default(), side_tall: false, tray_compact: false, tray_two_rows: false, show_desktop: false, labels: false, pins_left: false, hover_previews: true, app_menu: true, thin_when_maximized: true, start_recommended: true, start_grow: true, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, middle_shape: (false, false, String::new()), shell: [false; 5], corner_radius: 24, preview_size: 100, secondary_tray: false }
+        Keys { reserve, city: city.into(), weather_location: false, look: [52, 50, 67, 62], magnify: crate::settings::DockMagnify::Full, animations: crate::settings::AnimPref::System, own_start: true, own_control_centre: true, own_calendar: true, own_notifications: true, status: Default::default(), side_tall: false, center_start: false, tray_compact: false, tray_two_rows: false, show_desktop: false, labels: false, pins_left: false, hover_previews: true, app_menu: true, thin_when_maximized: true, start_recommended: true, start_grow: true, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, middle_shape: (false, Vec::new(), String::new(), false), shell: [false; 5], corner_radius: 24, preview_size: 100, secondary_tray: false }
     }
 
     #[test]
@@ -434,6 +436,7 @@ mod tests {
             Settings { dock_status_order: vec!["volume".into(), "network".into()], ..base.clone() },
             Settings { dock_status_hidden: vec!["security".into()], ..base.clone() },
             Settings { dock_side_tall: true, ..base.clone() },
+            Settings { dock_center_start: true, ..base.clone() },
         ] {
             let mut told = Some(k.clone());
             assert!(needs_reload(&mut told, Keys::of(&change)), "{:?}", Keys::of(&change));

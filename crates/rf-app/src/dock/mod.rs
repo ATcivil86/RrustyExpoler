@@ -40,6 +40,7 @@
 pub mod actions;
 mod app_menu;
 mod backdrop;
+mod button_order;
 mod cal_view;
 mod cc_model;
 mod clock_tick;

@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::statefile::ShellStateFile;
-use crate::tbctl::HideWorld;
+use crate::tbctl::{HideWorld, MaskedEdge};
 use crate::tbmodel::{LiveWindow, MonitorGeom, PRIMARY, SECONDARY, Target};
 
 pub type Desktop = Rc<RefCell<Vec<LiveWindow>>>;
@@ -17,7 +17,7 @@ pub const EXPLORER_PID: u32 = 8800;
 pub const EXPLORER_START: u64 = 133_699_000_000_000_001;
 
 pub fn window(handle: isize, class: &str, rect: [i32; 4]) -> LiveWindow {
-    LiveWindow { handle, class: class.into(), pid: EXPLORER_PID, start: EXPLORER_START, explorer: true, visible: true, rect }
+    LiveWindow { handle, class: class.into(), pid: EXPLORER_PID, start: EXPLORER_START, explorer: true, visible: true, mask_owned: false, opacity: Some(crate::tbmodel::OriginalOpacity::Unlayered), rect }
 }
 
 /// This machine's shape: a 2560 x 1440 primary monitor with the taskbar on the bottom edge, and a portrait monitor to its left
@@ -35,6 +35,7 @@ pub fn set_visible(d: &Desktop, t: &Target, visible: bool) -> Result<(), String>
     let mut d = d.borrow_mut();
     match d.iter_mut().find(|w| w.handle == t.handle) {
         Some(w) if w.class == t.class && w.pid == t.pid => {
+            w.mask_owned = !visible && t.opacity.is_some();
             w.visible = visible;
             Ok(())
         }
@@ -60,20 +61,7 @@ pub struct FakeWorld {
     /// Windows whose `hide` is accepted and takes effect only at the next `wait_hidden` (a moment later).
     pub hide_late: Vec<isize>,
     queued_hides: Vec<Target>,
-    /// What the dock was last told its band is (`None`: it was not told, or it was given back).
-    pub dock_edge: Option<[i32; 4]>,
-    /// How many `dock_edge_ready` looks answer "not yet" after the dock was told, before it has let go.
-    pub dock_release_after: u32,
-    /// The dock never lets go (a dock that is stuck).
-    pub dock_stuck: bool,
-    /// The dock says it let go, but Explorer did not take the removal (its message did not arrive, or was refused on the way through
-    /// the tray host): the band stays in the work area.
-    pub explorer_keeps_band: bool,
-    dock_looks: u32,
-    /// The band (thickness) the dock has registered with Explorer now: it is part of the primary monitor's work area.
-    pub dock_band: Option<i32>,
-    /// The band the dock registers again when it is given the edge back.
-    pub dock_wants_band: Option<i32>,
+    pub masked_edges: Vec<MaskedEdge>,
     pub monitors: Vec<MonitorGeom>,
     pub work_sets: Vec<[i32; 4]>,
     pub work_fails: bool,
@@ -108,13 +96,7 @@ impl FakeWorld {
             hide_lost: vec![],
             hide_late: vec![],
             queued_hides: vec![],
-            dock_edge: None,
-            dock_release_after: 0,
-            dock_stuck: false,
-            explorer_keeps_band: false,
-            dock_looks: 0,
-            dock_band: None,
-            dock_wants_band: None,
+            masked_edges: vec![],
             monitors: vec![],
             work_sets: vec![],
             work_fails: false,
@@ -136,15 +118,6 @@ impl FakeWorld {
 
     pub fn count(&self, prefix: &str) -> usize {
         self.calls.iter().filter(|c| c.starts_with(prefix)).count()
-    }
-
-    /// Explorer computes the primary monitor's work area from its toolbars: the taskbar's strip if it is shown OR hidden (a hidden
-    /// taskbar keeps its strip), less the dock's band when one is registered.
-    pub fn explorer_recomputes(&mut self, band: Option<i32>) {
-        let bar_top = self.desktop.borrow().iter().find(|w| w.class == PRIMARY).map(|w| w.rect[1]);
-        if let (Some(top), Some(m)) = (bar_top, self.monitors.iter_mut().find(|m| m.primary)) {
-            m.work = [m.rect[0], m.rect[1], m.rect[2], top - band.unwrap_or(0)];
-        }
     }
 
     pub fn pos(&self, prefix: &str) -> Option<usize> {
@@ -228,28 +201,9 @@ impl HideWorld for FakeWorld {
         }
         Ok(())
     }
-    fn dock_take_edge(&mut self, edge: [i32; 4]) {
-        self.calls.push(format!("dock.take:{},{},{},{}", edge[0], edge[1], edge[2], edge[3]));
-        if self.dock_edge.is_none() {
-            self.dock_looks = 0;
-        }
-        self.dock_edge = Some(edge);
-    }
-    fn dock_edge_ready(&mut self) -> bool {
-        self.calls.push("dock.ready?".into());
-        self.dock_looks += 1;
-        let ready = !self.dock_stuck && self.dock_looks > self.dock_release_after;
-        if ready && !self.explorer_keeps_band && self.dock_band.take().is_some() {
-            // Explorer took the registration away and computed the work area from its taskbar alone
-            self.explorer_recomputes(None);
-        }
-        ready
-    }
-    fn dock_give_back_edge(&mut self) {
-        self.calls.push("dock.give".into());
-        self.dock_edge = None;
-        self.dock_band = self.dock_wants_band;
-        self.explorer_recomputes(self.dock_band);
+    fn set_masked_edges(&mut self, edges: &[MaskedEdge]) {
+        self.calls.push(format!("edges:{}", edges.len()));
+        self.masked_edges = edges.to_vec();
     }
     fn load_state(&mut self) -> ShellStateFile {
         self.state.clone()

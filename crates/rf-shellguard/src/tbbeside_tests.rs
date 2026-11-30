@@ -29,7 +29,7 @@ fn exact(w: &World, call: &str) -> usize {
 }
 
 fn target(h: isize, class: &str) -> Target {
-    Target { handle: h, class: class.into(), pid: EXPLORER_PID, start: EXPLORER_START }
+    Target { opacity: None, handle: h, class: class.into(), pid: EXPLORER_PID, start: EXPLORER_START }
 }
 
 fn record(host_pid: u32, host_start: u64, handles: &[(isize, &str)]) -> HideRecord {
@@ -73,6 +73,21 @@ fn the_host_crashes_with_the_taskbar_hidden_the_guard_shows_exactly_the_recorded
     assert!(!w.store.file.pending_restore() && !w.store.file.has_hidden_taskbar_key(), "flag and record are cleared");
     assert_eq!(count(&w, "registry."), 0);
     assert_eq!(count(&w, "procs.start_explorer"), 0);
+}
+
+#[test]
+fn a_crash_before_the_second_alpha_write_restores_both_taskbars() {
+    let desktop = two_monitor_desktop();
+    let mut host = FakeWorld::new(desktop.clone());
+    desktop.borrow_mut()[1].opacity = Some(crate::tbmodel::OriginalOpacity::Alpha(173));
+    Controller::new(HOST_PID, HOST_START).set_wanted(&mut host, true);
+    desktop.borrow_mut()[1].visible = true;
+    let mut guard = world_with(&desktop);
+    guard.store.file = host.state;
+    guard.procs.pid_waits.extend([(0, PidWait::Timeout), (500, PidWait::Gone)]);
+    assert_eq!(run(&mut guard, None).0, 0);
+    assert!(desktop.borrow().iter().all(|bar| bar.visible && !bar.mask_owned));
+    assert!(!guard.store.file.has_hidden_taskbar_key());
 }
 
 #[test]
@@ -307,35 +322,22 @@ fn host_and_guard_together_a_clean_exit_leaves_nothing_for_the_guard_to_do() {
     assert_eq!(count(&gw, "taskbar."), 0);
 }
 
-/// The host took the bottom edge (the work area is the monitor less the dock's band) and dies: the guard shows the taskbar and puts
-/// the USER'S work areas back - the monitor less the taskbar's strip, with no band of the dock's, since the dock died with the host
-/// and its registration with it. Nobody is left to take the strip away, so no phantom band stays.
 #[test]
-fn host_and_guard_together_a_crash_of_the_host_with_the_edge_taken_gives_the_users_work_areas_back() {
+fn a_crash_with_registered_appbars_restores_opacity_without_replaying_work_areas() {
     use crate::tbmodel::MonitorGeom;
     let d = two_monitor_desktop();
     let mut hw = FakeWorld::new(d.clone());
-    hw.monitors = vec![
-        MonitorGeom { id: "A".into(), rect: [0, 0, 2560, 1440], work: [0, 0, 2560, 1314], primary: true },
-        MonitorGeom { id: "B".into(), rect: [-1440, -200, 0, 2359], work: [-1440, -200, 0, 2311], primary: false },
-    ];
-    hw.dock_band = Some(78);
-    hw.dock_wants_band = Some(78);
+    hw.monitors = vec![MonitorGeom { id: "A".into(), rect: [0, 0, 2560, 1440], work: [0, 0, 2560, 1392], primary: true }];
     let mut c = Controller::new(HOST_PID, HOST_START).with_band(Some(78));
     c.set_wanted(&mut hw, true);
-    assert_eq!(hw.monitors[0].work, [0, 0, 2560, 1362], "the edge is the dock's");
-    // the host dies here: no restore, no word to the guard. The guard sees the file the host left.
+    assert_eq!(hw.masked_edges.len(), 1);
+    assert!(hw.state.original_work_areas().is_empty());
     let mut gw = world_with(&d);
     gw.store.file = hw.state.clone();
     gw.procs.pid_waits.extend([(0, PidWait::Timeout), (0, PidWait::Gone)]);
     let (code, _) = run(&mut gw, None);
     assert_eq!(code, 0);
     assert_eq!(visible_handles(&d), vec![0x1001, 0x1002]);
-    assert_eq!(gw.workarea.restored.len(), 1);
-    assert_eq!(
-        gw.workarea.restored[0],
-        vec![WorkAreaRec { monitor: "A".into(), rect: [0, 0, 2560, 1392] }, WorkAreaRec { monitor: "B".into(), rect: [-1440, -200, 0, 2311] }]
-    );
-    assert!(gw.pos("taskbar.show_recorded").unwrap() < gw.pos("workarea.restore").unwrap());
+    assert!(gw.workarea.restored.is_empty());
     assert!(!gw.store.file.pending_restore() && !gw.store.file.has_hidden_taskbar_key());
 }

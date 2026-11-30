@@ -14151,5 +14151,11 @@
   "key": "Dock her ekrandayken uygulama simgeleri ve sistem düğmeleri her ekranda görünür. Gizli simgeler ve menüler tıkladığınız ekranda açılır.",
   "tr": "Dock her ekrandayken uygulama simgeleri ve sistem düğmeleri her ekranda görünür. Gizli simgeler ve menüler tıkladığınız ekranda açılır.",
   "en": "When the Dock is on every monitor, show app tray icons and system buttons on each one. Hidden icons and menus open on the monitor you click."
+ },
+ {
+  "id": "31d52f05",
+  "key": "Başlat düğmesini ve uygulamaları ortala",
+  "tr": "Başlat düğmesini ve uygulamaları ortala",
+  "en": "Center Start and apps on one panel"
  }
 ]

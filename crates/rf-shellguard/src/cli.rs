@@ -22,6 +22,10 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+pub const OPACITY_READY_EVENT_ARG: &str = "--opacity-ready-event";
+pub const APPBAR_POSITION_ARG: &str = "--appbar-position-v1";
+pub const APPBAR_POSITION_REPLY: [u8; 4] = *b"RFA1";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Simulation {
     CrashLoop,
@@ -100,7 +104,7 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Args, String> 
             "--test-explorer" => a.test_explorer = Some(PathBuf::from(value("--test-explorer")?)),
             "--state-dir" => a.state_dir = Some(PathBuf::from(value("--state-dir")?)),
             "--host" => a.host = Some(PathBuf::from(value("--host")?)),
-            "--ready-event" => ready = Some(value("--ready-event")?.to_string_lossy().into_owned()),
+            "--ready-event" | OPACITY_READY_EVENT_ARG => ready = Some(value(&s)?.to_string_lossy().into_owned()),
             "--done-event" => done = Some(value("--done-event")?.to_string_lossy().into_owned()),
             "--simulate" => {
                 let v = value("--simulate")?;
@@ -188,6 +192,8 @@ mod tests {
     fn beside_guard_takes_the_hosts_two_events_or_none() {
         let a = p(&["--beside-guard", "5", "--ready-event", "Local\\r-1", "--done-event", "Local\\d-1"]).unwrap();
         assert_eq!(a.link, Some(("Local\\r-1".to_string(), "Local\\d-1".to_string())));
+        let opacity_guard = p(&["--beside-guard", "5", OPACITY_READY_EVENT_ARG, "Local\\r-1", "--done-event", "Local\\d-1"]).unwrap();
+        assert_eq!(opacity_guard.link, a.link);
         assert_eq!(p(&["--beside-guard", "5"]).unwrap().link, None);
         assert!(p(&["--beside-guard", "5", "--ready-event", "Local\\r"]).is_err(), "one without the other");
         assert!(p(&["--beside-guard", "5", "--done-event", "Local\\d"]).is_err());

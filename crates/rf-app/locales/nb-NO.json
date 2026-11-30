@@ -2339,5 +2339,9 @@
  "e09c5fc4": "Varianter som knapper ved siden av kommandoen",
  "a64c6129": "Alltid alle kommandoer i høyreklikkmenyen",
  "9519dc7d": "Av: kommandoene som trengs sjeldnere (Dupliser, Programmer som bruker den, Slett permanent, Opprett snarvei, alias, diskbruk…) kommer med Shift holdt nede: Shift+høyreklikk eller Shift+F10.",
- "e9d341f7": "I høyreklikkmenyen er kjør som administrator, åpne i ny fane, roter mot venstre og flytt til den andre ruten små knapper til venstre i raden til hovedkommandoen. Av: hver er en egen rad."
+ "e9d341f7": "I høyreklikkmenyen er kjør som administrator, åpne i ny fane, roter mot venstre og flytt til den andre ruten små knapper til venstre i raden til hovedkommandoen. Av: hver er en egen rad.",
+ "a62108e5": "Start-knappen, søkefeltet, appene og klokken vises nederst på hver skjerm. Været blir værende på hovedskjermen. På smale skjermer blir søkefeltet til en knapp, og bjellen skjules ved behov.",
+ "359abea7": "Vis varslingsområdet på andre skjermer",
+ "fca0e321": "Når alle skjermene har en Dock, viser hver Dock appenes systemfeltikoner og systemknappene. Skjulte ikoner og menyer åpnes på skjermen du klikker på.",
+ "31d52f05": "Sentrer Start-knappen og appene på ett felles panel"
 }

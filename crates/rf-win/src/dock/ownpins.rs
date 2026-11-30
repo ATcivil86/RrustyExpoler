@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-use super::model::{DockApp, IconSource, Launch, PinnedApp, looks_packaged};
+use super::model::{DockApp, IconSource, Launch, PinnedApp};
 
 /// The file's name in the config folder.
 pub const FILE: &str = "dock-pins.json";
@@ -112,7 +112,8 @@ pub fn pin_from_app(app: &DockApp) -> Option<OwnPin> {
     let launch = app.launch.as_ref()?;
     let (launch_rec, exe, aumid) = match launch {
         Launch::Link(path) => (LaunchRec::Link { path: path.clone() }, None, None),
-        Launch::Exe { path, args } => (LaunchRec::Exe { path: path.clone(), args: args.clone() }, Some(path.to_string_lossy().to_lowercase()), looks_packaged(&app.key).then(|| app.key.to_lowercase())),
+        Launch::Exe { path, args } => (LaunchRec::Exe { path: path.clone(), args: args.clone() }, Some(path.to_string_lossy().to_lowercase()), (!app.key.is_empty() && !app.key.starts_with("pid:") && !app.key.contains(['\\', '/', ':'])
+            && !app.key.to_ascii_lowercase().ends_with(".exe")).then(|| app.key.to_lowercase())),
         Launch::Packaged(id) => (LaunchRec::Packaged { id: id.clone() }, None, Some(id.to_lowercase())),
     };
     // the icon: the app's own; a running window's own icon cannot be kept, so the program's (or the package's) is used
@@ -135,11 +136,20 @@ pub struct PinFile {
     /// The taskbar's pins have been copied in (once): from here on the file is the list, an empty list is the user's choice.
     pub seeded: bool,
     pub pins: Vec<OwnPin>,
+    /// The order of the buttons (visible order of all apps), set by the caller inside a change. Empty until it is.
+    #[serde(default)]
+    pub button_order: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub button_anchors: Vec<String>,
+    /// The last Windows composition this file was reconciled with, for merging later Windows additions/removals with local pin/unpin.
+    /// `None` for files written before this field existed (no basis for comparison yet); `Some(empty)` is a valid, initially empty panel.
+    #[serde(default)]
+    pub native_baseline: Option<Vec<String>>,
 }
 
 impl Default for PinFile {
     fn default() -> Self {
-        PinFile { version: 1, seeded: false, pins: Vec::new() }
+        PinFile { version: 1, seeded: false, pins: Vec::new(), button_order: Vec::new(), button_anchors: Vec::new(), native_baseline: None }
     }
 }
 
@@ -161,6 +171,19 @@ impl PinFile {
             version: obj.get("version").and_then(|x| x.as_u64()).unwrap_or(1) as u32,
             seeded: obj.get("seeded").and_then(|x| x.as_bool()).unwrap_or(false),
             pins,
+            button_order: obj
+                .get("button_order")
+                .and_then(|x| x.as_array())
+                .map(|a| a.iter().filter_map(|e| e.as_str().map(String::from)).collect())
+                .unwrap_or_default(),
+            button_anchors: obj.get("button_anchors").and_then(|v| v.as_array()).into_iter()
+                .flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+            native_baseline: match obj.get("native_baseline") {
+                None | Some(serde_json::Value::Null) => None,
+                Some(v) => v
+                    .as_array()
+                    .map(|a| a.iter().filter_map(|e| e.as_str().map(String::from)).collect()),
+            },
         })
     }
 
@@ -179,6 +202,11 @@ impl PinFile {
     /// from the pin's, so the match goes from the surest to the weakest: the pin's AppUserModelID is the app's key; the pin's program is
     /// the key; the pin starts the very program the app does; the same name (only for an app the dock shows as pinned).
     pub fn find(&self, app: &DockApp) -> Option<usize> {
+        if app.pinned && let Some(launch) = &app.launch
+            && let Some(index) = self.pins.iter().position(|pin| pin.to_pinned().launch == *launch) {
+            return Some(index);
+        }
+
         let key = app.key.to_lowercase();
         let same = |f: &dyn Fn(&OwnPin) -> bool| self.pins.iter().position(f);
         same(&|p| p.aumid.as_deref() == Some(key.as_str()))
@@ -218,6 +246,16 @@ impl PinFile {
     }
 
     /// Takes an app off the list. False when it was not on it.
+    pub fn unpin_selected(&mut self, app: &DockApp) -> bool {
+        let Some(launch) = &app.launch else { return false };
+        let id = launch.button_key();
+        if let Some(index) = self.pins.iter().position(|pin| pin_ident(pin) == id) {
+            self.pins.remove(index);
+            return true;
+        }
+        false
+    }
+
     pub fn unpin(&mut self, app: &DockApp) -> bool {
         match self.find(app) {
             Some(i) => {
@@ -316,6 +354,98 @@ pub fn effective(path: &Path, exists: impl Fn(&Path) -> bool) -> Effective {
         Loaded::Found(f) if f.seeded => Effective::Own(f.alive(exists)),
         Loaded::Unreadable => Effective::Unreadable,
         _ => Effective::Taskbar,
+    }
+}
+
+fn pin_ident(pin: &OwnPin) -> String {
+    pin.to_pinned().launch.button_key()
+}
+
+fn app_ident(pin: &PinnedApp) -> String {
+    pin.launch.button_key()
+}
+
+fn represents_link(local: &OwnPin, native: &PinnedApp, read_args: &impl Fn(&Path) -> Option<String>) -> Option<bool> {
+    let (LaunchRec::Exe { path, args }, Launch::Link(link)) = (&local.launch, &native.launch) else { return Some(false) };
+    if local.aumid.as_ref().zip(native.aumid.as_ref()).is_some_and(|(a,b)| !a.eq_ignore_ascii_case(b)) { return Some(false) }
+    if !native.exe.as_ref().is_some_and(|exe| exe.eq_ignore_ascii_case(&path.to_string_lossy())) { return Some(false) }
+    read_args(link).map(|native_args| &native_args == args)
+}
+
+fn reconcile(file: &mut PinFile, taskbar: &[PinnedApp]) {
+    reconcile_with(file, taskbar, |link| {
+        let path = link.to_owned();
+        crate::sta::call(std::time::Duration::from_secs(2), move || super::pins::read_link(&path).map(|facts| facts.args)).flatten()
+    });
+}
+
+fn reconcile_with(file: &mut PinFile, taskbar: &[PinnedApp], read_args: impl Fn(&Path) -> Option<String>) {
+    let current_ids: Vec<String> = taskbar.iter().map(app_ident).collect();
+    let Some(old_system) = file.native_baseline.clone() else {
+        file.native_baseline = Some(current_ids);
+        return;
+    };
+    if old_system == current_ids { return }
+    // locally unpinned: standard ids that are no longer in the file
+    let locally_removed: std::collections::HashSet<String> = old_system
+        .iter()
+        .filter(|id| !file.pins.iter().any(|p| pin_ident(p) == **id))
+        .cloned()
+        .collect();
+    // locally added: pins whose id is not among the old system ids
+    let local_adds: Vec<OwnPin> = file
+        .pins
+        .iter()
+        .filter(|p| { let id = pin_ident(p); !old_system.contains(&id) || file.button_anchors.contains(&id) })
+        .cloned()
+        .collect();
+    let mut result: Vec<OwnPin> = Vec::new();
+    for app in taskbar {
+        let id = app_ident(app);
+        if locally_removed.contains(&id) { continue }
+        let mut represented = false;
+        for pin in &local_adds {
+            match represents_link(pin, app, &read_args) {
+                None => return,
+                Some(true) => { represented = true; break }
+                Some(false) => {}
+            }
+        }
+        if represented { continue }
+        if let Some(existing) = file.pins.iter().find(|p| pin_ident(p) == id) {
+            result.push(existing.clone());
+        } else {
+            result.push(OwnPin::from_pinned(app));
+        }
+    }
+    for p in local_adds {
+        let id = pin_ident(&p);
+        if !current_ids.contains(&id) && !result.iter().any(|r| pin_ident(r) == id) {
+            result.push(p);
+        }
+    }
+    file.pins = result;
+    file.native_baseline = Some(current_ids);
+}
+
+/// The pins and the button order the island reads, with the Windows composition folded in when it is given.
+pub fn effective_layout(path: &Path, taskbar: Option<&[PinnedApp]>, exists: impl Fn(&Path) -> bool) -> (Effective, Vec<String>, Vec<String>) {
+    let _guard = LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    match load_checked(path) {
+        Loaded::Found(mut file) if file.seeded => {
+            if let Some(pins) = taskbar {
+                let previous = file.clone();
+                reconcile(&mut file, pins);
+                if file != previous && load_checked(path) == Loaded::Found(previous) {
+                    if let Err(error) = save(path, &file) {
+                        log::warn!("dock: could not save the new taskbar baseline: {error}");
+                    }
+                }
+            }
+            (Effective::Own(file.alive(exists)), file.button_order, file.button_anchors)
+        }
+        Loaded::Unreadable => (Effective::Unreadable, Vec::new(), Vec::new()),
+        _ => (Effective::Taskbar, Vec::new(), Vec::new()),
     }
 }
 
@@ -464,13 +594,21 @@ pub fn change(
 ) -> Result<Changed, ChangeError> {
     let _guard = LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let loaded = load_checked(path);
+    let fresh_taskbar = taskbar();
     // the pins this change takes from the taskbar (empty when the list was seeded before)
     let mut seeded_now: Vec<OwnPin> = Vec::new();
     let mut file = match &loaded {
-        Loaded::Found(f) if f.seeded => f.clone(),
+        Loaded::Found(f) if f.seeded => {
+            let mut f = f.clone();
+            // fold in the fresh Windows composition before the user's action, when it could be read
+            if let Some(tb) = &fresh_taskbar {
+                reconcile(&mut f, tb);
+            }
+            f
+        }
         other => {
             // not seeded: the taskbar's pins first (if they cannot be read, nothing is touched at all)
-            let taskbar = taskbar().ok_or(ChangeError::TaskbarUnavailable)?;
+            let taskbar = fresh_taskbar.ok_or(ChangeError::TaskbarUnavailable)?;
             let mut f = match other {
                 Loaded::Found(f) => f.clone(),
                 _ => PinFile::default(),
@@ -480,6 +618,7 @@ pub fn change(
             if was_empty {
                 seeded_now = f.pins.clone();
             }
+            f.native_baseline = Some(taskbar.iter().map(app_ident).collect());
             f
         }
     };
@@ -531,6 +670,74 @@ mod tests {
         let d = std::env::temp_dir().join(format!("rf-dockpins-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn pinning_on_an_empty_taskbar_keeps_the_snapshot_of_button_positions() {
+        let dir = tmp("button-positions");
+        let path = dir.join(FILE);
+        let pin = pinned("B", None, Some("b.exe"));
+        let order = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+        assert_eq!(change(&path, || Some(vec![]), |pins| pins, |file| {
+            file.pins.push(OwnPin::from_pinned(&pin));
+            file.button_order = order.clone();
+            true
+        }).unwrap(), Changed::Written);
+        let (effective, saved, _) = effective_layout(&path, Some(&[]), |_| true);
+        assert_eq!(own(effective), [pin]);
+        assert_eq!(saved, order);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_stale_unpin_cannot_remove_another_editor_with_the_same_name() {
+        let app = dock_app("Editor","editor-1",Some(Launch::Exe { path: "one.exe".into(), args: String::new() }),true);
+        let other = dock_app("Editor","editor-2",Some(Launch::Exe { path: "two.exe".into(), args: String::new() }),false);
+        let mut file = PinFile::default();
+        file.pin(&other);
+        assert!(!file.unpin_selected(&app));
+        assert_eq!(file.pins.len(),1);
+    }
+
+    #[test]
+    fn an_equivalent_windows_shortcut_does_not_duplicate_a_local_button() {
+        let app = dock_app("Editor","editor",Some(Launch::Exe { path: "editor.exe".into(), args: "--profile Main".into() }),false);
+        let mut file = PinFile { seeded: true, native_baseline: Some(Vec::new()), ..Default::default() };
+        file.pin(&app);
+        let native = pinned("Editor",None,Some("editor.exe"));
+        let other = pinned("Other profile",None,Some("editor.exe"));
+        reconcile_with(&mut file,&[native,other],|path| {
+            Some(if path.ends_with("Editor.lnk") { "--profile Main" } else { "--profile main" }.to_owned())
+        });
+        assert_eq!(file.pins.len(),2);
+    }
+
+    #[test]
+    fn a_legacy_profile_remembers_the_first_complete_native_baseline() {
+        let folder = tmp("legacy-baseline");
+        let path = folder.join(FILE);
+        save(&path, &PinFile { seeded: true, ..Default::default() }).unwrap();
+        let a = pinned("A",None,Some("a.exe"));
+        let b = pinned("B",None,Some("b.exe"));
+        assert!(own(effective_layout(&path, Some(std::slice::from_ref(&a)), |_|true).0).is_empty());
+        assert_eq!(own(effective_layout(&path, Some(&[a,b.clone()]), |_|true).0), [b]);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn native_edits_merge_with_local_pin_and_unpin_using_distinct_shortcuts() {
+        let first = pinned("Profile 1", None, Some("browser.exe"));
+        let second = pinned("Profile 2", None, Some("browser.exe"));
+        let incoming = pinned("New", None, Some("new.exe"));
+        let local = pinned("Local", None, Some("local.exe"));
+        let mut file = PinFile::default();
+        file.seed(&[first.clone(),second.clone()]);
+        file.native_baseline = Some(vec![app_ident(&first),app_ident(&second)]);
+        let second_button = dock_app("Profile 2","browser.exe",Some(second.launch.clone()),true);
+        assert!(file.unpin(&second_button));
+        file.pins.push(OwnPin::from_pinned(&local));
+        reconcile(&mut file,&[second,incoming.clone()]);
+        assert_eq!(file.alive(|_|true), [incoming,local]);
     }
 
     #[test]
@@ -723,7 +930,7 @@ mod tests {
         assert!(f.seeded);
         assert_eq!(f.pins.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["A", "B", "Notepad"]);
         // the second change does not ask the taskbar again
-        let out = change(&path, || panic!("seeded already"), |p| p, |f| f.unpin(&dock_app("A", "a.exe", None, true)));
+        let out = change(&path, || Some(taskbar.clone()), |p| p, |f| f.unpin(&dock_app("A", "a.exe", None, true)));
         assert_eq!(out, Ok(Changed::Written));
         assert_eq!(own(effective(&path, |_| true)).len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
@@ -805,7 +1012,7 @@ mod tests {
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].launch, Launch::Link(PathBuf::from(r"D:\cfg\dock-pins\B.lnk")));
         // a later change does not copy again
-        let again = change(&path, || panic!("seeded already"), |_| panic!("not seeded by this change"), |f| f.pin(&dock_app("C", "c.exe", Some(Launch::Exe { path: PathBuf::from("c.exe"), args: String::new() }), false)));
+        let again = change(&path, || Some(vec![pinned("A", None, Some("a.exe")), pinned("B", None, Some("b.exe"))]), |p| p, |f| f.pin(&dock_app("C", "c.exe", Some(Launch::Exe { path: PathBuf::from("c.exe"), args: String::new() }), false)));
         assert_eq!(again, Ok(Changed::Written));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -866,7 +1073,7 @@ mod relocate_tests {
             icon: IconRec::File { path: old.clone() },
         };
         let file_path = root.join("dock-pins.json");
-        save(&file_path, &PinFile { version: 1, seeded: true, pins: vec![pin] }).unwrap();
+        save(&file_path, &PinFile { version: 1, seeded: true, pins: vec![pin], button_order: Vec::new(), button_anchors: Vec::new(), native_baseline: None }).unwrap();
         assert_eq!(heal(&file_path), 1);
         let Loaded::Found(f) = load_checked(&file_path) else { panic!("the file is gone") };
         let want = new_dir.join("App.exe");

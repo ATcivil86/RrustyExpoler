@@ -2339,5 +2339,9 @@
  "e09c5fc4": "Változatok gombként a parancsuk mellett",
  "a64c6129": "Mindig minden parancs a helyi menüben",
  "9519dc7d": "Kikapcsolva a ritkábban szükséges parancsok (Kettőzés, Ezt használó programok, Törlés véglegesen, Parancsikon létrehozása, alias, lemezhasználat…) a Shift lenyomásával jelennek meg: Shift+jobb kattintás vagy Shift+F10.",
- "e9d341f7": "A helyi menüben a futtatás rendszergazdaként, a megnyitás új lapon, a balra forgatás és az áthelyezés a másik panelre kis gombok a fő parancs sorának bal szélén. Kikapcsolva mindegyik külön sor."
+ "e9d341f7": "A helyi menüben a futtatás rendszergazdaként, a megnyitás új lapon, a balra forgatás és az áthelyezés a másik panelre kis gombok a fő parancs sorának bal szélén. Kikapcsolva mindegyik külön sor.",
+ "a62108e5": "Minden monitor alján megjelenik a Start gomb, a keresőmező, az alkalmazások és az óra. Az időjárás a fő monitoron marad. Keskeny képernyőn a keresőmező gombbá zsugorodik, és ha kevés a hely, a csengő eltűnik.",
+ "359abea7": "Az értesítési terület megjelenítése a többi monitoron",
+ "fca0e321": "Ha a Dock minden monitoron látható, mindegyiken megjelennek az alkalmazások tálcaikonjai és a rendszergombok. A rejtett ikonok és a menük azon a monitoron nyílnak meg, amelyiken kattint.",
+ "31d52f05": "A Start gomb és az alkalmazások középre igazítása egy közös panelen"
 }

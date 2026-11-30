@@ -192,6 +192,16 @@ pub(crate) fn entries() -> Vec<Entry> {
             Control::Switch(|s| s.dock_side_tall, |s, v| s.dock_side_tall = v),
         ),
         e(
+            "dock-center-start",
+            "dock_center_start",
+            General,
+            dock,
+            L::PanelBottom,
+            t!("Başlat düğmesini ve uygulamaları ortala"),
+            None,
+            Control::Switch(|s| s.dock_center_start, |s, v| s.dock_center_start = v),
+        ),
+        e(
             "dock-autohide",
             "dock_autohide",
             General,
@@ -604,6 +614,19 @@ fn row(p: &Palette, s: &Settings, e: &Entry, slider: Option<AnyElement>) -> AnyE
     let body = if state == RowState::Inert { body.opacity(0.55) } else { body };
     shell(p)
         .child(body)
+        .when(e.field == "dock_hide_places", |mut card| {
+            use rf_win::dock::Place;
+            for (id, label, place) in [("dock-show-bin", t!("Geri dönüşüm kutusu"), Place::RecycleBin),
+                                        ("dock-show-downloads", t!("İndirilenler"), Place::Downloads)] {
+                let shown = s.dock_place_visible(place);
+                let enabled = s.dock_enabled;
+                let control = switch(id, p, shown, move |_, cx| {
+                    if enabled { settings::update(cx, move |settings| settings.show_dock_place(place, !shown)); }
+                });
+                card = card.child(h_flex().items_center().justify_between().px_4().py_2().child(label).child(control));
+            }
+            card
+        })
         .when(state == RowState::Inert, |d| d.child(note_line(p, e.needs.reason(), false)))
         // under the one switch: what the risky parts do and how they end, then a part that could not start (the others go on)
         .when(e.field == "dock_enabled", |d| {
@@ -792,7 +815,7 @@ mod tests {
                 // (`dock_status_order` and `dock_status_hidden` are on this page too: the list of the right island's own buttons, a card of
                 // its own at the end of the right island's section, `dock/status_card.rs`, added by `page` above)
                 // (`dock_cc_hidden` is on this page too: what our control centre shows, a card of its own: `dock/cc_card.rs`)
-                let own_cards = ["dock_weather_location", "dock_status_order", "dock_status_hidden", "dock_cc_hidden"];
+                let own_cards = ["dock_hidden_places", "dock_weather_location", "dock_status_order", "dock_status_hidden", "dock_cc_hidden"];
                 let ours = (name.starts_with("dock_") || name.starts_with("shell_")) && name != "shell_submenu" && !overrides.contains(&name) && !own_cards.contains(&name) && name != "dock_one_switch";
                 (ours && rest.contains(':') && !rest.contains('(')).then(|| name.to_string())
             })
@@ -861,7 +884,7 @@ mod tests {
         assert_eq!(secs, Section::ALL.to_vec(), "an empty section would be a heading with nothing under it");
         // the sections hold what the page promises
         let ids = |sec: Section| g.iter().find(|(s, _)| *s == sec).map(|(_, v)| v.iter().map(|e| e.field).collect::<Vec<_>>()).unwrap();
-        assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_opaque", "dock_adaptive_tone", "dock_performance", "dock_show_desktop", "dock_tray_compact", "dock_pins_left", "dock_labels", "dock_tray_two_rows", "dock_all_monitors", "dock_secondary_tray", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_start_grow"]);
+        assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_size", "dock_side_tall", "dock_center_start", "dock_autohide", "dock_autohide_windows", "dock_opaque", "dock_adaptive_tone", "dock_performance", "dock_show_desktop", "dock_tray_compact", "dock_pins_left", "dock_labels", "dock_tray_two_rows", "dock_all_monitors", "dock_secondary_tray", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_start_grow"]);
         assert_eq!(ids(Section::Left), ["dock_own_start", "dock_start_recommended", "dock_search", "dock_search_hypersearch", "dock_weather_city"]);
         assert_eq!(ids(Section::Middle), ["dock_hover_previews", "dock_app_menu", "dock_thin_when_maximized", "dock_apps_where", "dock_hide_places", "dock_running_divider", "dock_ignored_apps"]);
         assert_eq!(ids(Section::Right), ["dock_own_control_centre", "dock_own_calendar", "dock_own_notifications"]);
@@ -900,6 +923,7 @@ mod tests {
         };
         assert!(!get("dock_enabled"), "experimental: off until asked for");
         assert!(get("dock_reserve"));
+        assert!(!get("dock_center_start"));
         // the parts come with the dock: their own values default to true (and nothing runs while the dock is off)
         assert!(Part::ALL.iter().all(|p| p.own_value(&d)));
     }

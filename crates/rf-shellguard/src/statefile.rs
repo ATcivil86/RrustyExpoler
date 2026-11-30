@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use crate::json::Json;
 use crate::machine::{Crash, Persist, Reason};
-use crate::tbmodel::{HideRecord, Target};
+use crate::tbmodel::{HideRecord, OriginalOpacity, Target};
 
 pub const STATE_VERSION: u64 = 1;
 /// A state file larger than this is not ours.
@@ -245,7 +245,12 @@ impl ShellStateFile {
             .and_then(Json::as_arr)?
             .iter()
             .map(|v| {
+                let opacity = match v.get("original_opacity") {
+                    None => None,
+                    Some(value) => Some(OriginalOpacity::from_code(usize::try_from(value.as_u64()?).ok()?)?),
+                };
                 Some(Target {
+                    opacity,
                     handle: isize::try_from(v.get("hwnd")?.as_i64()?).ok()?,
                     class: v.get("class")?.as_str()?.to_string(),
                     pid: u32::try_from(v.get("pid")?.as_u64()?).ok()?,
@@ -261,12 +266,16 @@ impl ShellStateFile {
             .windows
             .iter()
             .map(|t| {
-                Json::Obj(vec![
+                let mut fields = vec![
                     ("hwnd".to_string(), Json::Num((t.handle as i64).to_string())),
                     ("class".to_string(), Json::Str(t.class.clone())),
                     ("pid".to_string(), Json::num(u64::from(t.pid))),
                     ("start".to_string(), Json::num(t.start)),
-                ])
+                ];
+                if let Some(opacity) = t.opacity {
+                    fields.push(("original_opacity".into(), Json::num(opacity.code() as u64)));
+                }
+                Json::Obj(fields)
             })
             .collect();
         let o = Json::Obj(vec![
@@ -549,9 +558,9 @@ mod tests {
             host_start: 133_700_000_000_000_000,
             at_ms: 1_731_000_000_000,
             windows: vec![
-                Target { handle: 0x10_0A2E, class: "Shell_TrayWnd".into(), pid: 8800, start: 133_699_000_000_000_001 },
+                Target { opacity: Some(OriginalOpacity::Alpha(179)), handle: 0x10_0A2E, class: "Shell_TrayWnd".into(), pid: 8800, start: 133_699_000_000_000_001 },
                 // handles are sign-extended 32-bit values: a negative one must survive
-                Target { handle: -65_538, class: "Shell_SecondaryTrayWnd".into(), pid: 8800, start: 133_699_000_000_000_001 },
+                Target { opacity: None, handle: -65_538, class: "Shell_SecondaryTrayWnd".into(), pid: 8800, start: 133_699_000_000_000_001 },
             ],
         }
     }

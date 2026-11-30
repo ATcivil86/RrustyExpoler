@@ -623,7 +623,7 @@ fn beside_guard_puts_the_work_areas_back_before_it_clears_the_shared_flag() {
     assert_eq!(w.workarea.restored, vec![vec![WorkAreaRec { monitor: "A".into(), rect: [0, 0, 1920, 1040] }]]);
     assert!(w.pos("taskbar.show").unwrap() < w.pos("workarea.restore").unwrap());
     assert!(!w.store.file.pending_restore());
-    assert_eq!(w.store.file.original_work_areas().len(), 1, "the rectangles stay for the host's next run");
+    assert!(w.store.file.original_work_areas().is_empty(), "successful recovery consumes the legacy geometry journal");
 }
 
 #[test]
@@ -635,6 +635,7 @@ fn beside_guard_keeps_the_flag_when_the_work_areas_cannot_be_put_back() {
     w.procs.pid_waits.extend([(0, PidWait::Timeout), (500, PidWait::Gone)]);
     let (_, lines) = beside(&mut w, 4242);
     assert!(w.store.file.pending_restore(), "so that the next start tries again");
+    assert_eq!(w.store.file.original_work_areas(), vec![WorkAreaRec { monitor: "A".into(), rect: [0, 0, 1920, 1040] }], "the legacy geometry journal stays available after a failed restore");
     assert!(lines.iter().any(|l| l.contains("work areas not restored")));
 }
 

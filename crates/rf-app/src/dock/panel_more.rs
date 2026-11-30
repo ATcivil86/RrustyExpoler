@@ -122,7 +122,7 @@ fn create(id: PanelId, mon: MonId, cx: &mut App) -> bool {
         return true;
     }
     if id == PanelId::START {
-        return super::create_start(cx);
+        return super::create_start(mon, cx);
     }
     if id == PanelId::CONTROL_CENTRE {
         return super::create_control_centre(cx);

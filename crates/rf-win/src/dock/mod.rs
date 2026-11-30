@@ -75,6 +75,7 @@
 
 pub mod appmenu;
 pub mod attention;
+mod appbar_position;
 pub mod band;
 pub mod calendar;
 pub mod clock;
@@ -82,6 +83,7 @@ pub mod corners;
 pub mod covered;
 pub mod dragkeys;
 pub mod empty_spot;
+pub mod explorer_order;
 pub mod fullscreen;
 pub mod grow;
 pub mod grow_panels;
@@ -125,6 +127,7 @@ pub mod tray_order;
 pub mod tray_strip;
 pub mod tray_tip;
 pub mod triggers;
+pub mod visible_places;
 pub mod winmove;
 pub mod winops;
 pub mod zoomwatch;

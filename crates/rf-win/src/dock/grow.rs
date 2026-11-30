@@ -93,6 +93,7 @@ pub enum Stays {
     /// The panel draws its search field in the row, exactly where the island's own field stands (the left island: logo, field, weather).
     /// The island does not draw its field meanwhile; the panel's is the one with the keyboard.
     RowAndField,
+    Detached,
 }
 
 impl Stays {
@@ -146,6 +147,22 @@ impl Spec {
     /// The growth of `island` into `panel` anchored by `corner`. Radii in device px.
     pub fn new(island: Rect, panel: Rect, corner: Corner, radius_from: f32, radius_to: f32) -> Spec {
         Spec { island, grown: grown_rect(island, panel), corner, radius_from: radius_from.max(0.0), radius_to: radius_to.max(0.0) }
+    }
+
+    pub fn from_start_button(button: Rect, panel: Rect, radius_from: f32, radius_to: f32) -> Spec {
+        Spec { island: button, grown: panel, corner: Corner::BottomLeft, radius_from, radius_to }
+    }
+
+    pub fn detached_window(&self, frame: &Frame) -> Rect {
+        let width = self.grown.width();
+        let height = self.grown.height();
+        let origin = |target: i32, near: i32, far: i32, length: i32| {
+            let start = target.clamp((far - length).min(near), near);
+            lerp(start as f32, target as f32, frame.u).round() as i32
+        };
+        let left = origin(self.grown.left, self.island.left, self.island.right, width);
+        let top = origin(self.grown.top, self.island.top, self.island.bottom, height);
+        Rect::from_xywh(left, top, width, height)
     }
 
     /// Whether the island's anchored corner is also a corner of the grown glass (the "corner stays fixed" promise; false only when the
@@ -714,6 +731,45 @@ mod tests {
     }
 
     #[test]
+    fn detached_start_motion_starts_on_the_button_and_ends_on_the_panel() {
+        let cases = [
+            (1.25, Rect::new(-1920, -120, 0, 960), Rect::new(-1920, -120, 0, 900), 805),
+            (2.0, Rect::new(0, 0, 3840, 2160), Rect::new(0, 0, 3840, 2112), 1960),
+        ];
+        for (scale, monitor, work, dock_top) in cases {
+            let panel = panel::place_centered_start(dock_top, (620.0, 680.0), scale, monitor, work);
+            let side_height = layout::px(layout::SIDE_HEIGHT, scale);
+            let side_bottom = work.bottom - layout::px(layout::MARGIN_BOTTOM, scale);
+            let logo_size = layout::px(32.0, scale);
+            let logo_top = side_bottom - side_height + (side_height - logo_size) / 2;
+            let widths = layout::Widths { left: 48.0, middle: 320.0, right: 284.0 };
+            let islands = layout::center_start(layout::islands(work, scale, widths), monitor, scale, widths.middle);
+            for left in [islands.left.left, monitor.left + layout::px(layout::MARGIN_SIDE, scale)] {
+                let logo = Rect::from_xywh(left + layout::px(8.0, scale), logo_top, logo_size, logo_size);
+                let spec = Spec::from_start_button(logo, panel, 8.0 * scale, 8.0 * scale);
+                let first = spec.at(0.0);
+                let first_window = spec.detached_window(&first);
+                assert_eq!(first.rect, fr(logo));
+                assert_eq!(spec.at(1.0).rect, fr(panel));
+                assert_eq!(spec.detached_window(&spec.at(1.0)), panel);
+                let initial_offset = [first.rect[0] - first_window.left as f32, first.rect[1] - first_window.top as f32];
+                for frame_index in 0..=100 {
+                    let frame = spec.at(frame_index as f32 / 100.0);
+                    let window = spec.detached_window(&frame);
+                    let local_left = frame.rect[0] - window.left as f32;
+                    let local_top = frame.rect[1] - window.top as f32;
+                    let remaining = 1.0 - frame.u;
+                    assert!((local_left - initial_offset[0] * remaining).abs() <= 0.501, "{scale} {frame_index}");
+                    assert!((local_top - initial_offset[1] * remaining).abs() <= 0.501, "{scale} {frame_index}");
+                    assert!(local_left >= -0.501 && local_top >= -0.501);
+                    assert!(local_left + frame.rect[2] <= window.width() as f32 + 0.501);
+                    assert!(local_top + frame.rect[3] <= window.height() as f32 + 0.501);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_anchored_corner_never_moves_and_the_glass_only_grows() {
         for dpi in DPIS {
             for side in [Side::Left, Side::Right] {
@@ -773,6 +829,7 @@ mod tests {
         // the island's row stays whole in both kinds of growth; only the left island's field is the panel's
         assert!(Stays::RowAndField.field_is_the_panels());
         assert!(!Stays::Row.field_is_the_panels());
+        assert!(!Stays::Detached.field_is_the_panels());
     }
 
     #[test]

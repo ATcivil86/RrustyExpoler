@@ -28,6 +28,7 @@
 //! Menus (right click on an app, the power button) are drawn inside this window: a separate menu window would take the activation and
 //! the panel would close under it.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -47,6 +48,7 @@ use rf_win::dock::startkeys::{self, FieldAt};
 use rf_win::dock::startlist::{self, Cursor, Move, Row};
 use rf_win::dock::startpage::{self as page, Page, Spot};
 use rf_win::dock::startpins::{self, Loaded, PinFile, Plan};
+use rf_win::dock::visible_places::VisiblePlace;
 
 use super::backdrop::IslandGlass;
 use super::icons::{self, IconCache};
@@ -176,6 +178,7 @@ pub struct StartView {
     /// The folder that is open over the grid.
     folder: Option<folder::OpenFolder>,
     user: String,
+    visible_places: Vec<VisiblePlace>,
     /// The account picture (None: the initial is drawn), the size it was last asked for in device px, and whether a read is running.
     avatar: Option<Arc<RenderImage>>,
     avatar_px: u32,
@@ -225,7 +228,7 @@ pub struct StartView {
     _grace: Option<Task<()>>,
     /// Keyboard stops (Tab goes field, "Tümü" or "Geri", the gear, power).
     page_focus: FocusHandle,
-    settings_focus: FocusHandle,
+    visible_place_focus: HashMap<VisiblePlace, FocusHandle>,
     power_focus: FocusHandle,
 
     // the search
@@ -424,6 +427,7 @@ impl StartView {
             pin_places: Vec::new(),
             folder: None,
             user: String::new(),
+            visible_places: Vec::new(),
             avatar: None,
             avatar_px: 0,
             recs: Vec::new(),
@@ -455,7 +459,7 @@ impl StartView {
             confirm_yes: false,
             _grace: None,
             page_focus: cx.focus_handle(),
-            settings_focus: cx.focus_handle(),
+            visible_place_focus: VisiblePlace::ALL.into_iter().map(|place| (place, cx.focus_handle())).collect(),
             power_focus: cx.focus_handle(),
             generation: 0,
             local_for: 0,
@@ -499,6 +503,7 @@ impl StartView {
         self.power_since = None;
         self.confirm_yes = false;
         self._grace = None;
+        self.visible_places = rf_win::dock::visible_places::read();
         // (the panel always opens on its home page, at the first page of the pins, with the keyboard nowhere in particular)
         self.page = Page::Home;
         self.spot = None;
@@ -520,6 +525,10 @@ impl StartView {
     /// panel is open again AS IT WAS, not as a new one. The typed text, the results, the page and the selection stay; what `on_close`
     /// stopped (the searches for the text) is started again, and the keyboard goes to the field.
     pub fn on_reopen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if super::sys_menu::take_wanted() {
+            self.sys_menu = true;
+            self.sys_hi = 0;
+        }
         self.shown = true;
         self.closing = false;
         self.anim = None;
@@ -1325,19 +1334,26 @@ impl StartView {
     fn tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
         use page::TabStop;
         let field_at = field_at(cx);
+        let focused_place = self.visible_places.iter().copied().find(|place| {
+            self.visible_place_focus.get(place).is_some_and(|focus| focus.is_focused(window))
+        });
         let at = if self.page_focus.is_focused(window) {
             TabStop::PageButton
-        } else if self.settings_focus.is_focused(window) {
-            TabStop::Gear
+        } else if let Some(place) = focused_place {
+            TabStop::Place(place)
         } else if self.power_focus.is_focused(window) {
             TabStop::Power
         } else {
             TabStop::Field
         };
-        match startkeys::tab_stop(field_at, at, back, self.page_button_drawn) {
+        match startkeys::tab_stop(field_at, at, back, self.page_button_drawn, &self.visible_places) {
             TabStop::Field => self.focus_field(window, cx),
             TabStop::PageButton => window.focus(&self.page_focus, cx),
-            TabStop::Gear => window.focus(&self.settings_focus, cx),
+            TabStop::Place(place) => {
+                if let Some(focus) = self.visible_place_focus.get(&place) {
+                    window.focus(focus, cx);
+                }
+            }
             TabStop::Power => window.focus(&self.power_focus, cx),
         }
         cx.notify();
@@ -1364,7 +1380,9 @@ impl StartView {
             return;
         }
         self.notice = None;
-        let footer = self.page_focus.is_focused(window) || self.settings_focus.is_focused(window) || self.power_focus.is_focused(window);
+        let footer = self.page_focus.is_focused(window)
+            || self.visible_places.iter().any(|place| self.visible_place_focus.get(place).is_some_and(|focus| focus.is_focused(window)))
+            || self.power_focus.is_focused(window);
 
         // the power menu and the app menu take the keys while they are open
         if self.power != PowerMenu::Closed {
@@ -1681,10 +1699,13 @@ impl Render for StartView {
         // the island's row keeps the height it had. The header fades in with the motion's second half (`grow_host.rs`).
         let grown_head = grown.and_then(|g| g.layout.map(|l| (l, g)));
         let top = match grown_head {
-            Some((l, g)) => self.render_grown_head(l.head, g.content, pal, theme, cx),
+            Some((l, g)) => self.render_grown_head(l.head, g.content, pal),
             None => self.render_search_field(pal).into_any_element(),
         };
-        let own_row = grown_head.is_none().then(|| (div().h(px(page::DIVIDER_H)).w_full().bg(pal.separator().hsla()), self.render_footer(pal, theme, cx)));
+        let own_row = (
+            div().h(px(page::DIVIDER_H)).w_full().bg(pal.separator().hsla()),
+            self.render_footer(grown_head.is_none(), pal, theme, cx),
+        );
         // (the grown panel's content stands in the rectangle `grow_head::layout` gives, 24 px under the header; the ordinary panel's
         // follows its field in the flow, with the same 24 px between)
         let rest = v_flex()
@@ -1693,7 +1714,8 @@ impl Render for StartView {
             .when_some(grown, |d, g| d.opacity(g.content))
             .child(div().flex_1().min_h_0().when(grown_head.is_none(), |d| d.mt(px(page::SECTION_GAP))).child(body))
             .when_some(notice, |d, n| d.child(div().h(px(page::NOTICE_H)).flex_shrink_0().px(px(PAD)).flex().items_center().text_xs().text_color(pal.text_secondary().hsla()).truncate().child(n)))
-            .when_some(own_row, |d, (line, footer)| d.child(line).child(footer));
+            .child(own_row.0)
+            .child(own_row.1);
         // the panel's search field in the island's row, and the hairline over the row (the right island's panels have the same)
         let row_field = grown_head.map(|(l, g)| self.render_row_field(l, g.field_alpha, g.grow, pal, cx));
         let row_line = grown.and_then(|g| super::grow_view::hairline(&g, pal));
@@ -1929,9 +1951,7 @@ impl StartView {
         // (the window is taller than the panel by the gap and the island's row while the island's glass has grown into it)
         let extra_bottom = super::grow_host::extra_bottom(cx);
         let (view_w, view_h) = (f32::from(size.width), f32::from(size.height) - extra_bottom);
-        // the power menu opens just over its button in the panel's own bottom row, or just under it in the header while the glass has grown
-        let head = super::grow_host::head_layout(cx).map(|l| l.head);
-        let power_right = head.map_or(PAD, |h| h.side);
+        let power_right = PAD;
         let item = move |id: (&'static str, usize), icon: L, label: &'static str, hot: bool| {
             h_flex()
                 .id(id)
@@ -2087,10 +2107,7 @@ impl StartView {
                     .id("start-power-menu")
                     .absolute()
                     .right(px(power_right))
-                    .map(|d| match head {
-                        Some(h) => d.top(px(h.power_menu_top())),
-                        None => d.bottom(px(BOTTOM_H + 6.0)),
-                    })
+                    .bottom(px(extra_bottom + BOTTOM_H + 6.0))
                     .w(px(MENU_W))
                     .p(px(6.))
                     .rounded(theme::RADIUS)

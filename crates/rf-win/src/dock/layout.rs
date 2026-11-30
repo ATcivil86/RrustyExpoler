@@ -174,6 +174,30 @@ pub fn islands_with(work: Rect, scale: f32, widths: Widths, side_height: f32) ->
     Islands { left, middle, right }
 }
 
+pub fn center_start(islands: Islands, monitor: Rect, scale: f32, requested_middle: f32) -> Islands {
+    let gap = px(MIN_GAP, scale);
+    let area_left = islands.left.left;
+    let area_right = islands.right.right;
+    let room = (area_right - area_left).max(0);
+    let start_min = px(2.0 * DOCK_PADDING + ICON_REST, scale).min(room);
+    let right_width = islands.right.width().min((room - start_min - gap).max(0));
+    let right = Rect::from_xywh(area_right - right_width, islands.right.top, right_width, islands.right.height());
+    let middle_limit = right.left - if right_width > 0 { gap } else { 0 };
+    let available = (middle_limit - area_left).max(0);
+
+    let left_min = islands.left.width().min(px(SIDE_HEIGHT, scale)).min((available - start_min - gap).max(0));
+    let middle_room = available - left_min - if left_min > 0 { gap } else { 0 };
+    let preferred = if islands.middle.width() >= start_min { islands.middle.width() } else { px(requested_middle, scale) };
+    let width = preferred.max(start_min).min(middle_room);
+    let left_width = islands.left.width().min((available - width - gap).max(0));
+    let left = Rect::from_xywh(area_left, islands.left.top, left_width, islands.left.height());
+    let first = left.right + if left_width > 0 { gap } else { 0 };
+    let centered = monitor.left + (monitor.width() - width) / 2;
+    let x = centered.clamp(first, (middle_limit - width).max(first));
+    let middle = Rect::from_xywh(x, islands.middle.top, width, islands.middle.height());
+    Islands { left, middle, right }
+}
+
 /// An island's window and the glass inside it, device px, screen coordinates. The window is bigger than the glass: the margin holds the
 /// shadow and, for the middle island, what grows out of the glass and the room for it to widen. The margin is transparent and lets
 /// the pointer through (see `hit`).
@@ -266,6 +290,58 @@ mod tests {
     use super::*;
 
     const W: Widths = Widths { left: 330.0, middle: 600.0, right: 280.0 };
+
+    #[test]
+    fn the_full_middle_is_centered_on_each_physical_monitor() {
+        let displays = [
+            (Rect::new(0, 0, 3840, 2160), Rect::new(80, 0, 3840, 2112), 2.0),
+            (Rect::new(-2560, -240, 0, 1200), Rect::new(-2560, -240, -60, 1160), 1.25),
+        ];
+        for (monitor, work, unit) in displays {
+            for middle in [68.0, 349.0, 600.0] {
+                let widths = Widths { left: 48.0, middle, right: 384.0 };
+                let original = islands(work, unit, widths);
+                let centered = center_start(original, monitor, unit, middle);
+                assert_eq!(centered.left, original.left);
+                assert_eq!(centered.right, original.right);
+                assert_eq!(centered.middle.width(), px(middle, unit));
+                assert!((centered.middle.left + centered.middle.right - monitor.left - monitor.right).abs() <= 1);
+                assert_eq!(growth_room(&centered, unit), px(MIDDLE_RESERVE, unit));
+                for shadow in [false, true] {
+                    let placed = placements(&centered, monitor, unit, shadow);
+                    assert!(placed.left.glass.right + px(MIN_GAP, unit) <= placed.middle.glass.left);
+                    assert!(placed.middle.glass.right + px(MIN_GAP, unit) <= placed.right.glass.left);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn centered_middle_yields_to_both_side_islands_on_a_narrow_monitor() {
+        let monitor = Rect::new(-1200, 0, 0, 900);
+        let unit = 1.25;
+        let gap = px(MIN_GAP, unit);
+        for middle in [520.0, 1000.0] {
+            let original = islands(monitor, unit, Widths { left: 48.0, middle, right: 262.0 });
+            let centered = center_start(original, monitor, unit, middle);
+            assert_eq!(centered.left, original.left);
+            assert_eq!(centered.right, original.right);
+            assert!(centered.middle.left >= centered.left.right + gap);
+            assert!(centered.middle.right + gap <= centered.right.left);
+            assert_eq!(centered.middle.width(), original.middle.width());
+        }
+        let crowded = islands(monitor, unit, Widths { left: 800.0, middle: 600.0, right: 262.0 });
+        let centered = center_start(crowded, monitor, unit, 600.0);
+        assert!(centered.left.width() < crowded.left.width());
+        assert!(centered.left.width() >= px(SIDE_HEIGHT, unit));
+        assert_eq!(centered.right, crowded.right);
+        assert_eq!(centered.middle.width(), px(600.0, unit));
+        assert!(centered.left.right + gap <= centered.middle.left && centered.middle.right + gap <= centered.right.left);
+        let wide_tray = islands(monitor, unit, Widths { left: 0.0, middle: 68.0, right: 1200.0 });
+        let minimum = center_start(wide_tray, monitor, unit, 68.0);
+        assert_eq!(minimum.middle.width(), px(2.0 * DOCK_PADDING + ICON_REST, unit));
+        assert!(minimum.middle.right + gap <= minimum.right.left);
+    }
 
     #[test]
     fn rounding_is_per_number() {

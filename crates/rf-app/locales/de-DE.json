@@ -2339,5 +2339,9 @@
  "e09c5fc4": "Varianten als Schaltflächen neben ihrem Befehl",
  "a64c6129": "Immer alle Befehle im Kontextmenü",
  "9519dc7d": "Aus: Die seltener gebrauchten Befehle (Duplizieren, Programme, die es verwenden, Unwiderruflich löschen, Verknüpfung erstellen, Alias, Speicherbelegung…) erscheinen mit gedrückter Umschalttaste: Umschalt+Rechtsklick oder Umschalt+F10.",
- "e9d341f7": "Im Kontextmenü sind Als Administrator ausführen, In neuem Tab öffnen, Drehen und In den anderen Bereich verschieben kleine Schaltflächen links in der Zeile ihres Hauptbefehls. Aus: jede ist eine eigene Zeile."
+ "e9d341f7": "Im Kontextmenü sind Als Administrator ausführen, In neuem Tab öffnen, Drehen und In den anderen Bereich verschieben kleine Schaltflächen links in der Zeile ihres Hauptbefehls. Aus: jede ist eine eigene Zeile.",
+ "a62108e5": "Am unteren Rand jedes Monitors erscheinen die Start-Schaltfläche, die Suche, die Apps und die Uhr. Das Wetter bleibt auf dem Hauptmonitor. Auf schmalen Bildschirmen wird das Suchfeld zur Schaltfläche und die Glocke bei Bedarf ausgeblendet.",
+ "359abea7": "Infobereich auf weiteren Monitoren anzeigen",
+ "fca0e321": "Wenn jeder Monitor ein Dock hat, zeigt jedes Dock die App-Symbole des Infobereichs und die Systemschaltflächen. Ausgeblendete Symbole und Menüs öffnen sich auf dem Monitor, auf den Sie klicken.",
+ "31d52f05": "Start-Schaltfläche und Apps auf einer gemeinsamen Leiste zentrieren"
 }

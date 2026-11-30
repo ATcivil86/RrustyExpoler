@@ -22,6 +22,7 @@
 
 use super::startlist::{self, Cursor, Move};
 use super::startpage::{self, COLS, REC_COLS, Spot, TabStop};
+use super::visible_places::VisiblePlace;
 
 /// Where the panel's search field is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,15 +87,8 @@ pub fn results_step(selected: usize, up: bool, n: usize) -> usize {
 
 /// The stop Tab (or Shift+Tab with `back`) goes to from `at`, for a field at `field`. The page button is a stop only while it is drawn
 /// (see `startpage::next_tab_stop`).
-pub fn tab_stop(field: FieldAt, at: TabStop, back: bool, page_button_shown: bool) -> TabStop {
-    if field == FieldAt::Top {
-        return startpage::next_tab_stop(at, back, page_button_shown);
-    }
-    // the order on the screen, top to bottom: the header's gear and power button, the content's page button, the field
-    let stops: &[TabStop] = if page_button_shown { &[TabStop::Gear, TabStop::Power, TabStop::PageButton, TabStop::Field] } else { &[TabStop::Gear, TabStop::Power, TabStop::Field] };
-    // a stop that is not there any more (the page button went away while it had the focus) counts as the field
-    let i = stops.iter().position(|s| *s == at).unwrap_or(stops.len() - 1);
-    stops[if back { (i + stops.len() - 1) % stops.len() } else { (i + 1) % stops.len() }]
+pub fn tab_stop(_field: FieldAt, at: TabStop, back: bool, page_button_shown: bool, visible_places: &[VisiblePlace]) -> TabStop {
+    startpage::next_tab_stop(at, back, page_button_shown, visible_places)
 }
 
 #[cfg(test)]
@@ -117,14 +111,20 @@ mod tests {
                 assert_eq!(list_step(FieldAt::Top, cur, mv, 10, Some(4)), startlist::step(cur, mv, 0, 10));
             }
         }
-        // Tab: the field, the page button, the gear, the power button
+        let places = [VisiblePlace::Documents, VisiblePlace::Downloads];
         let mut at = TabStop::Field;
         let mut seen = Vec::new();
-        for _ in 0..4 {
-            at = tab_stop(FieldAt::Top, at, false, true);
+        for _ in 0..5 {
+            at = tab_stop(FieldAt::Top, at, false, true, &places);
             seen.push(at);
         }
-        assert_eq!(seen, [TabStop::PageButton, TabStop::Gear, TabStop::Power, TabStop::Field]);
+        assert_eq!(seen, [
+            TabStop::PageButton,
+            TabStop::Place(VisiblePlace::Documents),
+            TabStop::Place(VisiblePlace::Downloads),
+            TabStop::Power,
+            TabStop::Field,
+        ]);
     }
 
     #[test]
@@ -214,18 +214,38 @@ mod tests {
 
     #[test]
     fn tab_follows_the_order_on_the_screen_when_the_field_is_below() {
+        let places = [VisiblePlace::Settings, VisiblePlace::Documents, VisiblePlace::Downloads];
         let walk = |start: TabStop, back: bool, button: bool, n: usize| {
             let mut at = start;
             (0..n).map(|_| {
-                at = tab_stop(FieldAt::Bottom, at, back, button);
+                at = tab_stop(FieldAt::Bottom, at, back, button, &places);
                 at
             }).collect::<Vec<_>>()
         };
-        assert_eq!(walk(TabStop::Field, false, true, 4), [TabStop::Gear, TabStop::Power, TabStop::PageButton, TabStop::Field]);
-        assert_eq!(walk(TabStop::Field, true, true, 4), [TabStop::PageButton, TabStop::Power, TabStop::Gear, TabStop::Field]);
-        // no page button over a result list: gear, power, field
-        assert_eq!(walk(TabStop::Field, false, false, 3), [TabStop::Gear, TabStop::Power, TabStop::Field]);
-        // a page button that went away while it had the focus counts as the field
-        assert_eq!(tab_stop(FieldAt::Bottom, TabStop::PageButton, false, false), TabStop::Gear);
+        assert_eq!(walk(TabStop::Field, false, true, 6), [
+            TabStop::PageButton,
+            TabStop::Place(VisiblePlace::Settings),
+            TabStop::Place(VisiblePlace::Documents),
+            TabStop::Place(VisiblePlace::Downloads),
+            TabStop::Power,
+            TabStop::Field,
+        ]);
+        assert_eq!(walk(TabStop::Field, true, true, 6), [
+            TabStop::Power,
+            TabStop::Place(VisiblePlace::Downloads),
+            TabStop::Place(VisiblePlace::Documents),
+            TabStop::Place(VisiblePlace::Settings),
+            TabStop::PageButton,
+            TabStop::Field,
+        ]);
+        assert_eq!(walk(TabStop::Field, false, false, 5), [
+            TabStop::Place(VisiblePlace::Settings),
+            TabStop::Place(VisiblePlace::Documents),
+            TabStop::Place(VisiblePlace::Downloads),
+            TabStop::Power,
+            TabStop::Field,
+        ]);
+        assert_eq!(tab_stop(FieldAt::Bottom, TabStop::PageButton, false, false, &places), TabStop::Place(VisiblePlace::Settings));
+        assert_eq!(tab_stop(FieldAt::Bottom, TabStop::Power, false, false, &[]), TabStop::Field);
     }
 }

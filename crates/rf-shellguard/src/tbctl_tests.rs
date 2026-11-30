@@ -20,7 +20,7 @@ fn on(c: &mut Controller, w: &mut FakeWorld) {
 }
 
 fn target(h: isize, class: &str) -> Target {
-    Target { handle: h, class: class.into(), pid: EXPLORER_PID, start: EXPLORER_START }
+    Target { opacity: None, handle: h, class: class.into(), pid: EXPLORER_PID, start: EXPLORER_START }
 }
 
 // ---------------------------------------------------------------- hiding
@@ -37,7 +37,8 @@ fn switching_on_starts_the_guard_waits_for_it_records_and_only_then_hides() {
     // the record on disk names both windows, the host and the pending flag
     let rec = w.state.hidden_taskbar().unwrap();
     assert_eq!((rec.host_pid, rec.host_start), (HOST_PID, HOST_START));
-    assert_eq!(rec.windows, vec![target(0x1001, PRIMARY), target(0x1002, SECONDARY)]);
+    let masked = |handle, class| Target { opacity: Some(crate::tbmodel::OriginalOpacity::Unlayered), ..target(handle, class) };
+    assert_eq!(rec.windows, vec![masked(0x1001, PRIMARY), masked(0x1002, SECONDARY)]);
     assert!(w.state.pending_restore());
 }
 
@@ -254,7 +255,7 @@ fn after_a_reboot_the_old_handles_are_gone_and_nothing_foreign_is_touched() {
         host_pid: 777,
         host_start: 5,
         at_ms: 1,
-        windows: vec![Target { handle: 0x1001, class: PRIMARY.into(), pid: 1111, start: 42 }, Target { handle: 0x9999, class: SECONDARY.into(), pid: 1111, start: 42 }],
+        windows: vec![Target { opacity: None, handle: 0x1001, class: PRIMARY.into(), pid: 1111, start: 42 }, Target { opacity: None, handle: 0x9999, class: SECONDARY.into(), pid: 1111, start: 42 }],
     };
     w.desktop.borrow_mut()[0].visible = false; // hidden by somebody else: not ours (the record's owner differs)
     w.state.set_hidden_taskbar(&old);

@@ -2339,5 +2339,9 @@
  "e09c5fc4": "Variantes como botones junto a su comando",
  "a64c6129": "Siempre todos los comandos en el menú contextual",
  "9519dc7d": "Desactivado, los comandos que se necesitan menos (Duplicar, Programas que lo usan, Eliminar permanentemente, Crear acceso directo, alias, uso del disco…) aparecen manteniendo Mayús: Mayús+clic derecho o Mayús+F10.",
- "e9d341f7": "En el menú contextual, ejecutar como administrador, abrir en una nueva pestaña, girar a la izquierda y mover al otro panel son botones pequeños a la izquierda de la fila de su comando principal. Desactivado, cada uno es una fila propia."
+ "e9d341f7": "En el menú contextual, ejecutar como administrador, abrir en una nueva pestaña, girar a la izquierda y mover al otro panel son botones pequeños a la izquierda de la fila de su comando principal. Desactivado, cada uno es una fila propia.",
+ "a62108e5": "El botón Inicio, la búsqueda, las aplicaciones y el reloj aparecen en la parte inferior de cada monitor. El tiempo se sigue mostrando en el monitor principal. En pantallas estrechas, el campo de búsqueda se convierte en un botón y la campana se oculta si es necesario.",
+ "359abea7": "Mostrar el área de notificación en los demás monitores",
+ "fca0e321": "Cuando el Dock está en todos los monitores, los iconos de las aplicaciones en la bandeja y los botones del sistema aparecen en cada uno. Los iconos ocultos y los menús se abren en el monitor en el que haga clic.",
+ "31d52f05": "Centrar el botón Inicio y las aplicaciones en un solo panel"
 }

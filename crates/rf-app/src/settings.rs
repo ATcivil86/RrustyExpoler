@@ -986,6 +986,7 @@ pub struct Settings {
     /// The left and the right island are as tall as the middle one (off: they are lower, as they always were). While the dock is thin
     /// under a maximised window all three are the thin height either way.
     pub dock_side_tall: bool,
+    pub dock_center_start: bool,
     /// The dock hides at the bottom of the screen and comes up when the pointer reaches the edge (off; issue 112). It reserves no
     /// band then: windows use the whole screen.
     pub dock_autohide: bool,
@@ -1009,6 +1010,10 @@ pub struct Settings {
     pub dock_pins_left: bool,
     /// The middle island without the Recycle Bin and Downloads (off; a Discord request, 2026-11-28).
     pub dock_hide_places: bool,
+    /// Places (Recycle Bin, Downloads) hidden on their own, as a comma-separated list of their names; empty by default. Global
+    /// `dock_hide_places` hides both at once and keeps working for the older profiles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dock_hidden_places: Vec<rf_win::dock::Place>,
     /// A line between the pinned apps and the running ones that are not pinned (off; the same request).
     pub dock_running_divider: bool,
     /// The dock's springs swing a little past their target and back (off): the icons' growth as the pointer comes in, an icon's
@@ -1349,6 +1354,7 @@ impl Default for Settings {
             dock_status_order: Vec::new(),
             dock_status_hidden: Vec::new(),
             dock_side_tall: false,
+            dock_center_start: false,
             dock_autohide: false,
             dock_autohide_windows: false,
             dock_opaque: false,
@@ -1358,6 +1364,7 @@ impl Default for Settings {
             dock_labels: false,
             dock_pins_left: false,
             dock_hide_places: false,
+            dock_hidden_places: Vec::new(),
             dock_running_divider: false,
             dock_lively: false,
             dock_lock_icons: false,
@@ -1553,6 +1560,21 @@ const DEFAULT_SIDEBAR_WIDTH: f32 = 232.;
 const DEFAULT_EXPLORER_SIDEBAR_WIDTH: f32 = 366.;
 
 impl Settings {
+
+    pub(crate) fn dock_place_visible(&self, place: rf_win::dock::Place) -> bool {
+        !self.dock_hide_places && !self.dock_hidden_places.contains(&place)
+    }
+
+    pub(crate) fn show_dock_place(&mut self, place: rf_win::dock::Place, show: bool) {
+        if self.dock_place_visible(place) == show { return }
+        if self.dock_hide_places {
+            self.dock_hidden_places = vec![rf_win::dock::Place::RecycleBin, rf_win::dock::Place::Downloads];
+            self.dock_hide_places = false;
+        }
+        self.dock_hidden_places.retain(|hidden| *hidden != place);
+        if !show { self.dock_hidden_places.push(place); }
+    }
+
     /// Keep a user's existing single sidebar width when first enabling the separate Explorer width.
     pub(crate) fn sidebar_width_for_explorer_look(&self) -> f32 {
         self.explorer_sidebar_width.unwrap_or_else(|| {
@@ -1965,6 +1987,16 @@ mod tests {
     }
 
     use super::{Settings, ThemePref};
+
+    #[test]
+    fn centering_start_is_opt_in_for_existing_profiles() {
+        let legacy = Settings::parse_migrated("dock_enabled = true").unwrap();
+        assert!(!legacy.dock_center_start);
+        let centered = Settings::parse_migrated("dock_center_start = true").unwrap();
+        assert!(centered.dock_center_start);
+        let saved = toml::to_string(&centered).unwrap();
+        assert!(Settings::parse_migrated(&saved).unwrap().dock_center_start);
+    }
 
     #[test]
     fn roundtrip_and_defaults() {
