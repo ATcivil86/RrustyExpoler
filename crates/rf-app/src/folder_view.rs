@@ -52,6 +52,98 @@ pub enum GridStyle {
     List,
 }
 
+/// The Recent list on Home: which items its created-at filter keeps. The list itself is a feed, not a folder, so it has no
+/// column headers; these are the two filters the user asked for (created and size).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum RecentWhen {
+    #[default]
+    Any,
+    Day,
+    Week,
+    Month,
+}
+
+impl RecentWhen {
+    const ALL: [Self; 4] = [Self::Any, Self::Day, Self::Week, Self::Month];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Any => t!("Tumu"),
+            Self::Day => t!("Son 24 saat"),
+            Self::Week => t!("Son 7 gun"),
+            Self::Month => t!("Son 30 gun"),
+        }
+    }
+
+    /// Whether an item created at `created_ms` is kept; an unknown time is kept (nothing is hidden for a missing stamp).
+    fn keeps(self, created_ms: Option<i64>, now_ms: i64) -> bool {
+        let Some(at) = created_ms else { return true };
+        let age = now_ms.saturating_sub(at);
+        match self {
+            Self::Any => true,
+            Self::Day => age <= 86_400_000,
+            Self::Week => age <= 7 * 86_400_000,
+            Self::Month => age <= 30 * 86_400_000,
+        }
+    }
+}
+
+/// The Recent list's size filter. Folders and items whose size is unknown stay: the filter is about files it can judge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum RecentSize {
+    #[default]
+    Any,
+    Small,
+    Medium,
+    Large,
+}
+
+impl RecentSize {
+    const ALL: [Self; 4] = [Self::Any, Self::Small, Self::Medium, Self::Large];
+    const MB: u64 = 1024 * 1024;
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Any => t!("Tumu"),
+            Self::Small => t!("1 MB'tan kucuk"),
+            Self::Medium => t!("1-100 MB"),
+            Self::Large => t!("100 MB'tan buyuk"),
+        }
+    }
+
+    fn keeps(self, size: Option<u64>, is_dir: bool) -> bool {
+        if is_dir {
+            return true;
+        }
+        let Some(bytes) = size else { return true };
+        match self {
+            Self::Any => true,
+            Self::Small => bytes < Self::MB,
+            Self::Medium => (Self::MB..=100 * Self::MB).contains(&bytes),
+            Self::Large => bytes > 100 * Self::MB,
+        }
+    }
+}
+
+/// The order of Home's Recent feed: the way Windows keeps it (newest first), or by file size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum RecentSort {
+    #[default]
+    Opened,
+    SizeAsc,
+    SizeDesc,
+}
+
+/// Orders the Recent feed: `Opened` keeps the order the feed came in, the size orders put folders (no file size) with the
+/// smallest. Pure, so the feed's order can be checked without a window.
+fn sort_recent(items: &mut [places::Recent], sort: RecentSort) {
+    match sort {
+        RecentSort::Opened => {}
+        RecentSort::SizeAsc => items.sort_by_key(|r| r.size.unwrap_or(0)),
+        RecentSort::SizeDesc => items.sort_by_key(|r| std::cmp::Reverse(r.size.unwrap_or(0))),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroupBy {
     None,
@@ -896,6 +988,15 @@ pub struct FolderView {
     right_press: Option<Point<Pixels>>,
     /// The item of Home's recent list that a click selected: shown in the preview pane, given to the menu (issue 440).
     home_selected: Option<PathBuf>,
+    /// Home's Recent filters: created within (any / a day / a week / a month) and size bucket.
+    recent_when: RecentWhen,
+    recent_size: RecentSize,
+    /// The Recent feed's order: as Windows keeps it, or by size either way.
+    recent_sort: RecentSort,
+    /// The Recent rows ticked for "Remove from list" (only the list, never the file on disk).
+    recent_selected: HashSet<PathBuf>,
+    /// A checkbox took the press of this row: its click must not open the item under it.
+    recent_chk_at: Option<Instant>,
     /// Ctrl and the wheel turned so far toward the next size step (a touchpad turns in small pixel steps).
     zoom_acc: f32,
     /// The mouse went down on an item's name (set by the name label, read by the row).
@@ -1199,6 +1300,11 @@ impl FolderView {
             home_press: None,
             right_press: None,
             home_selected: None,
+            recent_when: RecentWhen::Any,
+            recent_size: RecentSize::Any,
+            recent_sort: RecentSort::Opened,
+            recent_selected: HashSet::new(),
+            recent_chk_at: None,
             zoom_acc: 0.0,
             name_hit: false,
             icon_hit: false,
@@ -7476,7 +7582,26 @@ impl FolderView {
             (s.home_hidden.clone(), s.recent_cleared_ms)
         };
         let shown = |k: &str| !hidden.iter().any(|h| h == k);
-        let recent: Vec<places::Recent> = places.recent.iter().filter(|r| r.used_ms > cleared).cloned().collect();
+        let hidden_recent = cx.global::<crate::settings::Settings>().recent_hidden.clone();
+        let mut all_recent: Vec<places::Recent> = places.recent.iter().filter(|r| r.used_ms > cleared).cloned().collect();
+        // items ticked out of the list: the same path used again later is newer and comes back
+        all_recent.retain(|r| {
+            let path = r.target.to_string_lossy();
+            !hidden_recent.iter().any(|h| h.hides(&path, r.used_ms))
+        });
+        let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        let mut recent: Vec<places::Recent> = all_recent
+            .iter()
+            .filter(|r| self.recent_when.keeps(r.created_ms, now_ms) && self.recent_size.keeps(r.size, r.is_dir))
+            .cloned()
+            .collect();
+        sort_recent(&mut recent, self.recent_sort);
+        // the ticked rows as the removal will store them: path and the moment it was used
+        let selected_removals: Vec<(String, i64)> = all_recent
+            .iter()
+            .filter(|r| self.recent_selected.contains(&r.target))
+            .map(|r| (r.target.to_string_lossy().into_owned(), r.used_ms))
+            .collect();
         let recent_off = places.recent_off;
         // every tag with how many items carry it
         let tags: Vec<(u32, String, u32, usize)> = {
@@ -7767,9 +7892,12 @@ impl FolderView {
             );
         }
 
+        let has_any_recent = !all_recent.is_empty() && shown("recent");
         let has_recent = !recent.is_empty() && shown("recent");
         // an empty list because Windows keeps none: said, with where to switch it on (issue 259)
-        let recent_off_note = recent.is_empty() && recent_off && shown("recent");
+        let recent_off_note = all_recent.is_empty() && recent_off && shown("recent");
+        // the list has items, the two filters hid them all: said, so the filters stay and can be cleared
+        let recent_filtered_out = has_any_recent && recent.is_empty();
         let has_devices = has_devices && shown("devices");
         let mut recent_list = v_flex().gap_0p5().max_w(px(900.));
         let recent_times: Vec<String> = if has_recent { recent.iter().map(|r| format::datetime(r.used_ms)).collect() } else { Vec::new() };
@@ -7815,19 +7943,48 @@ impl FolderView {
             };
             // folders under their Explorer name (Downloads → İndirilenler)
             let shown: String = if is_dir { rf_win::localized::label_if_known(&target).map_or_else(|| r.name.clone(), |l| l.to_string()) } else { r.name.clone() };
+            let size_text: String = if is_dir { "—".into() } else { r.size.map(format::size).unwrap_or_default() };
             let selected = self.home_selected.as_deref() == Some(target.as_path());
+            let checked = self.recent_selected.contains(&target);
             recent_list = recent_list.child(
                 h_flex()
                     .id(("recent", i))
+                    .group("rowgrp")
                     .h(theme::ROW_H)
                     .px_2()
                     .gap_3()
                     .items_center()
                     .rounded(theme::RADIUS_SM)
                     .text_sm()
-                    .when(selected, |d| d.bg(p.selection))
+                    .when(selected || checked, |d| d.bg(p.selection))
                     .hover(|s| s.bg(p.hover))
                     .cursor_pointer()
+                    .child(
+                        div()
+                            .id(("recent-chk", i))
+                            .size(px(16.))
+                            .flex_shrink_0()
+                            .occlude()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(4.))
+                            .border_1()
+                            .when(checked, |d| d.bg(p.accent).border_color(p.accent))
+                            .when(!checked, |d| d.border_color(p.text_tertiary))
+                            .when(checked, |d| d.child(Icon::new(L::Check).size(px(11.)).text_color(p.accent_text)))
+                            .on_mouse_down(MouseButton::Left, {
+                                let target = target.clone();
+                                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.recent_chk_at = Some(Instant::now());
+                                    if !this.recent_selected.remove(&target) {
+                                        this.recent_selected.insert(target.clone());
+                                    }
+                                    cx.notify();
+                                })
+                            }),
+                    )
                     // (with Windows' icons, nothing of ours stands in for one still on its way)
                     .child(match picture {
                         None if use_win => div().size(px(16.)).flex_shrink_0().into_any_element(),
@@ -7843,6 +8000,17 @@ impl FolderView {
                             .whitespace_nowrap()
                             .text_color(p.text_tertiary)
                             .child(parent),
+                    )
+                    .child(
+                        div()
+                            .w(px(80.))
+                            .flex_shrink_0()
+                            .text_right()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_color(p.text_secondary)
+                            .child(size_text),
                     )
                     .child(
                         div()
@@ -7901,6 +8069,9 @@ impl FolderView {
                     })
                     .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                         this.home_press = None;
+                        if this.recent_chk_at.take().is_some_and(|t| t.elapsed() < Duration::from_millis(500)) {
+                            return;
+                        }
                         // as a row of the list (issue 440): a click selects, a double click opens, unless "Open items with a
                         // single click" says otherwise; the Open dialog keeps its own rules below
                         let single = match cx.global::<crate::settings::Settings>().single_click {
@@ -7930,6 +8101,90 @@ impl FolderView {
                     })),
             );
         }
+
+        // the two filters over the Recent feed: created within, and a size bucket. The feed is not a folder list, so these
+        // are chips rather than column headers; both stay while the list is empty because of them.
+        let mut when_chips = h_flex().gap_1().items_center().child(div().text_xs().text_color(p.text_secondary).child(t!("Tarih:")));
+        for (ix, when) in RecentWhen::ALL.into_iter().enumerate() {
+            let on = self.recent_when == when;
+            when_chips = when_chips.child(
+                div()
+                    .id(("recent-when", ix))
+                    .px_2()
+                    .py_0p5()
+                    .rounded_full()
+                    .text_xs()
+                    .cursor_pointer()
+                    .text_color(if on { p.text } else { p.text_secondary })
+                    .when(on, |d| d.bg(p.selection))
+                    .hover(|s| s.bg(p.hover))
+                    .child(when.label())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.recent_when = when;
+                        this.recent_selected.clear();
+                        cx.notify();
+                    })),
+            );
+        }
+        let mut size_chips = h_flex().gap_1().items_center().child(div().text_xs().text_color(p.text_secondary).child(t!("Boyut:")));
+        for (ix, size) in RecentSize::ALL.into_iter().enumerate() {
+            let on = self.recent_size == size;
+            size_chips = size_chips.child(
+                div()
+                    .id(("recent-size", ix))
+                    .px_2()
+                    .py_0p5()
+                    .rounded_full()
+                    .text_xs()
+                    .cursor_pointer()
+                    .text_color(if on { p.text } else { p.text_secondary })
+                    .when(on, |d| d.bg(p.selection))
+                    .hover(|s| s.bg(p.hover))
+                    .child(size.label())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.recent_size = size;
+                        this.recent_selected.clear();
+                        cx.notify();
+                    })),
+            );
+        }
+
+        // the column labels over the feed: only Size sorts, and a click cycles ascending, descending and the feed's own order
+        let size_label = match self.recent_sort {
+            RecentSort::SizeAsc => format!("{} \u{2191}", t!("Boyut")),
+            RecentSort::SizeDesc => format!("{} \u{2193}", t!("Boyut")),
+            RecentSort::Opened => t!("Boyut").to_string(),
+        };
+        let recent_header = h_flex()
+            .max_w(px(900.))
+            .px_2()
+            .gap_3()
+            .items_center()
+            .text_xs()
+            .text_color(p.text_secondary)
+            .child(div().w(px(16.)))
+            .child(div().w(px(16.)))
+            .child(div().w(px(260.)).child(t!("Ad")))
+            .child(div().flex_1().min_w_0().child(t!("Yol")))
+            .child(
+                div()
+                    .id("recent-size-sort")
+                    .w(px(80.))
+                    .flex_shrink_0()
+                    .text_right()
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(p.text))
+                    .child(size_label)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.recent_sort = match this.recent_sort {
+                            RecentSort::Opened => RecentSort::SizeAsc,
+                            RecentSort::SizeAsc => RecentSort::SizeDesc,
+                            RecentSort::SizeDesc => RecentSort::Opened,
+                        };
+                        cx.notify();
+                    })),
+            )
+            .child(div().w(px(time_w)).flex_shrink_0().child(t!("Acilma")));
 
         // the Home page measures its own width (the list's probe isn't drawn here)
         let this = cx.entity();
@@ -7976,12 +8231,24 @@ impl FolderView {
                             )),
                         )
                     })
-                    .when(has_recent, |d| {
+                    .when(has_any_recent, |d| {
                         d.child(div().h_2())
                             .child(
-                                h_flex().max_w(px(900.)).justify_between().items_center().child(section(t!("Son kullanılanlar"))).child(
+                                h_flex().max_w(px(900.)).items_center().gap_3().child(
+                                    h_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex_wrap()
+                                        .gap_3()
+                                        .items_center()
+                                        .child(section(t!("Son kullanılanlar")))
+                                        .child(when_chips)
+                                        .child(size_chips),
+                                )
+                                .child(
                                     div()
                                         .id("recent-clear")
+                                        .flex_shrink_0()
                                         .px_2()
                                         .py_0p5()
                                         .rounded(theme::RADIUS_SM)
@@ -7993,14 +8260,72 @@ impl FolderView {
                                             gpui_kit::component::tooltip::Tooltip::new(t!("Listeyi boşaltır; Windows'un kendi son kullanılanlar listesine dokunulmaz")).build(w, cx)
                                         })
                                         .child(t!("Temizle"))
-                                        .on_click(cx.listener(|_, _, _, cx| {
+                                        .on_click(cx.listener(|this, _, _, cx| {
                                             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
-                                            crate::settings::update(cx, |s| s.recent_cleared_ms = now);
+                                            crate::settings::update(cx, |s| {
+                                                s.recent_cleared_ms = now;
+                                                s.recent_hidden.clear();
+                                            });
+                                            this.recent_selected.clear();
                                             cx.notify();
                                         })),
                                 ),
                             )
-                            .child(recent_list)
+                            .when(!self.recent_selected.is_empty(), |d| {
+                                d.child(
+                                    h_flex().max_w(px(900.)).gap_3().items_center()
+                                        .child(
+                                            div()
+                                                .id("recent-remove")
+                                                .px_2()
+                                                .py_0p5()
+                                                .rounded(theme::RADIUS_SM)
+                                                .text_xs()
+                                                .bg(p.accent)
+                                                .text_color(p.accent_text)
+                                                .cursor_pointer()
+                                                .hover(|s| s.bg(p.hover).text_color(p.text))
+                                                .child(t!("Listeden kaldir"))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let items = selected_removals.clone();
+                                                    crate::settings::update(cx, |s| {
+                                                        for (path, used_ms) in items {
+                                                            s.recent_hidden
+                                                                .retain(|h| !(h.path.eq_ignore_ascii_case(&path) && h.used_ms == used_ms));
+                                                            s.recent_hidden.push(crate::settings::HiddenRecent { path, used_ms });
+                                                        }
+                                                        if s.recent_hidden.len() > 2000 {
+                                                            let extra = s.recent_hidden.len() - 2000;
+                                                            s.recent_hidden.drain(0..extra);
+                                                        }
+                                                    });
+                                                    this.recent_selected.clear();
+                                                    cx.notify();
+                                                })),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("recent-sel-clear")
+                                                .px_2()
+                                                .py_0p5()
+                                                .rounded(theme::RADIUS_SM)
+                                                .text_xs()
+                                                .text_color(p.text_secondary)
+                                                .cursor_pointer()
+                                                .hover(|s| s.bg(p.hover).text_color(p.text))
+                                                .child(t!("Secimi temizle"))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.recent_selected.clear();
+                                                    cx.notify();
+                                                })),
+                                        ),
+                                )
+                            })
+                            .child(recent_header)
+                            .when(recent_filtered_out, |d| {
+                                d.child(div().max_w(px(900.)).text_sm().text_color(p.text_secondary).child(t!("Filtreye uyan oge yok.")))
+                            })
+                            .when(has_recent, |d| d.child(recent_list))
                     }),
             )
             .into_any_element()
@@ -9892,5 +10217,64 @@ mod date_group_tests {
             .map(|t| super::relative_day(t.timestamp_millis(), now).0)
             .collect();
         assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+    }
+}
+
+#[cfg(test)]
+mod recent_filter_tests {
+    use super::{RecentSize, RecentWhen};
+
+    #[test]
+    fn the_created_filter_keeps_the_window_and_unknown_stamps() {
+        let now = 1_000_000_000_000;
+        assert!(RecentWhen::Any.keeps(Some(0), now));
+        assert!(RecentWhen::Day.keeps(None, now), "no stamp: kept");
+        assert!(RecentWhen::Day.keeps(Some(now - 3_600_000), now));
+        assert!(!RecentWhen::Day.keeps(Some(now - 25 * 3_600_000), now));
+        assert!(RecentWhen::Week.keeps(Some(now - 6 * 86_400_000), now));
+        assert!(!RecentWhen::Week.keeps(Some(now - 8 * 86_400_000), now));
+        assert!(RecentWhen::Month.keeps(Some(now - 29 * 86_400_000), now));
+        assert!(!RecentWhen::Month.keeps(Some(now - 31 * 86_400_000), now));
+    }
+
+    #[test]
+    fn the_size_filter_buckets_files_and_keeps_folders_and_unknown_sizes() {
+        let mb = RecentSize::MB;
+        assert!(RecentSize::Any.keeps(Some(10), false));
+        assert!(RecentSize::Small.keeps(Some(mb - 1), false));
+        assert!(!RecentSize::Small.keeps(Some(mb), false));
+        assert!(RecentSize::Medium.keeps(Some(mb), false));
+        assert!(RecentSize::Medium.keeps(Some(10 * mb), false));
+        assert!(!RecentSize::Medium.keeps(Some(101 * mb), false));
+        assert!(RecentSize::Large.keeps(Some(101 * mb), false));
+        assert!(RecentSize::Small.keeps(Some(10 * mb), true), "a folder has no size to judge");
+        assert!(RecentSize::Small.keeps(None, false), "unknown: kept");
+    }
+}
+
+#[cfg(test)]
+mod recent_sort_tests {
+    use super::{RecentSort, sort_recent};
+    use crate::places::Recent;
+    use std::path::PathBuf;
+
+    fn r(name: &str, size: Option<u64>) -> Recent {
+        Recent { name: name.into(), target: PathBuf::from(name), used_ms: 0, is_dir: size.is_none(), size, created_ms: None }
+    }
+
+    #[test]
+    fn the_size_orders_put_the_folders_with_the_smallest_files() {
+        let mut v = vec![r("big", Some(100)), r("folder", None), r("small", Some(1))];
+        sort_recent(&mut v, RecentSort::SizeAsc);
+        assert_eq!(v.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["folder", "small", "big"]);
+        sort_recent(&mut v, RecentSort::SizeDesc);
+        assert_eq!(v.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["big", "small", "folder"]);
+    }
+
+    #[test]
+    fn the_feeds_own_order_is_left_alone() {
+        let mut v = vec![r("b", Some(5)), r("a", Some(1))];
+        sort_recent(&mut v, RecentSort::Opened);
+        assert_eq!(v.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["b", "a"]);
     }
 }

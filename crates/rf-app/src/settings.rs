@@ -694,6 +694,20 @@ fn is_default_preview_height(h: &f32) -> bool {
     *h == rf_core::previewpane::BOTTOM_DEFAULT_H
 }
 
+/// One item taken out of Home's Recent with the list's checkboxes: the path, and when it was used at that moment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HiddenRecent {
+    pub path: String,
+    pub used_ms: i64,
+}
+
+impl HiddenRecent {
+    /// Whether this removal hides the same path used at `used_ms`: a later use is newer and shows again.
+    pub fn hides(&self, path: &str, used_ms: i64) -> bool {
+        self.used_ms >= used_ms && self.path.eq_ignore_ascii_case(path)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -756,6 +770,10 @@ pub struct Settings {
     /// "Clear" on Home's recent items: only items used after this moment are listed (Windows'
     /// own list of recent items is left alone).
     pub recent_cleared_ms: i64,
+    /// Items taken out of Home's Recent one by one (the list's checkboxes): the path and the moment they were used then. A later
+    /// use of the same path is newer and shows again.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent_hidden: Vec<HiddenRecent>,
     /// The last searches run with Enter (newest first, ten at most): offered under the empty
     /// search box.
     pub search_history: Vec<String>,
@@ -1510,6 +1528,7 @@ impl Default for Settings {
             home_hidden: Vec::new(),
             home_split_drives: false,
             recent_cleared_ms: 0,
+            recent_hidden: Vec::new(),
             search_history: Vec::new(),
             toolbar_hidden: Vec::new(),
             toolbar_order: Vec::new(),
@@ -3044,5 +3063,19 @@ dock_own_notifications = 3
     fn glass_availability_only_depends_on_the_no_backdrop_override() {
         assert!(super::glass_available_for(false));
         assert!(!super::glass_available_for(true));
+    }
+}
+
+#[cfg(test)]
+mod hidden_recent_tests {
+    use super::HiddenRecent;
+
+    #[test]
+    fn a_removal_hides_the_same_path_until_it_is_used_again() {
+        let h = HiddenRecent { path: r"C:\a.txt".into(), used_ms: 100 };
+        assert!(h.hides(r"c:\A.TXT", 100), "paths compare without case");
+        assert!(h.hides(r"C:\a.txt", 90), "an older use is the one removed");
+        assert!(!h.hides(r"C:\a.txt", 110), "used again later: shown again");
+        assert!(!h.hides(r"C:\b.txt", 100), "another path");
     }
 }
