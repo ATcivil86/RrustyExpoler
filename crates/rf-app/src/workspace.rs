@@ -96,6 +96,10 @@ struct CompactRestore {
 /// Compact overlay size and minimum (logical px).
 const COMPACT_W: f32 = 420.;
 const COMPACT_H: f32 = 560.;
+const SHELF_W: f32 = 260.;
+const SHELF_MIN_W: f32 = 160.;
+const CONTENT_BORDER_W: f32 = 1.;
+const CONTENT_CARD_RIGHT_MARGIN_W: f32 = 8.;
 #[cfg(target_os = "windows")]
 const COMPACT_MIN: (u16, u16) = (crate::MAIN_WINDOW_MIN_SIZE.0 as u16, 300);
 #[cfg(not(target_os = "windows"))]
@@ -103,6 +107,15 @@ const COMPACT_MIN: (u16, u16) = (340, 300);
 
 fn main_sidebar_visible(sidebar_open: bool, compact_mode: bool, viewport_width: f32, sidebar_width: f32) -> bool {
     sidebar_open && !compact_mode && viewport_width >= sidebar_width + rf_core::previewpane::LIST_MIN_W
+}
+
+fn shelf_width(shelf_open: bool, main_row_width: f32, right_preview_width: f32) -> Option<f32> {
+    if !shelf_open {
+        return None;
+    }
+    let remaining_width = main_row_width - right_preview_width - rf_core::previewpane::LIST_MIN_W;
+    let width = remaining_width.min(SHELF_W);
+    (width >= SHELF_MIN_W).then_some(width)
 }
 
 /// A tab holds one folder view, or two side by side (dual pane).
@@ -215,6 +228,7 @@ pub struct Workspace {
     sidebar_edge: i8,
     _sidebar_edge_task: Option<Task<()>>,
     tab_scrolled_to: Option<usize>,
+    tab_strip_w: f32,
     /// Tab being opened with an animation: (its view, a serial so each opening animates anew).
     tab_anim: Option<(Entity<FolderView>, u64)>,
     tab_anim_serial: u64,
@@ -1066,6 +1080,7 @@ impl Workspace {
             sidebar_edge: 0,
             _sidebar_edge_task: None,
             tab_scrolled_to: None,
+            tab_strip_w: 0.,
             tab_anim: None,
             tab_anim_serial: 0,
             drag_hover_tab: None,
@@ -2516,12 +2531,20 @@ impl Workspace {
 
     fn render_titlebar(&mut self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let popups_open = self.popups_open(cx);
-        // the saved session this window holds, at the far left of the tabs
-        let session_label = self.session_name.clone().filter(|n| cx.global::<crate::settings::Settings>().saved_sessions.iter().any(|s| &s.name == n)).map(|name| {
+        let session_label_name = self.session_name.clone().filter(|name| cx.global::<crate::settings::Settings>().saved_sessions.iter().any(|session| &session.name == name));
+        let session_label_max_w = session_label_max_width(self.viewport_w);
+        let session_label_width = session_label_name.as_ref().map(|name| {
+            let font_size = rems(0.75).to_pixels(window.rem_size());
+            let text_style = window.text_style();
+            let text_width = window.text_system().layout_line(name, font_size, &[text_style.to_run(name.len())], None).width;
+            (f32::from(text_width) + SESSION_LABEL_CONTENT_W).min(session_label_max_w)
+        });
+        let session_label = session_label_name.map(|name| {
             h_flex()
                 .id("session-name")
                 .flex_shrink_0()
-                .max_w(px(180.))
+                .max_w(px(session_label_max_w))
+                .overflow_hidden()
                 .h(px(26.))
                 .mb(px(3.))
                 .ml_1()
@@ -2538,6 +2561,7 @@ impl Workspace {
                 .child(Icon::new(L::Layers).size(px(13.)).text_color(p.accent))
                 .child(div().min_w_0().truncate().child(name))
         });
+        let tab_strip_w = titlebar_tabs_width(self.viewport_w, session_label_width);
         let mut tabs = h_flex()
             .id("tabs")
             // content-sized, shrinks (and scrolls) only when there is not enough room
@@ -2551,11 +2575,11 @@ impl Workspace {
             .track_scroll(&self.tab_scroll)
             // Keep TitleBar's WindowControlArea::Drag from making tabs HTCAPTION on Windows (which skips SetCapture and breaks tab drag-out).
             .occlude();
-        if self.tab_scrolled_to != Some(self.active) {
-            // only when the active tab changes, so manual scrolling is not fought every frame
+        if should_scroll_active_tab(self.tab_scrolled_to, self.active, self.tab_strip_w, tab_strip_w) {
             self.tab_scrolled_to = Some(self.active);
             self.tab_scroll.scroll_to_item(self.active);
         }
+        self.tab_strip_w = tab_strip_w;
         // Equal-width tabs that share the strip (like Files / WinUI TabView "Equal"): wide
         // while there are few, shrinking as more open, scrolling only below the minimum.
         let strip = (self.viewport_w - 150. - TITLEBAR_LEAD - 40.).max(120.);
@@ -2860,7 +2884,7 @@ impl Workspace {
                     .h_full()
                     // explicit width: the component's title bar never shrinks its content, so
                     // many tabs would push the window buttons off-screen (min/max/close ~140 px)
-                    .w(px((self.viewport_w - 150.).max(200.)))
+                    .w(px((self.viewport_w - TITLEBAR_WINDOW_BUTTONS_W).max(0.)))
                     .min_w_0()
                     .overflow_hidden()
                     .items_end()
@@ -5103,6 +5127,11 @@ impl Workspace {
 
 /// Title bar: width of the leading corner button, tab width range.
 const TITLEBAR_LEAD: f32 = 32.;
+const TITLEBAR_WINDOW_BUTTONS_W: f32 = 150.;
+const TITLEBAR_NEW_TAB_W: f32 = 32.;
+const SESSION_LABEL_MAX_W: f32 = 180.;
+const SESSION_LABEL_CONTENT_W: f32 = 13. + 6. + 8. + 2.;
+const SESSION_LABEL_MARGIN_W: f32 = 4.;
 /// New tab: the "+" box grows to a tab, then the next "+" slides out from behind it.
 const TAB_ANIM_MS: u64 = 200;
 const PLUS_ANIM_MS: u64 = 160;
@@ -5122,6 +5151,20 @@ const RAIL_W: f32 = 56.;
 const RAIL_OUT_MS: u64 = 240;
 const RAIL_BOUNCE: f32 = 0.18;
 const RAIL_IN_MS: u64 = 130;
+
+fn session_label_max_width(viewport_width: f32) -> f32 {
+    (titlebar_tabs_width(viewport_width, None) - TAB_MIN_W - SESSION_LABEL_MARGIN_W).clamp(0., SESSION_LABEL_MAX_W)
+}
+
+fn titlebar_tabs_width(viewport_width: f32, session_label_width: Option<f32>) -> f32 {
+    let titlebar_width = (viewport_width - TITLEBAR_WINDOW_BUTTONS_W).max(0.);
+    let session_label_width = session_label_width.map_or(0., |width| width + SESSION_LABEL_MARGIN_W);
+    (titlebar_width - TITLEBAR_LEAD - TITLEBAR_NEW_TAB_W - session_label_width).max(0.)
+}
+
+fn should_scroll_active_tab(last_scrolled_tab: Option<usize>, active_tab: usize, last_strip_width: f32, strip_width: f32) -> bool {
+    last_scrolled_tab != Some(active_tab) || strip_width < last_strip_width
+}
 
 /// The width of the sidebar that is coming out of the rail, for how far out it is (0: the rail's own width, 1: the full width;
 /// past 1 while the spring swings, by a few px). Never narrower than the rail.
@@ -6149,16 +6192,21 @@ impl Render for Workspace {
                 }
             }
         };
-        let shelf = self.shelf_open.then(|| {
+        let pane_shown = self.preview_open && self.compact.is_none() && room_for_preview && self.active_tab().read(cx).location().path().is_some();
+        let right_preview_width = if pane_shown && !preview_bottom { self.preview_w } else { 0. };
+        let content_left_border_w = if windows_theme { 0. } else { CONTENT_BORDER_W };
+        let content_right_inset_w = if !windows_theme && !compact { CONTENT_BORDER_W + CONTENT_CARD_RIGHT_MARGIN_W } else { 0. };
+        let main_row_width = (self.viewport_w - content_side_used - content_left_border_w - content_right_inset_w).max(0.);
+        let shelf_w = shelf_width(self.shelf_open, main_row_width, right_preview_width);
+        let shelf = shelf_w.map(|width| {
             div()
-                .w(px(260.))
+                .w(px(width))
                 .flex_shrink_0()
                 .h_full()
                 .border_l_1()
                 .border_color(p.divider)
                 .child(self.shelf.clone())
         });
-        let pane_shown = self.preview_open && self.compact.is_none() && room_for_preview && self.active_tab().read(cx).location().path().is_some();
         // the hosted preview handler is a separate window: hide it whenever something of ours
         // could be under it (pane closed, a dialog or the Status Center open, palette, bulk rename)
         let overlay_open = crate::prompt::current(window, cx).is_some() || crate::conflict_dialog::current(window, cx).is_some() || self.ops.read(cx).open || self.palette.is_some() || self.bulk.is_some() || crate::organizer::is_open(window, cx) || crate::prop_chooser::is_open(window, cx);
@@ -6773,6 +6821,48 @@ mod sidebar_width_tests {
         let expanded_width = saved_sidebar_width + LIST_MIN_W;
 
         assert!(!main_sidebar_visible(true, true, expanded_width, saved_sidebar_width));
+    }
+}
+
+#[cfg(test)]
+mod responsive_chrome_tests {
+    use super::{
+        CONTENT_BORDER_W, CONTENT_CARD_RIGHT_MARGIN_W, SESSION_LABEL_MAX_W, SHELF_MIN_W, SHELF_W, TAB_MIN_W,
+        session_label_max_width, shelf_width, should_scroll_active_tab, titlebar_tabs_width,
+    };
+
+    #[test]
+    fn shelf_leaves_the_minimum_list_width_and_returns_when_the_window_expands() {
+        let content_row_at_320 = 320. - 8. - CONTENT_BORDER_W - CONTENT_CARD_RIGHT_MARGIN_W - CONTENT_BORDER_W;
+        let content_row_at_min_shelf = 558. - 8. - CONTENT_BORDER_W - CONTENT_CARD_RIGHT_MARGIN_W - CONTENT_BORDER_W;
+        let content_row_at_full_shelf = 658. - 8. - CONTENT_BORDER_W - CONTENT_CARD_RIGHT_MARGIN_W - CONTENT_BORDER_W;
+
+        assert_eq!(shelf_width(true, content_row_at_320, 0.), None);
+        assert_eq!(shelf_width(true, content_row_at_min_shelf, 0.), Some(SHELF_MIN_W));
+        assert_eq!(shelf_width(true, content_row_at_full_shelf, 0.), Some(SHELF_W));
+        assert_eq!(shelf_width(false, content_row_at_full_shelf, 0.), None);
+    }
+
+    #[test]
+    fn shelf_accounts_for_the_right_preview_before_taking_list_width() {
+        assert_eq!(shelf_width(true, 640., 100.), Some(SHELF_MIN_W));
+        assert_eq!(shelf_width(true, 639., 100.), None);
+    }
+
+    #[test]
+    fn narrower_tab_strip_scrolls_the_same_active_tab_and_widening_keeps_manual_position() {
+        assert!(should_scroll_active_tab(Some(2), 2, 112., 72.));
+        assert!(!should_scroll_active_tab(Some(2), 2, 72., 112.));
+        assert!(!should_scroll_active_tab(Some(2), 2, 72., 72.));
+        assert!(should_scroll_active_tab(Some(1), 2, 72., 72.));
+    }
+
+    #[test]
+    fn long_session_label_keeps_the_plus_and_minimum_tab_viewport_at_320_pixels() {
+        let label_max_width = session_label_max_width(320.);
+        assert_eq!(label_max_width, 30.);
+        assert_eq!(session_label_max_width(1000.), SESSION_LABEL_MAX_W);
+        assert_eq!(titlebar_tabs_width(320., Some(label_max_width)), TAB_MIN_W);
     }
 }
 
