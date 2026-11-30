@@ -60,6 +60,7 @@ pub struct PinnedApp {
 pub enum Place {
     RecycleBin,
     Downloads,
+    TaskManager,
 }
 
 impl Place {
@@ -71,6 +72,7 @@ impl Place {
                 Some(p) => IconSource::File(p),
                 None => IconSource::Shell("shell:Downloads".into()),
             },
+            Place::TaskManager => IconSource::File(super::taskmgr::system_dir().join(super::taskmgr::PROGRAM)),
         }
     }
 
@@ -80,6 +82,7 @@ impl Place {
         match self {
             Place::RecycleBin => "shell:RecycleBinFolder".into(),
             Place::Downloads => crate::known::KnownFolder::Downloads.path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "shell:Downloads".into()),
+            Place::TaskManager => "taskmgr".into(),
         }
     }
 }
@@ -350,9 +353,9 @@ fn merge_with(pins: &[PinnedApp], groups: Vec<(String, Vec<Task>)>, foreground: 
 }
 
 /// The middle island's items as the user wants them (a Discord request, 2026-11-28): the Recycle Bin and Downloads left out
-/// (`hide_places`), the apps named in `ignored` left out ("chrome.exe, Spotify": a program's file name or the app's name, any case,
+/// (`hide_places`), Task Manager added (`show_task_manager`), the apps named in `ignored` left out ("chrome.exe, Spotify": a program's file name or the app's name, any case,
 /// separated by commas or semicolons), and a line between the pinned apps and the running ones that are not pinned (`divider`). Pure.
-pub fn shape(items: Vec<DockItem>, hide_places: bool, ignored: &str, divider: bool) -> Vec<DockItem> {
+pub fn shape(items: Vec<DockItem>, hide_places: bool, ignored: &str, divider: bool, show_task_manager: bool) -> Vec<DockItem> {
     let ignored: Vec<String> = ignored.split([',', ';']).map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect();
     let is_ignored = |a: &DockApp| {
         let file = match &a.launch {
@@ -378,6 +381,12 @@ pub fn shape(items: Vec<DockItem>, hide_places: bool, ignored: &str, divider: bo
             DockItem::Separator => true,
         })
         .collect();
+    if show_task_manager && !hide_places {
+        if !out.is_empty() && !out.iter().any(|i| matches!(i, DockItem::Place(_))) && !matches!(out.last(), Some(DockItem::Separator)) {
+            out.push(DockItem::Separator);
+        }
+        out.push(DockItem::Place(Place::TaskManager));
+    }
     if hide_places {
         // (the line before the places separates nothing now)
         while matches!(out.last(), Some(DockItem::Separator)) {
@@ -457,11 +466,13 @@ mod shape_tests {
     #[test]
     fn the_middle_island_follows_the_users_choices() {
         let items = || vec![app("Code", "code.exe", true), app("Chrome", "chrome.exe", false), app("Spotify", "spotify.exe", false), DockItem::Separator, DockItem::Place(Place::RecycleBin), DockItem::Place(Place::Downloads)];
-        assert_eq!(names(&shape(items(), false, "", false)), names(&items()), "nothing asked: as it was");
-        assert_eq!(names(&shape(items(), true, "", false)), ["Code", "Chrome", "Spotify"], "no places, and no line before them");
-        assert_eq!(names(&shape(items(), false, "chrome.exe; SPOTIFY", false)), ["Code", "|", "RecycleBin", "Downloads"], "by file name or by name");
-        assert_eq!(names(&shape(items(), true, "chrome", true)), ["Code", "|", "Spotify"], "a line between the pinned and the running");
-        assert_eq!(names(&shape(items(), true, "spotify, chrome", true)), ["Code"], "no running app left: no line");
+        assert_eq!(names(&shape(items(), false, "", false, false)), names(&items()), "nothing asked: as it was");
+        assert_eq!(names(&shape(items(), false, "", false, true)), ["Code", "Chrome", "Spotify", "|", "RecycleBin", "Downloads", "TaskManager"], "with Task Manager");
+        assert_eq!(names(&shape(items(), true, "", false, false)), ["Code", "Chrome", "Spotify"], "no places, and no line before them");
+        assert_eq!(names(&shape(items(), true, "", false, true)), ["Code", "Chrome", "Spotify"], "hide_places leaves task manager out too");
+        assert_eq!(names(&shape(items(), false, "chrome.exe; SPOTIFY", false, false)), ["Code", "|", "RecycleBin", "Downloads"], "by file name or by name");
+        assert_eq!(names(&shape(items(), true, "chrome", true, false)), ["Code", "|", "Spotify"], "a line between the pinned and the running");
+        assert_eq!(names(&shape(items(), true, "spotify, chrome", true, false)), ["Code"], "no running app left: no line");
         let store = || {
             vec![DockItem::App(DockApp {
                 key: "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify".into(),
@@ -473,7 +484,7 @@ mod shape_tests {
                 active: false,
             })]
         };
-        assert!(shape(store(), true, "Spotify.exe", false).is_empty(), "a Store app by the program name people know");
+        assert!(shape(store(), true, "Spotify.exe", false, false).is_empty(), "a Store app by the program name people know");
     }
 }
 
@@ -814,6 +825,8 @@ mod tests {
     fn places_know_their_icon_and_open_argument() {
         assert_eq!(Place::RecycleBin.open_argument(), "shell:RecycleBinFolder");
         assert!(!Place::Downloads.open_argument().is_empty());
+        assert_eq!(Place::TaskManager.open_argument(), "taskmgr");
         assert!(matches!(Place::RecycleBin.icon_source(), IconSource::Shell(_)));
+        assert!(matches!(Place::TaskManager.icon_source(), IconSource::File(_)));
     }
 }

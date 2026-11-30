@@ -57,7 +57,10 @@ pub fn show_in_folder_args(path: &std::path::Path) -> Vec<String> {
 }
 
 pub fn open_place(place: Place) {
-    run_rustyfiles(place_args(place));
+    match place {
+        Place::TaskManager => open_task_manager(),
+        _ => run_rustyfiles(place_args(place)),
+    }
 }
 
 /// Whether a start of Task Manager is under way or has just been made (a second right click in that moment must not start another).
@@ -157,5 +160,7 @@ mod tests {
         let downloads = place_args(Place::Downloads);
         assert_eq!(downloads.len(), 1);
         assert!(!downloads[0].is_empty());
+        let tm = place_args(Place::TaskManager);
+        assert_eq!(tm, vec!["taskmgr".to_string()]);
     }
 }

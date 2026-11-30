@@ -2151,6 +2151,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Bazı öğeler silinemedi (kilitli, salt okunur ya da izin yok); geri kalanı silindi. Ayrıntıyı gösterecek Windows kabuğu (Explorer) çalışmıyor.", "Some items could not be deleted (locked, read-only or access denied); the rest was deleted. No Windows shell (Explorer) is running to show details."),
     ("Geri Dönüşüm Kutusu ve İndirilenler'i gizle", "Hide the Recycle Bin and Downloads"),
     ("Orta adanın sonundaki Geri Dönüşüm Kutusu ve İndirilenler simgeleri gösterilmez.", "The Recycle Bin and Downloads icons at the end of the middle island are not shown."),
+    ("Görev Yöneticisi'ni dock'ta göster", "Show Task Manager in the Dock"),
+    ("Orta adanın sonuna bir Görev Yöneticisi simgesi eklenir.", "A Task Manager icon is added to the end of the middle island."),
     ("Sabitlenenlerle çalışanlar arasında ayırıcı", "Divider between pinned and running apps"),
     ("Sabitlenmiş uygulamalarla sabitlenmemiş çalışan uygulamalar arasına bir çizgi konur.", "A line goes between the pinned apps and the running apps that are not pinned."),
     ("Dock'ta gösterilmeyecek uygulamalar (örneğin chrome.exe, Spotify)", "Apps not shown in the dock (for example chrome.exe, Spotify)"),
