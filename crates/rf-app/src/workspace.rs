@@ -1351,6 +1351,18 @@ impl Workspace {
                 emitter.update(cx, |v, cx| v.set_query(q, cx));
                 cx.notify();
             }
+            FolderEvent::StartSearch(text) => {
+                // the first letter opens the search box with it; the next ones are typed into the box, which has the focus now (live
+                // filter of this folder; Enter searches the subfolders too)
+                let q = if this.search_mode { format!("{}{text}", this.search.read(cx).value()) } else { text.clone() };
+                this.enter_search(window, cx);
+                this.search.update(cx, |s, cx| {
+                    s.set_value(q.clone(), window, cx);
+                    s.focus(window, cx);
+                });
+                emitter.update(cx, |v, cx| v.set_query(q, cx));
+                cx.notify();
+            }
             FolderEvent::NeedPassword(archive, wrong) => {
                 let view = emitter.downgrade();
                 crate::archive_view::ask_password(archive.clone(), *wrong, window, cx, move |cx| {
@@ -2523,7 +2535,9 @@ impl Workspace {
             .gap_1()
             .pl_1()
             .overflow_x_scroll()
-            .track_scroll(&self.tab_scroll);
+            .track_scroll(&self.tab_scroll)
+            // Keep TitleBar's WindowControlArea::Drag from making tabs HTCAPTION on Windows (which skips SetCapture and breaks tab drag-out).
+            .occlude();
         if self.tab_scrolled_to != Some(self.active) {
             // only when the active tab changes, so manual scrolling is not fought every frame
             self.tab_scrolled_to = Some(self.active);
@@ -2543,6 +2557,7 @@ impl Workspace {
         let tab_path = cx.global::<crate::settings::Settings>().tab_shows_path;
         let (name_px, name_style) = (rems(0.875).to_pixels(window.rem_size()), window.text_style());
         let roomy = fit_names || tab_w >= 110.;
+        let close_buttons = cx.global::<crate::settings::Settings>().tab_close_buttons;
         let mut tab_claimed = false;
         let windows_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
         // tabs of folders with the same name: each gets a folder above it that tells them apart (issue 243)
@@ -2679,7 +2694,7 @@ impl Workspace {
                                 })),
                         )
                     })
-                    .child(
+                    .when(close_buttons, |d| d.child(
                         div()
                             .id(("tab-close", i))
                             .size(px(22.))
@@ -2700,7 +2715,7 @@ impl Workspace {
                                 cx.stop_propagation();
                                 this.close_tab(i, window, cx);
                             })),
-                    )
+                    ))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -3070,7 +3085,7 @@ impl Workspace {
             }))
             .hint("Alt+Enter"),
             Item::Separator,
-            Item::Sub { label: t!("Diğer seçenekleri göster").into(), icon: MenuIcon::Lucide(L::Ellipsis), items: Sub::Pending { key: "more", fallback: None }, click: None },
+            Item::Sub { hint: None, label: t!("Diğer seçenekleri göster").into(), icon: MenuIcon::Lucide(L::Ellipsis), items: Sub::Pending { key: "more", fallback: None }, click: None },
         ]);
         // a cloud or WSL place can be taken off the sidebar on its own (it comes back from Settings > Files and folders)
         if self.places.read(cx).cloud.iter().any(|c| c.path == path) {
@@ -3094,6 +3109,19 @@ impl Workspace {
             items.insert(
                 at,
                 Item::action(t!("Bu sürücüyü gizle"), MenuIcon::Lucide(L::EyeOff), move |_, cx| crate::settings::update(cx, move |s| crate::settings_view::set_drive_hidden(s, letter, true))),
+            );
+            // only from the sidebar: Home and the folder lists keep it (it comes back from the same Settings card as the hidden places)
+            let key = path.to_string_lossy().into_owned();
+            items.insert(
+                at + 1,
+                Item::action(t!("Yalnızca kenar çubuğunda gizle"), MenuIcon::Lucide(L::PanelLeftClose), move |_, cx| {
+                    let key = key.clone();
+                    crate::settings::update(cx, move |s| {
+                        if !s.hidden_places.iter().any(|h| h.eq_ignore_ascii_case(&key)) {
+                            s.hidden_places.push(key);
+                        }
+                    })
+                }),
             );
         }
         // the row of quick buttons the file list's menu has (issue 53: "Can't do basic functions like copy, cut, delete, rename for
@@ -3741,6 +3769,13 @@ impl Workspace {
                 "terminal" => extra("terminal").then(|| {
                     cmd("cb-terminal", L::SquareTerminal, "Terminalde aç  (Ctrl+Shift+`)", in_folder, look("terminal"), cx, |_, w, cx| w.dispatch_action(Box::new(OpenTerminal), cx)).into_any_element()
                 }),
+                // (off unless asked for: a discussion of 2026-11-30)
+                "terminaladmin" => extra("terminaladmin").then(|| {
+                    cmd("cb-terminaladmin", L::ShieldCheck, "Terminalde yönetici olarak aç", in_folder, look("terminaladmin"), cx, |_, w, cx| {
+                        w.dispatch_action(Box::new(OpenTerminalAdmin), cx)
+                    })
+                    .into_any_element()
+                }),
                 // the button shows whether hidden items are shown: an open eye on the selected fill while they are, a struck-out one
                 // while they are not (issue 277: it looked switched on either way)
                 "hidden" => extra("hidden").then(|| {
@@ -3810,7 +3845,11 @@ impl Workspace {
         }
         let left_group: Vec<AnyElement> = crate::toolbar_layout::tidy(slots).into_iter().map(|el| el.unwrap_or_else(|| sep().into_any_element())).collect();
         let menu_name = crate::i18n::tx("Özel komutlar", "Custom commands");
-        let bar_border = if !windows_theme || p.dark || self.glass_shown { p.divider } else { gpui_kit::rgb(0xDDE2E6).into() };
+        let bar_border = if !windows_theme || p.dark || self.glass_shown || theme::light_explorer_uses_material() {
+            p.divider
+        } else {
+            gpui_kit::rgb(0xDDE2E6).into()
+        };
 
         h_flex()
             .h(px(theme::command_bar_h(windows_theme)))
@@ -4424,12 +4463,23 @@ impl Workspace {
         let cur = self.active_tab().read(cx).location().clone();
         let places = self.places.read(cx);
         let pinned = places.pinned.clone();
-        let drives = places.drives.clone();
+        // (a drive hidden from the sidebar only stays on Home: `hidden_places`, a discussion of 2026-11-30)
+        let side_hidden = &cx.global::<crate::settings::Settings>().hidden_places;
+        let drives: Vec<_> = places
+            .drives
+            .iter()
+            .filter(|d| !side_hidden.iter().any(|h| h.eq_ignore_ascii_case(&d.root.to_string_lossy())))
+            .cloned()
+            .collect();
         // (the pins and drives are read off the UI thread and are there a moment after the window: see the tags below)
         let places_loaded = places.loaded;
         let rail = self.sidebar_rail;
         let explorer_look = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
-        let section_divider = if p.dark { p.divider } else { gpui_kit::rgb(0xD1D1D1).into() };
+        let section_divider = if p.dark || self.glass_shown || theme::light_explorer_uses_material() {
+            p.divider
+        } else {
+            gpui_kit::rgb(0xD1D1D1).into()
+        };
         // The Windows look's scrollbar, as washes over the sidebar instead of greys of their own: on the plain window they come out
         // as the greys they were (track 303030 / F0F0F0, thumb 606060 / B8B8B8, under the pointer A0A0A0 / 5E5E5E), and over a
         // background colour or picture they take its tone (issue 321: a grey strip stood on a green window).
@@ -5153,6 +5203,7 @@ fn tooltip_text(id: &str) -> &'static str {
         "settings" => t!("Ayarlar"),
         "hidden" => t!("Gizli öğeleri göster/gizle  (Ctrl+H)"),
         "terminal" => t!("Terminalde aç"),
+        "terminaladmin" => t!("Terminalde yönetici olarak aç"),
         "sort" => t!("Sıralama ve gruplama"),
         "v-details" => t!("Detaylar  (Ctrl+Shift+1)"),
         "v-grid" => t!("Izgara  (Ctrl+Shift+2)"),
@@ -5671,7 +5722,9 @@ impl Render for Workspace {
         let p = Palette::for_window(window);
         // (the Open / Save window is matte, see `Palette::matte`, unless the material is Mica: Mica shows the wallpaper's colour, never
         // the program the window opens over, and a user missed it there, issue 226)
+        // (or when the user wants the window's own material there too, HyperGlass included: Settings › Advanced)
         let picker_matte = self.picker.is_some()
+            && !cx.global::<crate::settings::Settings>().picker_see_through
             && !matches!(cx.global::<crate::settings::Settings>().backdrop_in_use(), crate::settings::BackdropPref::Mica | crate::settings::BackdropPref::MicaAlt);
         let p = if picker_matte { p.matte() } else { p };
         // Mica / frame follow the app's theme, not only the system one (re-applied when either

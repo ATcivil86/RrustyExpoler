@@ -238,7 +238,10 @@ impl FolderView {
         } else {
             icon(L::SquareArrowOutUpRight)
         };
+        // (the row of Open, which a variant of it can sit beside: in a new tab for a folder, as administrator for a program)
+        let mut open_row = None;
         if mp.open {
+            open_row = Some(v.len());
             v.push(Item::action(t!("Aç"), open_icon, act(me, |v, _, cx| v.open_selected(cx))).hint("Enter"));
         }
         // the commands of the file's own type go here, right below Open (see `raise`)
@@ -247,9 +250,11 @@ impl FolderView {
             let opened = if single_archive { items[0].clone() } else { target_dir.clone() };
             let (a, b) = (opened.clone(), opened);
             if mp.open_in_new_tab {
-                v.push(Item::action(t!("Yeni sekmede aç"), icon(L::SquarePlus), act(me, move |_, _, cx| {
-                    cx.emit(FolderEvent::OpenInNewTab(Location::Path(a.clone())))
-                })));
+                let run = act(me, move |_, _, cx| cx.emit(FolderEvent::OpenInNewTab(Location::Path(a.clone()))));
+                match open_row {
+                    Some(ix) => v[ix] = v[ix].clone().side(L::SquarePlus, t!("Yeni sekmede aç"), false, run),
+                    None => v.push(Item::action(t!("Yeni sekmede aç"), icon(L::SquarePlus), run)),
+                }
             }
             if mp.open_in_new_window {
                 v.push(Item::action(t!("Yeni pencerede aç"), icon(L::AppWindow), act(me, move |_, _, cx| {
@@ -265,7 +270,7 @@ impl FolderView {
         }
         if has_files {
             let icon = icon(L::LayoutGrid);
-            v.push(Item::Sub {
+            v.push(Item::Sub { hint: None,
                 label: t!("Şununla aç").into(),
                 icon,
                 items: Sub::Pending { key: "openwith", fallback: None },
@@ -284,7 +289,7 @@ impl FolderView {
         }
         // Explorer's "Send to" in the first menu (issue 117): its entries come with the shell's items (see `show_context_menu`)
         if send_to_fits(items, cx) {
-            v.push(Item::Sub { label: t!("Gönder").into(), icon: icon(L::Send), items: Sub::Pending { key: "sendto", fallback: None }, click: None });
+            v.push(Item::Sub { hint: None, label: t!("Gönder").into(), icon: icon(L::Send), items: Sub::Pending { key: "sendto", fallback: None }, click: None });
         }
         if self.is_search() && items.len() == 1 {
             let p = items[0].clone();
@@ -299,7 +304,10 @@ impl FolderView {
         if mp.copy_path {
             v.push(Item::action(t!("Öğe yolunu kopyala"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path(cx))).hint("Ctrl+Shift+C"));
         }
-        if !in_archive {
+        // The commands seldom needed come with Shift held (Shift+right click, Shift+F10), as Explorer's extended commands do, or always
+        // with Settings › General › "Always show every command" (the user, 2026-11-30: the menus were too long).
+        let full = shift_down() || cx.global::<crate::settings::Settings>().menu_show_all;
+        if full && !in_archive {
             v.push(Item::action(t!("Çoğalt"), icon(L::CopyPlus), act(me, |v, _, cx| v.duplicate_selected(cx))).hint("Ctrl+Alt+D"));
             // which programs hold these open (the reason a delete or a move says another program uses a file)
             let held = items.to_vec();
@@ -307,15 +315,15 @@ impl FolderView {
             // past the Recycle Bin, as Shift+Delete (issue 458: it was only the shortcut)
             v.push(Item::action(t!("Kalıcı olarak sil"), icon(L::TrashOff), act(me, |v, w, cx| v.delete_selected(true, w, cx))).hint("Shift+Del"));
         }
-        if mp.create_shortcut && !in_archive {
+        if full && mp.create_shortcut && !in_archive {
             let link_items = items.to_vec();
             v.push(Item::action(t!("Kısayol oluştur"), icon(L::Link), move |_, _| create_shortcuts(link_items.clone())));
         }
-        if !self.is_search() && !in_archive {
+        if full && !self.is_search() && !in_archive {
             let sel = items.to_vec();
             v.push(Item::action(t!("Seçimle klasör oluştur"), icon(L::FolderInput), act(me, move |v, _, cx| v.folder_with_selection(sel.clone(), cx))));
         }
-        if single_dir && crate::archive_view::split(&target_dir).is_none() && !rf_win::ftp::is_ftp(&target_dir) {
+        if full && single_dir && crate::archive_view::split(&target_dir).is_none() && !rf_win::ftp::is_ftp(&target_dir) {
             let d = target_dir.clone();
             v.push(Item::action(t!("Disk kullanımını göster"), icon(L::ChartPie), act(me, move |_, _, cx| {
                 cx.emit(FolderEvent::OpenInNewTab(Location::DiskUsage(d.clone())))
@@ -326,13 +334,13 @@ impl FolderView {
             v.push(Item::action(t!("Kenar çubuğuna sabitle"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
         }
         // a folder of the user's own in the sidebar's Drives section (issue 408)
-        if single_dir && crate::archive_view::split(&target_dir).is_none() && target_dir.parent().is_some() {
+        if full && single_dir && crate::archive_view::split(&target_dir).is_none() && target_dir.parent().is_some() {
             let d = target_dir.clone();
             let listed = cx.global::<crate::settings::Settings>().drive_places.contains(&d);
             let label = if listed { t!("Sürücüler bölümünden kaldır") } else { t!("Sürücüler bölümüne ekle") };
             v.push(Item::action(label, icon(L::HardDrive), move |_, cx| crate::places::toggle_drive_place(d.clone(), cx)));
         }
-        if single_dir && crate::archive_view::split(&target_dir).is_none() {
+        if full && single_dir && crate::archive_view::split(&target_dir).is_none() {
             let d = target_dir.clone();
             let label = match crate::aliases::name_of(&d) {
                 Some(n) => format!("{} (@{n})…", t!("Takma adı düzenle")),
@@ -341,7 +349,7 @@ impl FolderView {
             v.push(Item::action(label, icon(L::AtSign), move |w, cx| crate::aliases::edit_dialog(d.clone(), w, cx)));
         }
         // leave a folder (a build output, a huge cache) out of the search index
-        if single_dir && cx.global::<crate::settings::Settings>().name_index && crate::archive_view::split(&target_dir).is_none() {
+        if full && single_dir && cx.global::<crate::settings::Settings>().name_index && crate::archive_view::split(&target_dir).is_none() {
             let key = target_dir.to_string_lossy().trim_end_matches('\\').to_string();
             let out = cx.global::<crate::settings::Settings>().index_excluded.iter().any(|e| e.eq_ignore_ascii_case(&key));
             v.push(
@@ -365,8 +373,11 @@ impl FolderView {
         // type-specific actions (Files: rotate, set as background, install font, run as administrator)
         let type_from = v.len();
         if !items.is_empty() && items.iter().all(|p| rf_win::rotate::can_rotate(p) && crate::archive_view::split(p).is_none()) {
-            v.push(Item::action(t!("Sağa döndür"), icon(L::RotateCw), act(me, |v, w, cx| v.rotate_selection(true, w, cx))));
-            v.push(Item::action(t!("Sola döndür"), icon(L::RotateCcw), act(me, |v, w, cx| v.rotate_selection(false, w, cx))));
+            // one row, two halves: left and right (the user, 2026-11-30)
+            v.push(Item::Pair {
+                left: crate::fluent_menu::Half::new(t!("Sola döndür"), L::RotateCcw, act(me, |v, w, cx| v.rotate_selection(false, w, cx))),
+                right: crate::fluent_menu::Half::new(t!("Sağa döndür"), L::RotateCw, act(me, |v, w, cx| v.rotate_selection(true, w, cx))),
+            });
         }
         if items.len() == 1 {
             let p = items[0].clone();
@@ -412,14 +423,18 @@ impl FolderView {
                     });
                 }));
             } else if rf_win::fileactions::is_runnable(&p) && !in_archive {
-                v.push(Item::action(t!("Yönetici olarak çalıştır"), icon(L::ShieldCheck), move |_, _| {
+                let run = move |_: &mut Window, _: &mut App| {
                     let p = p.clone();
                     rf_win::sta::run(move |owner| {
                         if let Err(e) = rf_win::ctxmenu::invoke_verb(owner, &ShellTarget::One(p), "runas", cursor()) {
                             log::warn!("runas: {e:#}");
                         }
                     });
-                }));
+                };
+                match open_row {
+                    Some(ix) => v[ix] = v[ix].clone().side(L::ShieldCheck, t!("Yönetici olarak çalıştır"), true, run),
+                    None => v.push(Item::action(t!("Yönetici olarak çalıştır"), icon(L::ShieldCheck), run)),
+                }
             }
         }
         if !items.is_empty() && items.iter().all(|p| rf_win::fileactions::is_font(p)) {
@@ -539,7 +554,7 @@ impl FolderView {
         if mp.select {
             v.push(Item::sub(t!("Seç"), icon(L::SquareCheck), select_items(me, true)));
         }
-        if mp.shelf && !in_archive {
+        if full && mp.shelf && !in_archive {
             let shelf_items = items.to_vec();
             v.push(Item::action(t!("Rafa ekle"), icon(L::Inbox), act(me, move |_, _, cx| cx.emit(FolderEvent::AddToShelf(shelf_items.clone())))).hint("Ctrl+Shift+S"));
         }
@@ -552,18 +567,25 @@ impl FolderView {
         }
         if self.dual && !in_archive {
             let (c, m) = (items.to_vec(), items.to_vec());
-            v.push(Item::action(t!("Diğer panele kopyala"), icon(L::CopyPlus), act(me, move |_, _, cx| cx.emit(FolderEvent::ToOtherPane(Transfer::Copy, c.clone())))).hint("Shift+F5"));
-            v.push(Item::action(t!("Diğer panele taşı"), icon(L::MoveRight), act(me, move |_, _, cx| cx.emit(FolderEvent::ToOtherPane(Transfer::Move, m.clone())))).hint("Shift+F6"));
+            v.push(
+                Item::action(t!("Diğer panele kopyala"), icon(L::CopyPlus), act(me, move |_, _, cx| cx.emit(FolderEvent::ToOtherPane(Transfer::Copy, c.clone()))))
+                    .hint("Shift+F5")
+                    .side(L::MoveRight, t!("Diğer panele taşı"), false, act(me, move |_, _, cx| cx.emit(FolderEvent::ToOtherPane(Transfer::Move, m.clone())))),
+            );
         }
         if single_dir && mp.terminal && can_open_terminal(&target_dir) {
             v.push(Item::Separator);
             let d = target_dir.clone();
-            v.push(Item::action(t!("Terminalde aç"), icon(L::SquareTerminal), move |_, _| open_terminal(d.clone())).hint("Ctrl+Shift+`"));
-            let d = target_dir.clone();
-            v.push(Item::action(t!("Terminalde yönetici olarak aç"), icon(L::ShieldCheck), move |_, _| open_terminal_admin(d.clone())));
+            // "as administrator" is the row's side button, not a row of its own (the user, 2026-11-30)
+            let da = d.clone();
+            v.push(
+                Item::action(t!("Terminalde aç"), icon(L::SquareTerminal), move |_, _| open_terminal(d.clone()))
+                    .hint("Ctrl+Shift+`")
+                    .side(L::ShieldCheck, t!("Terminalde yönetici olarak aç"), true, move |_, _| open_terminal_admin(da.clone())),
+            );
         }
         v.push(Item::Separator);
-        v.push(Item::Sub {
+        v.push(Item::Sub { hint: (!full).then(|| "Shift".into()),
             label: t!("Diğer seçenekleri göster").into(),
             icon: icon(L::Ellipsis),
             items: Sub::Pending { key: "more", fallback: None },
@@ -610,7 +632,7 @@ impl FolderView {
             v.push(Item::action(redo_text(redo), icon(L::Redo2), |_, cx| crate::undo::redo(cx)).hint("Ctrl+Y"));
         }
         let fallback = Rc::new(own_new_items(me));
-        v.push(Item::Sub { label: t!("Yeni").into(), icon: icon(L::CirclePlus), items: Sub::Pending { key: "new", fallback: Some(fallback) }, click: None });
+        v.push(Item::Sub { hint: None, label: t!("Yeni").into(), icon: icon(L::CirclePlus), items: Sub::Pending { key: "new", fallback: Some(fallback) }, click: None });
         // (the archive's top level is the archive FILE, which exists: only a real folder is not inside one, issue 447)
         let in_archive = crate::archive_view::split(dir).is_some() && !dir.is_dir();
         if !in_archive {
@@ -636,9 +658,13 @@ impl FolderView {
         v.push(Item::Separator);
         if can_open_terminal(dir) {
             let d = dir.to_path_buf();
-            v.push(Item::action(t!("Terminalde aç"), icon(L::SquareTerminal), move |_, _| open_terminal(d.clone())).hint("Ctrl+Shift+`"));
-            let d = dir.to_path_buf();
-            v.push(Item::action(t!("Terminalde yönetici olarak aç"), icon(L::ShieldCheck), move |_, _| open_terminal_admin(d.clone())));
+            // "as administrator" is the row's side button, not a row of its own (the user, 2026-11-30)
+            let da = d.clone();
+            v.push(
+                Item::action(t!("Terminalde aç"), icon(L::SquareTerminal), move |_, _| open_terminal(d.clone()))
+                    .hint("Ctrl+Shift+`")
+                    .side(L::ShieldCheck, t!("Terminalde yönetici olarak aç"), true, move |_, _| open_terminal_admin(da.clone())),
+            );
         }
         // the folder organizer: only where the folder has rules
         if !self.is_search() && crate::organizer::has_rules_for(dir, cx) {
@@ -657,7 +683,7 @@ impl FolderView {
             v.push(Item::sub("Git", icon(L::GitBranch), git_items));
         }
         v.push(Item::Separator);
-        v.push(Item::Sub { label: t!("Diğer seçenekleri göster").into(), icon: icon(L::Ellipsis), items: Sub::Pending { key: "more", fallback: None }, click: None });
+        v.push(Item::Sub { hint: None, label: t!("Diğer seçenekleri göster").into(), icon: icon(L::Ellipsis), items: Sub::Pending { key: "more", fallback: None }, click: None });
         Menu { quick: self.quick_clipboard(me, false), items: v }
     }
 
@@ -1359,6 +1385,7 @@ fn with_packaged(packaged: Vec<Packaged>, rest: Pending, prefer_classic: bool) -
 fn item_title(it: &Item) -> Option<String> {
     match it {
         Item::Action { label, .. } | Item::Sub { label, .. } => Some(label.to_string()),
+        Item::Pair { right, .. } => Some(right.label.to_string()),
         Item::Separator => None,
     }
 }
@@ -1654,7 +1681,7 @@ fn to_items(me: &Me, session: u64, items: &[ShellItem], cx: &mut App) -> Vec<Ite
             }
             let icon = it.icon.as_ref().and_then(|i| fluent_menu::shell_icon(i, cx)).map(MenuIcon::Image).unwrap_or(MenuIcon::None);
             if !it.children.is_empty() {
-                return Item::Sub { label: it.label.clone().into(), icon, items: Sub::Items(Rc::new(to_items(me, session, &tidy(it.children.clone()), cx))), click: None };
+                return Item::Sub { hint: None, label: it.label.clone().into(), icon, items: Sub::Items(Rc::new(to_items(me, session, &tidy(it.children.clone()), cx))), click: None };
             }
             let (id, me) = (it.id, me.clone());
             let mut item = Item::action(it.label.clone(), icon, move |_, cx| invoke_shell(&me, session, id, cx)).enabled(it.enabled);
@@ -1715,7 +1742,7 @@ impl FolderView {
         if !background {
             menu.quick.push(Quick::new(L::Copy, t!("Kopyala  (Ctrl+C)"), true, act(&me, |v, w, cx| v.copy_to_clipboard(Transfer::Copy, w, cx))));
         }
-        menu.items.push(Item::Sub { label: t!("Diğer seçenekleri göster").into(), icon: icon(L::Ellipsis), items: Sub::Pending { key: "more", fallback: None }, click: None });
+        menu.items.push(Item::Sub { hint: None, label: t!("Diğer seçenekleri göster").into(), icon: icon(L::Ellipsis), items: Sub::Pending { key: "more", fallback: None }, click: None });
         if background {
             menu.items.push(Item::Separator);
             menu.items.push(Item::action(t!("Yenile"), icon(L::RotateCw), act(&me, |v, _, cx| v.refresh(cx))).hint("Ctrl+R"));

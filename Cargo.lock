@@ -1914,6 +1914,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fast_image_resize"
+version = "6.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f056f6b866ac980e0ebf973c6579170fa03285cb79d448435bd4d8fa2a74b511"
+dependencies = [
+ "cfg-if",
+ "document-features",
+ "num-traits",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3226,7 +3238,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-windows"
 version = "0.3.11"
-source = "git+https://github.com/gelenmedya/gpui-pre-windows?rev=4ebb89d1d9961a1e21876e270c1af46e0469b4d5#4ebb89d1d9961a1e21876e270c1af46e0469b4d5"
+source = "git+https://github.com/gelenmedya/gpui-pre-windows?rev=9277d91b354955c976ad5da31ec6d62c013a9bb6#9277d91b354955c976ad5da31ec6d62c013a9bb6"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -6502,6 +6514,7 @@ dependencies = [
  "crc32fast",
  "crossbeam-channel",
  "encoding_rs",
+ "fast_image_resize",
  "image",
  "kamadak-exif",
  "log",

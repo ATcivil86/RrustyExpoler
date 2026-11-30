@@ -562,6 +562,9 @@ pub struct Settings {
     /// The Open/Save dialogs' sidebar starts as the strip of icons (it opens over the list while hovered); dragged wider in a dialog,
     /// the next dialogs start with it open (issue 473: "keep the sidebar expanded while saving a file").
     pub picker_sidebar_rail: bool,
+    /// The Open / Save window shows the main window's material even when it is HyperGlass or Acrylic (off: matte, so the program
+    /// it opens over does not show through; a Discord request of 2026-11-30, "hyperglass theme" in the upload window).
+    pub picker_see_through: bool,
     /// The Open/Save dialog's size as the user left it (logical px), as Windows' own dialogs remember theirs. Issue 89: "the size of
     /// the file selection window ... is too large for a standard 1920x1080 px laptop screen".
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -713,6 +716,13 @@ pub struct Settings {
     pub new_tab_folder: String,
     /// What closing the window's only tab does (issue 456: a browser's "keep the window, open the new tab page").
     pub last_tab_close: LastTabClose,
+    /// The x on the tabs (a discussion of 2026-11-30: off, the room goes to the title; a middle click or Ctrl+W still closes a tab).
+    pub tab_close_buttons: bool,
+    /// A variant of a menu command (as administrator, in a new tab, to the left, move instead of copy) is a small button at the side
+    /// of its row (on, the user's choice of 2026-11-30); off, it is a row of its own as before.
+    pub menu_side_buttons: bool,
+    /// Every command in the right-click menu without Shift (off: the seldom needed ones come with Shift+right click).
+    pub menu_show_all: bool,
     /// A new tab (Ctrl+T, the + button) puts the keyboard in the address bar, ready for a typed or pasted path (issue 240).
     pub new_tab_address: bool,
     /// Settings and the Recycle Bin open in a tab of their own instead of the tab in front, so its folder is not left (issue 386). Off.
@@ -837,6 +847,10 @@ pub struct Settings {
     /// Typing in a folder's list filters it by name (the filter bar opens with the letters); off: typing selects the item whose
     /// name starts with them. Issue 106.
     pub type_to_filter: bool,
+    /// Typing in a folder's list goes into the search box instead (Discord, 2026-11-30: "like File Pilot, start typing and it
+    /// searches"): the folder is filtered live by the letters and Enter searches its subfolders too, as the search box always does.
+    /// Wins over `type_to_filter`; Settings shows the two as one three-way choice.
+    pub type_to_search: bool,
     pub double_click_up: bool,
     /// In the Details and Columns views a press on the empty space of a row starts a selection box, as in Explorer (issue 239). Off:
     /// the item is dragged from anywhere on its row, as before 0.9.9 (asked for on Discord, 2026-11-24: "It feels off").
@@ -846,6 +860,9 @@ pub struct Settings {
     /// With binary sizes: KiB, MiB, GiB instead of Explorer's KB, MB, GB (a request on Discord, 2026-11-23).
     pub binary_prefixes: bool,
     pub calculate_folder_sizes: bool,
+    /// Folder sizes also on network drives and shares (a discussion of 2026-11-30: off keeps the network quiet while local folders
+    /// are measured). Only counts while `calculate_folder_sizes` is on.
+    pub folder_sizes_on_network: bool,
     /// Folders show their size on disk (files rounded up to whole clusters) instead of the sum
     /// of their file sizes.
     pub folder_size_on_disk: bool,
@@ -1145,6 +1162,7 @@ impl Default for Settings {
             preview_open: true,
             picker_preview_open: true,
             picker_sidebar_rail: true,
+            picker_see_through: false,
             picker_size: None,
             sidebar_open: true,
             sidebar_rail: false,
@@ -1205,6 +1223,9 @@ impl Default for Settings {
             new_tab_opens: NewTabOpens::Home,
             new_tab_folder: String::new(),
             last_tab_close: LastTabClose::Window,
+            tab_close_buttons: true,
+            menu_side_buttons: true,
+            menu_show_all: false,
             new_tab_address: false,
             pages_in_new_tab: false,
             item_hover_details: true,
@@ -1271,12 +1292,14 @@ impl Default for Settings {
             tab_terminal_button: true,
             preview_details: true,
             type_to_filter: false,
+            type_to_search: false,
             double_click_up: true,
             row_selection_box: true,
             select_previous_on_up: true,
             decimal_sizes: false,
             binary_prefixes: false,
             calculate_folder_sizes: false,
+            folder_sizes_on_network: true,
             folder_size_on_disk: false,
             fast_file_ops: true,
             fast_recycle: true,

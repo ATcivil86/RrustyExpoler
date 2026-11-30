@@ -1007,6 +1007,27 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     v.push(card(p, L::SquarePlus, t!("Her zaman yeni açılan sekmeye geç"), None, sw("focus-tab", p, s.focus_new_tab, |s, v| s.focus_new_tab = v)));
     v.push(card(
         p,
+        L::PanelLeftOpen,
+        t!("Benzer komutlar satırın yanında düğme olarak"),
+        Some(t!("Sağ tık menüsünde yönetici olarak çalıştırma, yeni sekmede açma, sola döndürme ve diğer panele taşıma, ana komutun satırının solunda küçük bir düğmedir. Kapalıyken her biri ayrı bir satırdır.")),
+        sw("menu-side", p, s.menu_side_buttons, |s, v| s.menu_side_buttons = v),
+    ));
+    v.push(card(
+        p,
+        L::ListPlus,
+        t!("Sağ tık menüsünde her zaman tüm komutlar"),
+        Some(t!("Kapalıyken seyrek kullanılan komutlar (Çoğalt, Kullanan programlar, Kalıcı olarak sil, Kısayol oluştur, takma ad, disk kullanımı…) Shift basılıyken gelir: Shift+sağ tık ya da Shift+F10.")),
+        sw("menu-all", p, s.menu_show_all, |s, v| s.menu_show_all = v),
+    ));
+    v.push(card(
+        p,
+        L::X,
+        t!("Sekmelerde kapatma düğmesi"),
+        Some(t!("Kapalıyken yer sekmenin adına kalır; sekme orta tıkla ya da Ctrl+W ile kapanır")),
+        sw("tab-close-btn", p, s.tab_close_buttons, |s, v| s.tab_close_buttons = v),
+    ));
+    v.push(card(
+        p,
         L::TextCursorInput,
         t!("Yeni sekmede adres çubuğuna yaz"),
         Some(t!("Ctrl+T ve + düğmesi: bir yolu hemen yazabilir ya da yapıştırabilirsiniz")),
@@ -1236,7 +1257,7 @@ fn hidden_places_card(p: &Palette, s: &Settings) -> AnyElement {
     card(
         p,
         L::Cloud,
-        t!("Gizlenen bulut ve Linux konumları"),
+        t!("Kenar çubuğunda gizlenen konumlar"),
         Some(t!("Kenar çubuğunda tek tek gizlediğiniz konumlar. Birine tıklayınca yeniden görünür.")),
         row.into_any_element(),
     )
@@ -2088,7 +2109,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         move || {
             use crate::toolbar_layout::{Look, SEP};
             // (key, id, label, off unless asked for)
-            const BUTTONS: [(&str, &str, &str, bool); 27] = [
+            const BUTTONS: [(&str, &str, &str, bool); 28] = [
                 ("new", "tb-new", "Yeni", false),
                 ("newfolder", "tb-newfolder", "Yeni klasör", true),
                 ("cut", "tb-cut", "Kes", false),
@@ -2100,6 +2121,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 ("props", "tb-props", "Özellikler", false),
                 ("edit", "tb-edit", "Metin düzenleyicide düzenle", true),
                 ("terminal", "tb-terminal", "Terminalde aç", true),
+                ("terminaladmin", "tb-terminaladmin", "Terminalde yönetici olarak aç", true),
                 ("hidden", "tb-hidden", "Gizli öğeleri göster/gizle", true),
                 ("extensions", "tb-extensions", "Dosya uzantıları", true),
                 ("dual", "tb-dual", "Çift panel", true),
@@ -2593,12 +2615,33 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         Some(t!("İşaretçi bir öğenin üzerinde durunca boyutu, tarihleri ve resmin boyutlarını gösteren kutu")),
         sw("hover-details", p, s.item_hover_details, |s, v| s.item_hover_details = v),
     ));
+    // what typing in a folder's list does: select (Explorer), filter (issue 106), or the search box (Discord, 2026-11-30)
+    let typing = |s: &Settings| if s.type_to_search { 2 } else if s.type_to_filter { 1 } else { 0 };
+    let typing_label = |n: u8| match n {
+        1 => t!("Bu klasörü süzer"),
+        2 => t!("Arama kutusuna yazar"),
+        _ => t!("Adı o harflerle başlayan öğeyi seçer"),
+    };
+    let now = typing(s);
     v.push(card(
         p,
         L::ListFilter,
-        t!("Yazınca bu klasörü süz"),
-        Some(t!("Kapalıyken yazmak, adı o harflerle başlayan öğeyi seçer.")),
-        sw("type-filter", p, s.type_to_filter, |s, v| s.type_to_filter = v),
+        t!("Klasörde yazmaya başlamak"),
+        Some(t!("Arama kutusunda yazılanlar bu klasörü süzer, Enter alt klasörlerde de arar.")),
+        crate::select_box::select_box("type-action", p, typing_label(now), move |cx| {
+            let now = typing(cx.global::<Settings>());
+            [0u8, 1, 2]
+                .into_iter()
+                .map(|n| {
+                    Choice::new(typing_label(n), n == now, move |_, cx| {
+                        settings::update(cx, move |s| {
+                            s.type_to_filter = n == 1;
+                            s.type_to_search = n == 2;
+                        })
+                    })
+                })
+                .collect()
+        }),
     ));
     v.push(card(p, L::ArrowUp, t!("Boş alana çift tıklayınca üst klasöre çık"), None, sw("dbl-up", p, s.double_click_up, |s, v| s.double_click_up = v)));
     v.push(card(
@@ -2769,6 +2812,13 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         cx,
     ));
 
+    v.push(card(
+        p,
+        L::Network,
+        t!("Ağ sürücülerinde de hesapla"),
+        Some(t!("Kapalıyken klasör boyutları yalnızca bu bilgisayarın sürücülerinde hesaplanır; ağ paylaşımları yorulmaz")),
+        sw("calc-sizes-net", p, s.folder_sizes_on_network, |s, v| s.folder_sizes_on_network = v),
+    ));
     v.push(card(
         p,
         L::HardDrive,
@@ -3671,6 +3721,13 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             });
             window.refresh();
         }),
+    ));
+    out.push(card(
+        p,
+        L::Sparkles,
+        t!("Aç / Kaydet penceresinde de HyperGlass"),
+        Some(t!("Kapalıyken pencere mattır: arkasındaki program görünmez, yazılar okunaklı kalır. Açıkken ana pencerenin malzemesi kullanılır.")),
+        sw("picker-glass", p, s.picker_see_through, |s, v| s.picker_see_through = v),
     ));
     // the folders some apps' Open / Save windows always start in (set with the pin button of the dialog)
     for (i, (app, dir)) in s.dialog_folders.iter().enumerate() {
