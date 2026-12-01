@@ -1036,7 +1036,7 @@ pub fn shutdown(cx: &mut App) {
 
 #[cfg(test)]
 mod expanded_panel_tests {
-    use super::*;
+    use super::{CALENDAR, EJECT, NOTIFICATIONS, OVERFLOW, PanelId, Rect, Side, grown_content};
 
     #[test]
     fn expanded_right_panels_fill_each_monitor_and_tray_overflow_keeps_its_grid() {
