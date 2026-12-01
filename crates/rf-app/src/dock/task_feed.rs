@@ -41,6 +41,8 @@ struct Listing {
 }
 
 static LISTING: Mutex<Option<Listing>> = Mutex::new(None);
+type ButtonSignature = Vec<(String, Vec<(Option<isize>, isize)>)>;
+static BUTTON_SIGNATURE: Mutex<Option<ButtonSignature>> = Mutex::new(None);
 
 /// An island asks to be told (with one unit on `tx`) whenever the task list changes. The first call starts the one watch.
 pub fn subscribe(tx: UnboundedSender<()>) {
@@ -50,7 +52,7 @@ pub fn subscribe(tx: UnboundedSender<()>) {
         // (a window that only changes its title is not news: the dock shows no titles)
         feed.watch = tasklist::watch(on_change).map_err(|e| log::warn!("dock: cannot watch the task windows: {e:#}")).ok();
         // a window that asks for attention (or stops) is news too: its icon gets or loses its dot
-        rf_win::dock::attention::start(|| on_change(Changes { list: false, titles: false, active: true }));
+        rf_win::dock::attention::start(|| on_change(Changes { list: false, titles: false, active: true, position: false }));
         // Windows' notification banners stand right above the dock, not where Windows' own margin puts them
         rf_win::dock::toastpos::start();
     }
@@ -58,10 +60,23 @@ pub fn subscribe(tx: UnboundedSender<()>) {
 
 /// Called on the watch's background thread, at most once a frame.
 fn on_change(changes: Changes) {
-    if !(changes.list || changes.active) {
+    if changes.list || changes.active {
+        EVENTS.fetch_add(1, Ordering::SeqCst);
+    }
+    let button_groups_changed = if changes.list {
+        let groups = read_running_groups(true);
+        observe_button_signature(&groups, |task| rf_win::dock::monitors::monitor_of_window(task.hwnd))
+    } else if changes.position {
+        observe_current_monitors(|hwnd| rf_win::dock::monitors::monitor_of_window(hwnd))
+    } else {
+        false
+    };
+    if button_groups_changed {
+        rf_win::dock::explorer_order::schedule_task_list_change();
+    }
+    if !(changes.list || changes.active || button_groups_changed) {
         return;
     }
-    EVENTS.fetch_add(1, Ordering::SeqCst);
     {
         let mut feed = FEED.lock().unwrap_or_else(|p| p.into_inner());
         // an island that is gone has dropped its receiver: it drops out of the list here
@@ -80,6 +95,12 @@ fn reusable(at_events: u64, now_events: u64, age: Duration) -> bool {
 /// is more than one dock) a listing made after the latest task-list event is given to every island that asks for it, and an island that
 /// comes while another is listing waits for that listing instead of making its own. Without it nothing is kept.
 pub fn running_groups(shared: bool) -> Groups {
+    let groups = read_running_groups(shared);
+    seed_button_signature(&groups);
+    groups
+}
+
+fn read_running_groups(shared: bool) -> Groups {
     if !shared {
         LISTING.lock().unwrap_or_else(|p| p.into_inner()).take();
         return rf_win::dock::identity::running_groups();
@@ -96,6 +117,62 @@ pub fn running_groups(shared: bool) -> Groups {
     let groups = rf_win::dock::identity::running_groups();
     *cache = Some(Listing { events: seen, at: Instant::now(), groups: groups.clone() });
     groups
+}
+
+fn button_signature(groups: &Groups, mut monitor_of: impl FnMut(&Task) -> Option<isize>) -> ButtonSignature {
+    let mut signature: ButtonSignature = groups
+        .iter()
+        .map(|(group, tasks)| {
+            let mut members: Vec<_> = tasks.iter().map(|task| (monitor_of(task), task.hwnd)).collect();
+            members.sort_unstable();
+            (group.to_lowercase(), members)
+        })
+        .collect();
+    signature.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    signature
+}
+
+fn seed_button_signature(groups: &Groups) {
+    if BUTTON_SIGNATURE.lock().unwrap_or_else(|poison| poison.into_inner()).is_some() {
+        return;
+    }
+    let signature = button_signature(groups, |task| rf_win::dock::monitors::monitor_of_window(task.hwnd));
+    let mut previous = BUTTON_SIGNATURE.lock().unwrap_or_else(|poison| poison.into_inner());
+    if previous.is_none() {
+        *previous = Some(signature);
+    }
+}
+
+fn observe_button_signature(groups: &Groups, monitor_of: impl FnMut(&Task) -> Option<isize>) -> bool {
+    let signature = button_signature(groups, monitor_of);
+    let mut previous = BUTTON_SIGNATURE.lock().unwrap_or_else(|poison| poison.into_inner());
+    let changed = previous.as_ref().is_none_or(|last| *last != signature);
+    *previous = Some(signature);
+    changed
+}
+
+fn observe_current_monitors(monitor_of: impl FnMut(isize) -> Option<isize>) -> bool {
+    let previous = BUTTON_SIGNATURE.lock().unwrap_or_else(|poison| poison.into_inner()).clone();
+    let Some(previous) = previous else {
+        let groups = read_running_groups(true);
+        return observe_button_signature(&groups, |task| rf_win::dock::monitors::monitor_of_window(task.hwnd));
+    };
+    let signature = remap_button_monitors(&previous, monitor_of);
+    let mut current = BUTTON_SIGNATURE.lock().unwrap_or_else(|poison| poison.into_inner());
+    let changed = current.as_ref().is_none_or(|last| *last != signature);
+    *current = Some(signature);
+    changed
+}
+
+fn remap_button_monitors(previous: &ButtonSignature, mut monitor_of: impl FnMut(isize) -> Option<isize>) -> ButtonSignature {
+    previous
+        .iter()
+        .map(|(group, members)| {
+            let mut moved_members: Vec<_> = members.iter().map(|(_, hwnd)| (monitor_of(*hwnd), *hwnd)).collect();
+            moved_members.sort_unstable();
+            (group.clone(), moved_members)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -119,5 +196,45 @@ mod tests {
         listeners.retain(|tx| tx.unbounded_send(()).is_ok());
         assert_eq!(listeners.len(), 1);
         assert!(rx_live.try_recv().is_ok(), "the live one was told");
+    }
+
+    fn task(hwnd: isize, title: &str, minimized: bool) -> Task {
+        Task {
+            hwnd,
+            title: title.to_owned(),
+            pid: hwnd as u32,
+            exe: None,
+            app_id: Some("Example.App".to_owned()),
+            minimized,
+            relaunch: None,
+        }
+    }
+
+    #[test]
+    fn taskbar_button_cache_signature_ignores_task_order_titles_and_minimized_state() {
+        let first = vec![
+            ("example.app".to_owned(), vec![task(2, "second", false), task(1, "first", false)]),
+            ("other.app".to_owned(), vec![task(3, "third", false)]),
+        ];
+        let reordered = vec![
+            ("OTHER.APP".to_owned(), vec![task(3, "renamed", true)]),
+            ("EXAMPLE.APP".to_owned(), vec![task(1, "changed title", true), task(2, "changed again", false)]),
+        ];
+        let monitor = |task: &Task| Some(if task.hwnd == 3 { 2 } else { 1 });
+        assert_eq!(button_signature(&first, monitor), button_signature(&reordered, monitor));
+    }
+
+    #[test]
+    fn taskbar_button_cache_signature_tracks_membership_and_monitor_moves() {
+        let initial = vec![("example.app".to_owned(), vec![task(1, "one", false), task(2, "two", false)])];
+        let added = vec![("example.app".to_owned(), vec![task(1, "one", false), task(2, "two", false), task(4, "four", false)])];
+        let same_windows_moved = initial.clone();
+        let first_monitor = |task: &Task| Some(if task.hwnd == 1 { 1 } else { 2 });
+        let second_monitor = |task: &Task| Some(if task.hwnd == 1 { 2 } else { 1 });
+        let initial_signature = button_signature(&initial, first_monitor);
+        assert_ne!(initial_signature, button_signature(&added, first_monitor));
+        assert_ne!(initial_signature, button_signature(&same_windows_moved, second_monitor));
+        assert_ne!(initial_signature, remap_button_monitors(&initial_signature, |hwnd| Some(if hwnd == 1 { 2 } else { 1 })));
+        assert_eq!(initial_signature, button_signature(&initial, first_monitor));
     }
 }

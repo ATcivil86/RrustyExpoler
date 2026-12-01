@@ -242,6 +242,7 @@ pub struct Changes {
     pub titles: bool,
     /// Another window came to the front, or one was minimized / restored.
     pub active: bool,
+    pub position: bool,
 }
 
 thread_local! {
@@ -285,12 +286,13 @@ impl Drop for TaskWatch {
 
 fn classify(event: u32, c: &mut Changes) {
     use windows::Win32::UI::WindowsAndMessaging::{
-        EVENT_OBJECT_CLOAKED, EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED,
+        EVENT_OBJECT_CLOAKED, EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED,
         EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
     };
     match event {
         EVENT_OBJECT_CREATE | EVENT_OBJECT_DESTROY | EVENT_OBJECT_SHOW | EVENT_OBJECT_HIDE | EVENT_OBJECT_CLOAKED | EVENT_OBJECT_UNCLOAKED => c.list = true,
         EVENT_OBJECT_NAMECHANGE => c.titles = true,
+        EVENT_OBJECT_LOCATIONCHANGE => c.position = true,
         EVENT_SYSTEM_FOREGROUND | EVENT_SYSTEM_MINIMIZESTART | EVENT_SYSTEM_MINIMIZEEND => c.active = true,
         _ => {}
     }
@@ -301,7 +303,7 @@ fn classify(event: u32, c: &mut Changes) {
 pub fn watch(on_change: impl Fn(Changes) + Send + 'static) -> anyhow::Result<TaskWatch> {
     use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent};
     use windows::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
+        DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
         EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GetMessageW, MSG, TranslateMessage, WINEVENT_OUTOFCONTEXT,
     };
     let (tx, rx): (Sender<u32>, Receiver<u32>) = std::sync::mpsc::channel();
@@ -314,6 +316,7 @@ pub fn watch(on_change: impl Fn(Changes) + Send + 'static) -> anyhow::Result<Tas
             (EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE),
             (EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE),
             (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
+            (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
         ];
         let hooks: Vec<_> = ranges.iter().map(|&(a, b)| unsafe { SetWinEventHook(a, b, None, Some(on_event), 0, 0, WINEVENT_OUTOFCONTEXT) }).collect();
         let _ = ready_tx.send(unsafe { windows::Win32::System::Threading::GetCurrentThreadId() });
@@ -379,6 +382,19 @@ mod tests {
         assert_eq!(g.len(), 2);
         assert_eq!(g[0].1.iter().map(|t| t.pid).collect::<Vec<_>>(), vec![1, 3]);
         assert_eq!(g[1].1.iter().map(|t| t.pid).collect::<Vec<_>>(), vec![2, 4]);
+    }
+
+    #[test]
+    fn taskbar_button_cache_tracks_window_monitor_changes_without_focus_changes() {
+        use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND};
+        let mut changes = Changes::default();
+        classify(EVENT_OBJECT_LOCATIONCHANGE, &mut changes);
+        assert!(changes.position);
+        assert!(!changes.list);
+        assert!(!changes.active);
+        classify(EVENT_SYSTEM_FOREGROUND, &mut changes);
+        assert!(changes.active);
+        assert!(!changes.list);
     }
 
     #[test]

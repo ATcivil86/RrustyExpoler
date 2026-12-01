@@ -27,8 +27,11 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, Co
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, CUIAutomation8, HWINEVENTHOOK, IUIAutomation, IUIAutomation2, TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId,
-    UIA_NamePropertyId,
+    CUIAutomation, CUIAutomation8, HWINEVENTHOOK, IUIAutomation, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationPropertyChangedEventHandler,
+    IUIAutomationElement, IUIAutomationPropertyChangedEventHandler_Impl, IUIAutomationStructureChangedEventHandler, IUIAutomationStructureChangedEventHandler_Impl, StructureChangeType,
+    StructureChangeType_ChildAdded, StructureChangeType_ChildRemoved, StructureChangeType_ChildrenBulkAdded, StructureChangeType_ChildrenBulkRemoved,
+    StructureChangeType_ChildrenInvalidated, StructureChangeType_ChildrenReordered, TreeScope, TreeScope_Descendants, TreeScope_Element, UIA_AutomationIdPropertyId,
+    UIA_BoundingRectanglePropertyId, UIA_ClassNamePropertyId, UIA_NamePropertyId, UIA_PROPERTY_ID,
 };
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -37,7 +40,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, TranslateMessage, DispatchMessageW, WM_NULL, WM_QUIT, WM_TIMER, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
 };
 use windows::Win32::Foundation::{LPARAM, WPARAM};
-use windows::core::{Interface, PCWSTR, w};
+use windows::core::{Interface, PCWSTR, Ref, implement, w};
 
 const MONITORINFOF_PRIMARY: u32 = 1;
 /// How long the worker is given for one pass before the caller takes the last good lists (a shell that is hung must not hold the
@@ -46,6 +49,8 @@ const PASS_TIMEOUT: Duration = Duration::from_secs(3);
 const UIA_CONNECTION_TIMEOUT_MS: u32 = 1000;
 const UIA_TRANSACTION_TIMEOUT_MS: u32 = 1500;
 const SYSTEM_LAYOUT_MESSAGE: u32 = 0x805d;
+const TASK_LIST_UIA_CHANGE_MESSAGE: u32 = 0x805e;
+const TASKBAR_ROOT_CHANGED_MESSAGE: u32 = 0x805f;
 /// How long the taskbar's own events are collected before one read is asked for: a drag moves the buttons for as long as it lasts,
 /// and Explorer makes a taskbar in several steps.
 const SETTLE: Duration = Duration::from_millis(400);
@@ -301,15 +306,24 @@ static WATCH: OnceLock<Mutex<Option<WatchThread>>> = OnceLock::new();
 
 pub fn refresh_after_system_event() -> bool {
     let explorer_restarted = refresh_watch();
-    let layout_signature_changed = layout_signature_changed();
-    explorer_restarted || layout_signature_changed
+    let layout_changed = layout_signature_changed();
+    explorer_restarted || layout_changed
 }
 
 pub fn schedule_system_layout_change() {
+    schedule_settled_change(SYSTEM_LAYOUT_MESSAGE);
+}
+
+pub fn schedule_task_list_change() {
+    schedule_settled_change(TASK_LIST_UIA_CHANGE_MESSAGE);
+}
+
+fn schedule_settled_change(message: u32) {
+    refresh_watch();
     let thread_id = WATCH.get().and_then(|watch| {
         watch.lock().unwrap_or_else(|poison| poison.into_inner()).as_ref().map(|watch| watch.thread_id)
     });
-    if thread_id.is_some_and(|thread_id| unsafe { PostThreadMessageW(thread_id, SYSTEM_LAYOUT_MESSAGE, WPARAM(0), LPARAM(0)) }.is_ok()) {
+    if thread_id.is_some_and(|thread_id| unsafe { PostThreadMessageW(thread_id, message, WPARAM(0), LPARAM(0)) }.is_ok()) {
         return;
     }
     taskbar_changed();
@@ -435,6 +449,148 @@ fn event_is_relevant(event: u32, area: TaskbarEventArea, object: i32, child: i32
     }
 }
 
+fn event_requires_tasklist_rebind(event: u32, area: TaskbarEventArea) -> bool {
+    match area {
+        TaskbarEventArea::Root => matches!(event, EVENT_OBJECT_CREATE | EVENT_OBJECT_DESTROY | EVENT_OBJECT_HIDE | EVENT_OBJECT_LOCATIONCHANGE | EVENT_OBJECT_SHOW),
+        TaskbarEventArea::List => matches!(event, EVENT_OBJECT_CREATE | EVENT_OBJECT_DESTROY),
+        TaskbarEventArea::Unrelated => false,
+    }
+}
+
+fn structure_change_can_affect_buttons(change: StructureChangeType) -> bool {
+    matches!(
+        change,
+        StructureChangeType_ChildAdded
+            | StructureChangeType_ChildRemoved
+            | StructureChangeType_ChildrenInvalidated
+            | StructureChangeType_ChildrenBulkAdded
+            | StructureChangeType_ChildrenBulkRemoved
+            | StructureChangeType_ChildrenReordered
+    )
+}
+
+fn property_change_can_affect_button_order(property: UIA_PROPERTY_ID) -> bool {
+    property == UIA_BoundingRectanglePropertyId
+}
+
+fn post_taskbar_signal(thread_id: u32) {
+    if unsafe { PostThreadMessageW(thread_id, TASK_LIST_UIA_CHANGE_MESSAGE, WPARAM(0), LPARAM(0)) }.is_err() {
+        taskbar_changed();
+    }
+}
+
+#[implement(IUIAutomationStructureChangedEventHandler)]
+struct TaskbarStructureSignal {
+    thread_id: u32,
+}
+
+#[allow(non_snake_case)]
+impl IUIAutomationStructureChangedEventHandler_Impl for TaskbarStructureSignal_Impl {
+    fn HandleStructureChangedEvent(
+        &self,
+        _sender: Ref<IUIAutomationElement>,
+        change: StructureChangeType,
+        _runtime_id: *const windows::Win32::System::Com::SAFEARRAY,
+    ) -> windows::core::Result<()> {
+        if structure_change_can_affect_buttons(change) {
+            post_taskbar_signal(self.thread_id);
+        }
+        Ok(())
+    }
+}
+
+#[implement(IUIAutomationPropertyChangedEventHandler)]
+struct TaskbarBoundsSignal {
+    thread_id: u32,
+}
+
+#[allow(non_snake_case)]
+impl IUIAutomationPropertyChangedEventHandler_Impl for TaskbarBoundsSignal_Impl {
+    fn HandlePropertyChangedEvent(
+        &self,
+        _sender: Ref<IUIAutomationElement>,
+        property: UIA_PROPERTY_ID,
+        _value: &VARIANT,
+    ) -> windows::core::Result<()> {
+        if property_change_can_affect_button_order(property) {
+            post_taskbar_signal(self.thread_id);
+        }
+        Ok(())
+    }
+}
+
+struct TaskListUiaSubscription {
+    root: IUIAutomationElement,
+    structure_handler: IUIAutomationStructureChangedEventHandler,
+    bounds_handler: IUIAutomationPropertyChangedEventHandler,
+    structure_registered: bool,
+    bounds_registered: bool,
+}
+
+struct TaskListUiaWatch {
+    automation: IUIAutomation,
+    subscriptions: Vec<TaskListUiaSubscription>,
+}
+
+impl Drop for TaskListUiaWatch {
+    fn drop(&mut self) {
+        for subscription in &self.subscriptions {
+            unsafe {
+                if subscription.structure_registered {
+                    let _ = self.automation.RemoveStructureChangedEventHandler(&subscription.root, &subscription.structure_handler);
+                }
+                if subscription.bounds_registered {
+                    let _ = self.automation.RemovePropertyChangedEventHandler(&subscription.root, &subscription.bounds_handler);
+                }
+            }
+        }
+    }
+}
+
+fn start_tasklist_uia_watch(thread_id: u32) -> Option<TaskListUiaWatch> {
+    let automation: IUIAutomation = unsafe {
+        CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).or_else(|_| CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER))
+    }
+    .ok()?;
+    if let Ok(automation2) = automation.cast::<IUIAutomation2>() {
+        unsafe {
+            let _ = automation2.SetConnectionTimeout(UIA_CONNECTION_TIMEOUT_MS);
+            let _ = automation2.SetTransactionTimeout(UIA_TRANSACTION_TIMEOUT_MS);
+        }
+    }
+    let mut subscriptions = Vec::new();
+    for taskbar in explorer_taskbars() {
+        let Some(root) = taskbar_list_root(&automation, taskbar.window) else {
+            continue;
+        };
+        let task_list_scope = TreeScope(TreeScope_Descendants.0 | TreeScope_Element.0);
+        let structure_handler: IUIAutomationStructureChangedEventHandler = TaskbarStructureSignal { thread_id }.into();
+        let bounds_handler: IUIAutomationPropertyChangedEventHandler = TaskbarBoundsSignal { thread_id }.into();
+        let structure_registered = unsafe {
+            automation.AddStructureChangedEventHandler(&root, task_list_scope, None::<&IUIAutomationCacheRequest>, &structure_handler)
+        }
+        .is_ok();
+        let bounds_registered = unsafe {
+            automation.AddPropertyChangedEventHandlerNativeArray(
+                &root,
+                task_list_scope,
+                None::<&IUIAutomationCacheRequest>,
+                &bounds_handler,
+                &[UIA_BoundingRectanglePropertyId],
+            )
+        }
+        .is_ok();
+        if structure_registered || bounds_registered {
+            subscriptions.push(TaskListUiaSubscription { root, structure_handler, bounds_handler, structure_registered, bounds_registered });
+        }
+    }
+    if subscriptions.is_empty() {
+        log::debug!("dock: Explorer's task lists did not accept UI Automation change handlers");
+        return None;
+    }
+    Some(TaskListUiaWatch { automation, subscriptions })
+}
+
 fn start_watch(explorer_pid: u32) -> anyhow::Result<WatchThread> {
     use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent};
     let (thread_id_tx, thread_id_rx) = mpsc::channel();
@@ -451,20 +607,42 @@ fn start_watch(explorer_pid: u32) -> anyhow::Result<WatchThread> {
             .map(|event| unsafe { SetWinEventHook(event, event, None, Some(on_taskbar_event), explorer_pid, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) })
             .collect();
         if hooks.iter().all(|hook| hook.is_invalid()) {
-            log::warn!("dock: Windows did not install an Explorer taskbar event hook");
-            return;
-        }
-        if hooks.iter().any(|hook| hook.is_invalid()) {
+            log::warn!("dock: Explorer taskbar WinEvent hooks failed; UI Automation events remain enabled");
+        } else if hooks.iter().any(|hook| hook.is_invalid()) {
             log::warn!("dock: some Explorer taskbar events could not be watched");
         }
+        let com_initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+        let _apartment = com_initialized.then_some(ComApartment);
+        let mut uia_watch = if com_initialized {
+            start_tasklist_uia_watch(thread_id)
+        } else {
+            log::debug!("dock: the taskbar event thread could not initialize COM for UI Automation");
+            None
+        };
+        let mut rebind_tasklist_watch = false;
         let mut message = MSG::default();
         unsafe {
             while GetMessageW(&mut message, None, 0, 0).0 > 0 {
                 if message.message == WM_TIMER && consume_settle_timer(message.wParam.0) {
+                    if std::mem::take(&mut rebind_tasklist_watch) && com_initialized {
+                        drop(uia_watch.take());
+                        uia_watch = start_tasklist_uia_watch(thread_id);
+                    }
                     taskbar_changed();
                     continue;
                 }
-                if message.message == SYSTEM_LAYOUT_MESSAGE {
+                if message.message == SYSTEM_LAYOUT_MESSAGE || message.message == TASKBAR_ROOT_CHANGED_MESSAGE {
+                    rebind_tasklist_watch = true;
+                    if arm_settle_timer() == 0 {
+                        if std::mem::take(&mut rebind_tasklist_watch) && com_initialized {
+                            drop(uia_watch.take());
+                            uia_watch = start_tasklist_uia_watch(thread_id);
+                        }
+                        taskbar_changed();
+                    }
+                    continue;
+                }
+                if message.message == TASK_LIST_UIA_CHANGE_MESSAGE {
                     if arm_settle_timer() == 0 {
                         taskbar_changed();
                     }
@@ -489,6 +667,11 @@ unsafe extern "system" fn on_taskbar_event(_hook: HWINEVENTHOOK, event: u32, win
     let area = event_area(window, event);
     if !event_is_relevant(event, area, object, child) {
         return;
+    }
+    if event_requires_tasklist_rebind(event, area) {
+        if unsafe { PostThreadMessageW(GetCurrentThreadId(), TASKBAR_ROOT_CHANGED_MESSAGE, WPARAM(0), LPARAM(0)) }.is_ok() {
+            return;
+        }
     }
     if arm_settle_timer() == 0 {
         taskbar_changed();
@@ -748,18 +931,24 @@ fn application_name(caption: &str) -> String {
     caption.to_lowercase()
 }
 
+fn taskbar_list_root(automation: &IUIAutomation, taskbar: HWND) -> Option<IUIAutomationElement> {
+    unsafe {
+        let bridge = FindWindowExW(Some(taskbar), None, w!("Windows.UI.Composition.DesktopWindowContentBridge"), PCWSTR::null()).ok()?;
+        remember_event_window(bridge, TaskbarEventArea::List);
+        automation.ElementFromHandle(bridge).ok()
+    }
+}
+
 /// The buttons of one taskbar in their own order: `None` when the taskbar's element tree could not be read (the previous list is kept
 /// for it). A single button that cannot be read is left out; the rest of the bar is still good.
 fn taskbar_buttons(automation: &IUIAutomation, taskbar: HWND, bounds: RECT) -> Option<Vec<(String, Option<String>)>> {
     unsafe {
-        let bridge = FindWindowExW(Some(taskbar), None, w!("Windows.UI.Composition.DesktopWindowContentBridge"), PCWSTR::null()).ok()?;
-        remember_event_window(bridge, TaskbarEventArea::List);
         let condition = automation.CreatePropertyCondition(UIA_ClassNamePropertyId, &VARIANT::from("Taskbar.TaskListButtonAutomationPeer")).ok()?;
         let cache = automation.CreateCacheRequest().ok()?;
         cache.AddProperty(UIA_AutomationIdPropertyId).ok()?;
         cache.AddProperty(UIA_BoundingRectanglePropertyId).ok()?;
         let names_cached = cache.AddProperty(UIA_NamePropertyId).is_ok();
-        let root = automation.ElementFromHandle(bridge).ok()?;
+        let root = taskbar_list_root(automation, taskbar)?;
         let buttons = root.FindAllBuildCache(TreeScope_Descendants, &condition, &cache).ok()?;
         let vertical = bounds.bottom - bounds.top > bounds.right - bounds.left;
         let mut entries = Vec::new();
@@ -990,11 +1179,24 @@ mod tests {
         assert!(event_is_relevant(EVENT_OBJECT_CREATE, TaskbarEventArea::Root, OBJID_WINDOW_VALUE, CHILDID_SELF_VALUE));
         assert!(event_is_relevant(EVENT_OBJECT_DESTROY, TaskbarEventArea::Root, OBJID_WINDOW_VALUE, CHILDID_SELF_VALUE));
         assert!(event_is_relevant(EVENT_OBJECT_LOCATIONCHANGE, TaskbarEventArea::Root, OBJID_WINDOW_VALUE, CHILDID_SELF_VALUE));
+        assert!(event_is_relevant(EVENT_OBJECT_LOCATIONCHANGE, TaskbarEventArea::List, OBJID_CLIENT_VALUE, 1));
         assert!(!event_is_relevant(EVENT_OBJECT_LOCATIONCHANGE, TaskbarEventArea::Root, OBJID_CLIENT_VALUE, 1));
         assert!(!event_is_relevant(EVENT_OBJECT_LOCATIONCHANGE, TaskbarEventArea::Unrelated, OBJID_CLIENT_VALUE, 1));
         assert!(!event_is_relevant(EVENT_OBJECT_REORDER, TaskbarEventArea::Unrelated, OBJID_CLIENT_VALUE, CHILDID_SELF_VALUE));
         assert!(!event_is_relevant(windows::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_NAMECHANGE, TaskbarEventArea::Root, OBJID_CLIENT_VALUE, 1));
         assert!(!event_is_relevant(windows::Win32::UI::WindowsAndMessaging::EVENT_SYSTEM_FOREGROUND, TaskbarEventArea::List, OBJID_CLIENT_VALUE, CHILDID_SELF_VALUE));
+    }
+
+    #[test]
+    fn taskbar_button_cache_uia_events_cover_membership_and_reordering() {
+        assert!(structure_change_can_affect_buttons(StructureChangeType_ChildAdded));
+        assert!(structure_change_can_affect_buttons(StructureChangeType_ChildRemoved));
+        assert!(structure_change_can_affect_buttons(StructureChangeType_ChildrenReordered));
+        assert!(property_change_can_affect_button_order(UIA_BoundingRectanglePropertyId));
+        assert!(!property_change_can_affect_button_order(UIA_NamePropertyId));
+        assert!(event_requires_tasklist_rebind(EVENT_OBJECT_CREATE, TaskbarEventArea::Root));
+        assert!(event_requires_tasklist_rebind(EVENT_OBJECT_DESTROY, TaskbarEventArea::List));
+        assert!(!event_requires_tasklist_rebind(EVENT_OBJECT_LOCATIONCHANGE, TaskbarEventArea::List));
     }
 
     #[test]
