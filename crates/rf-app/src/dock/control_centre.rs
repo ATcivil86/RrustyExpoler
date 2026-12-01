@@ -2176,7 +2176,7 @@ impl Render for CcView {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{MIXER_MIN_NAME_W, MIXER_NAME_W, MIXER_SLIDER_W, cc_model, mixer_row_widths};
 
     #[test]
     fn mixer_slider_and_name_widths_track_the_current_panel_width() {

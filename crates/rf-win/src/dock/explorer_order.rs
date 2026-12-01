@@ -458,15 +458,14 @@ fn event_requires_tasklist_rebind(event: u32, area: TaskbarEventArea) -> bool {
 }
 
 fn structure_change_can_affect_buttons(change: StructureChangeType) -> bool {
-    matches!(
-        change,
-        StructureChangeType_ChildAdded
-            | StructureChangeType_ChildRemoved
-            | StructureChangeType_ChildrenInvalidated
-            | StructureChangeType_ChildrenBulkAdded
-            | StructureChangeType_ChildrenBulkRemoved
-            | StructureChangeType_ChildrenReordered
-    )
+    [
+        StructureChangeType_ChildAdded,
+        StructureChangeType_ChildRemoved,
+        StructureChangeType_ChildrenInvalidated,
+        StructureChangeType_ChildrenBulkAdded,
+        StructureChangeType_ChildrenBulkRemoved,
+        StructureChangeType_ChildrenReordered,
+    ].contains(&change)
 }
 
 fn property_change_can_affect_button_order(property: UIA_PROPERTY_ID) -> bool {
