@@ -279,6 +279,9 @@ pub fn on_settings(cx: &mut App) {
                 sync_poller(cx);
                 reevaluate_all(cx);
             } else {
+                // (a window may be there still: the walk changes nothing then, so the cursor's watch is started here)
+                sync_poller(cx);
+                reevaluate_all(cx);
                 read_maximized(cx);
             }
         }
@@ -357,6 +360,10 @@ pub fn pointer_on_island(mon: MonId, cx: &mut App) {
         return;
     }
     let Some(h) = me(cx) else { return };
+    // (the compact dock never grows: there is nothing to work out again on every mouse event)
+    if h.force {
+        return;
+    }
     let Some(m) = h.mon_mut(mon) else { return };
     if m.model.inputs.enabled && m.model.inputs.maximized && !m.model.inputs.near {
         m.model.inputs.near = true;
@@ -447,7 +454,8 @@ fn apply_maximized(seen: Vec<(MonId, bool)>, cx: &mut App) -> bool {
 /// The cursor is looked at while, and only while, a dock can be thin: a window stands on its band (`Model::needs_polling`).
 fn sync_poller(cx: &mut App) {
     let Some(h) = me(cx) else { return };
-    let wanted = h.mons.iter().any(|m| m.model.needs_polling());
+    // (the compact dock never grows, so where the cursor is does not matter to it)
+    let wanted = !h.force && h.mons.iter().any(|m| m.model.needs_polling());
     if !wanted {
         h.poller = None;
         h.poll_alive = false;
@@ -478,7 +486,7 @@ fn poll(cx: &mut App) -> Option<u64> {
     let open = open_anything(cx);
     let active = host::active(cx);
     let h = me(cx)?;
-    if !h.mons.iter().any(|m| m.model.needs_polling()) {
+    if h.force || !h.mons.iter().any(|m| m.model.needs_polling()) {
         h.poll_alive = false;
         return None;
     }
