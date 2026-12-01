@@ -198,7 +198,6 @@ impl DockPosition {
     }
 }
 
-/// Settings -> Dock: which dock shows which running app when there is a dock on every monitor.
 /// `Settings::dock_height`: never chosen (a file from before it): the old switch `dock_thin_when_maximized` says.
 pub const DOCK_HEIGHT_UNSET: u8 = 0;
 /// `Settings::dock_height`: the dock follows the windows.
@@ -234,6 +233,7 @@ impl Settings {
     }
 }
 
+/// Settings -> Dock: which dock shows which running app when there is a dock on every monitor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum DockAppsWhere {
@@ -1221,9 +1221,10 @@ pub struct Settings {
     /// With auto-hide on: the dock hides only while a window lies where it stands, and comes back up when that window is minimised,
     /// closed or moved away (off: it hides whenever the pointer leaves it). A user on Discord, 2026-11-20.
     pub dock_autohide_windows: bool,
-    /// With auto-hide on: the dock hides while the desktop is bare (no program's window on its monitor) so that it never stays
-    /// still on an OLED screen, and comes back with the first window or when the pointer reaches the edge (off). It wins over
-    /// `dock_autohide_windows`.
+    /// With auto-hide on: the dock hides while no other program's window covers at least 80 % of its monitor (a bare desktop, or
+    /// small windows floating on it), so that it does not stay still on an OLED screen, and comes back when such a window is there or
+    /// the pointer reaches the edge (off). With `dock_autohide_windows` on too the two add up: it also hides while a window lies
+    /// where it stands.
     pub dock_autohide_desktop: bool,
     /// The dock's islands on a solid fill instead of the glass (off; issue 113).
     pub dock_opaque: bool,
@@ -1286,7 +1287,8 @@ pub struct Settings {
     pub dock_thin_when_maximized: bool,
     /// Which height the dock's middle island has: 0 = automatic (thin while a window is maximised, as `dock_thin_when_maximized` says),
     /// 1 = always the large dock, 2 = always the compact (thin) one, which grows under the pointer (and magnifies its icons) as the
-    /// thin dock does. The Dock page writes both fields, so that a file read by an older version still means the same.
+    /// thin dock does. The Dock page writes this field only: `dock_thin_when_maximized` decides while it is 0 (a file from before
+    /// this field), and an older version reading the file goes on following the old switch.
     pub dock_height: u8,
     /// The Start panel shows "Önerilenler" (the documents opened most recently) under the pinned apps (on). Off: the section is not
     /// drawn and the pinned grid takes its room.
