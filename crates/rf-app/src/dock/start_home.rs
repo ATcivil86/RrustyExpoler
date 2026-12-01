@@ -21,11 +21,25 @@ const AVATAR: f32 = 28.0;
 
 /// What a place of the classic Start menu does.
 #[derive(Clone, Copy)]
-enum ClassicSide {
+pub(super) enum ClassicSide {
     /// A folder, a tool or a shell address the shell opens.
     Shell(&'static str),
     /// Windows' Settings.
     Settings,
+}
+
+/// The places at the right of the classic menu, from the top.
+pub(super) fn classic_places() -> [(&'static str, L, ClassicSide); 8] {
+    [
+        (t!("Belgeler"), L::FileText, ClassicSide::Shell("shell:Personal")),
+        (t!("Resimler"), L::Image, ClassicSide::Shell("shell:My Pictures")),
+        (t!("Müzik"), L::Music, ClassicSide::Shell("shell:My Music")),
+        (t!("İndirilenler"), L::Download, ClassicSide::Shell("shell:Downloads")),
+        (t!("Bu bilgisayar"), L::Monitor, ClassicSide::Shell("shell:MyComputerFolder")),
+        (t!("Denetim Masası"), L::SlidersHorizontal, ClassicSide::Shell("control.exe")),
+        (t!("Ayarlar"), L::Settings, ClassicSide::Settings),
+        (t!("Çalıştır"), L::Play, ClassicSide::Shell("shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}")),
+    ]
 }
 
 /// A recommended entry as the panel draws it: what it opens and its second line, worked out when the reading came.
@@ -450,12 +464,13 @@ impl StartView {
 
         // ---- the pinned apps, one under the other
         let apps: Vec<(usize, AppEntry)> = (0..self.pin_cells.len()).filter_map(|i| self.pin_cells.get(i).and_then(|&a| self.apps.get(a)).cloned().map(|app| (i, app))).collect();
-        let mut list = v_flex().id("classic-pins").flex_1().min_h_0().overflow_y_scroll();
+        let mut list = v_flex().id("classic-pins").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.classic_scroll);
+        let (at, pins) = (self.classic_hi, self.pin_cells.len());
         if apps.is_empty() {
             list = list.child(div().min_h(px(44.)).flex().items_center().px(px(10.)).text_color(secondary).child(t!("Henüz sabitlenmiş uygulama yok. Bir uygulamaya sağ tıklayıp (ya da Menü tuşuna basıp) “Başlat'a sabitle”yi seçin.")));
         }
         for (i, app) in apps {
-            let selected = self.spot == Some(Spot::Pin(i));
+            let selected = self.classic_hi == Some(i);
             let icon = self.app_picture(&app, 24.0, pal, cx);
             let (a1, a2) = (app.clone(), app.clone());
             list = list.child(
@@ -490,22 +505,14 @@ impl StartView {
             .items_center()
             .rounded(px(8.))
             .cursor_pointer()
-            .hover(move |s| s.bg(hover))
+            .when(at == Some(pins), |d| d.bg(sel_fill))
+            .when(at != Some(pins), |d| d.hover(move |s| s.bg(hover)))
             .child(Icon::new(L::ChevronRight).size(px(16.)).text_color(secondary))
             .child(div().text_sm().child(t!("Tüm uygulamalar")))
             .on_click(cx.listener(|this, _, window, cx| this.set_page(Page::All, window, cx)));
 
         // ---- the places, at the right
-        let places: [(&'static str, L, ClassicSide); 8] = [
-            (t!("Belgeler"), L::FileText, ClassicSide::Shell("shell:Personal")),
-            (t!("Resimler"), L::Image, ClassicSide::Shell("shell:My Pictures")),
-            (t!("Müzik"), L::Music, ClassicSide::Shell("shell:My Music")),
-            (t!("İndirilenler"), L::Download, ClassicSide::Shell("shell:Downloads")),
-            (t!("Bu bilgisayar"), L::Monitor, ClassicSide::Shell("shell:MyComputerFolder")),
-            (t!("Denetim Masası"), L::SlidersHorizontal, ClassicSide::Shell("control.exe")),
-            (t!("Ayarlar"), L::Settings, ClassicSide::Settings),
-            (t!("Çalıştır"), L::Play, ClassicSide::Shell("shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}")),
-        ];
+        let places = classic_places();
         let mut side = v_flex().w(px(180.)).flex_shrink_0().h_full().pl(px(8.)).border_l_1().border_color(pal.separator().hsla());
         for (i, (label, icon, what)) in places.into_iter().enumerate() {
             side = side.child(
@@ -518,7 +525,8 @@ impl StartView {
                     .items_center()
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
+                    .when(at == Some(pins + 1 + i), |d| d.bg(sel_fill))
+                    .when(at != Some(pins + 1 + i), |d| d.hover(move |s| s.bg(hover)))
                     .child(Icon::new(icon).size(px(16.)).text_color(secondary))
                     .child(div().flex_1().min_w_0().truncate().text_sm().child(label))
                     .on_click(cx.listener(move |this, _, _, cx| this.classic_side(what, cx))),
@@ -534,7 +542,7 @@ impl StartView {
     }
 
     /// A place of the classic menu was chosen.
-    fn classic_side(&mut self, what: ClassicSide, cx: &mut Context<Self>) {
+    pub(super) fn classic_side(&mut self, what: ClassicSide, cx: &mut Context<Self>) {
         if !self.live() {
             return;
         }
