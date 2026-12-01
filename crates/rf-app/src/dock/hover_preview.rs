@@ -332,9 +332,12 @@ fn show_now(key: String, started: Instant, cx: &mut App) {
     let unknown = sources.iter().take(cards.len()).filter(|s| s.is_none()).count();
     let probe_took = probe_started.elapsed();
     // Never taller than the room above the dock: a layout that would not fit has its boxes capped (the rows are not cut off).
-    // a small step over the glass, clear of the grown icon (`preview::preview_gap`). The glass is the island's FULL glass at rest, also
-    // while a thin dock is growing back: the pointer on the island grows it, and the preview opens over the dock it grows into.
-    let gap = preview::preview_gap(info.reach, host::size_on(host::active(cx), cx));
+    // the pop-ups' gap, or with the setting a small step over the glass, clear of the grown icon (`preview::preview_gap`). The glass is
+    // the island's FULL glass at rest, also while a thin dock is growing back: the pointer on the island grows it, and the preview opens
+    // over the dock it grows into.
+    let dock = host::size_on(host::active(cx), cx);
+    let near = cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_preview_near);
+    let gap = if near { preview::preview_gap(info.reach, dock) } else { preview::icon_gap(dock) };
     let layout = preview::layout_in(&sources, work.width() as f32 / scale, if host::vertical(cx) { work.height() as f32 / scale } else { preview::room_above(glass.top, scale, gap, work) });
     let size = layout.size();
     let rect = if host::vertical(cx) { preview::beside_icon(info.anchor_x.round() as i32, glass.left, size, scale, host::size_on(host::active(cx), cx), work) } else { preview::above_icon(info.anchor_x.round() as i32, glass.top, size, scale, gap, work) };

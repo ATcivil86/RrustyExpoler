@@ -34,7 +34,11 @@
 //!
 //! What it does not do: the motions count whole milliseconds, so a refresh of 6.9 ms is still a step of 6 or of 7 of them. That is
 //! a millisecond at most and always the same pattern, where the paint's moment was several and at random.
+//!
+//! A SWITCH, off by default ([`set_on`], the Dock's setting): while it is off, [`now`] is `Instant::now()` and [`until_shown`] the
+//! wall clock's wait, as before this clock.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -105,6 +109,12 @@ impl FrameClock {
 }
 
 static CLOCK: Mutex<FrameClock> = Mutex::new(FrameClock::new());
+static ON: AtomicBool = AtomicBool::new(false);
+
+/// Whether the dock's motions are drawn on the display's frames (the Dock's setting): off, [`now`] is the wall clock.
+pub fn set_on(on: bool) {
+    ON.store(on, Ordering::Relaxed);
+}
 
 /// The performance counter and its ticks per second.
 fn counter() -> Option<(i64, i64)> {
@@ -135,6 +145,9 @@ fn read_grid(freq: i64) -> Option<Grid> {
 /// The moment of the display's frame being drawn now (see the module's notes). Cheap: a read of the performance counter, and twice a
 /// second one of the compositor's timing. Any thread.
 pub fn now() -> Instant {
+    if !ON.load(Ordering::Relaxed) {
+        return Instant::now();
+    }
     // The counter's ticks are turned into an `Instant` from ONE pair of readings taken together, not from an `Instant::now()` read
     // beside every call: the two reads of a call are never quite at the same moment, and one frame's blank came back a few hundred
     // nanoseconds earlier on the second call than on the first (the test below saw the clock go back).
@@ -175,7 +188,11 @@ pub fn shown_after(left: Duration, refresh: Duration) -> Duration {
 /// How long from now (a timer's wait on the wall clock) until the frame drawn for the moment `at` of this clock is on the screen: what
 /// a timer that ends a motion stamped on this clock waits (see the module's notes).
 pub fn until_shown(at: Instant) -> Duration {
-    shown_after(at.saturating_duration_since(Instant::now()), refresh())
+    let left = at.saturating_duration_since(Instant::now());
+    if !ON.load(Ordering::Relaxed) {
+        return left;
+    }
+    shown_after(left, refresh())
 }
 
 /// Whole milliseconds from `t0` to the frame being drawn now ([`now`]), 0 for a `t0` after it: what the dock's motions are given as
@@ -313,6 +330,7 @@ mod tests {
     /// a quarter of a refresh, never behind it by more than the slowest refresh believed.
     #[test]
     fn the_real_clock_stays_by_the_wall_clock_and_never_goes_back() {
+        set_on(true);
         let mut last = now();
         for _ in 0..100 {
             let wall = Instant::now();

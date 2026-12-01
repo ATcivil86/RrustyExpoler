@@ -387,6 +387,16 @@ pub(crate) fn entries() -> Vec<Entry> {
             Control::Switch(|s| s.dock_lively, |s, v| s.dock_lively = v),
         ),
         e(
+            "dock-frame-clock",
+            "dock_frame_clock",
+            General,
+            dock,
+            L::Activity,
+            t!("Animasyonları ekranın karelerine göre zamanla"),
+            Some(t!("Dock'un hareketleri, pencerenin çizildiği an yerine ekranın yenilendiği ana göre hesaplanır: yüksek yenileme hızlı ekranlarda daha düzgün akar.")),
+            Control::Switch(|s| s.dock_frame_clock, |s, v| s.dock_frame_clock = v),
+        ),
+        e(
             "dock-lock-icons",
             "dock_lock_icons",
             General,
@@ -415,6 +425,16 @@ pub(crate) fn entries() -> Vec<Entry> {
             t!("Önizleme boyutu"),
             Some(t!("Dock'taki bir uygulamanın üzerine gelince açılan pencere önizlemeleri.")),
             Control::Pick(|s| s.dock_preview_size, |s, v| s.dock_preview_size = v, preview_choices),
+        ),
+        e(
+            "dock-preview-near",
+            "dock_preview_near",
+            General,
+            dock,
+            L::ArrowDownToLine,
+            t!("Önizlemeyi Dock'a yaklaştır"),
+            Some(t!("Pencere önizlemeleri Dock'un hemen üstünde, büyüyen simgeye değmeden açılır. Kapalıyken diğer açılır pencereler kadar yukarıda durur.")),
+            Control::Switch(|s| s.dock_preview_near, |s, v| s.dock_preview_near = v),
         ),
         e(
             "dock-scroll-volume",
@@ -1046,7 +1066,7 @@ mod tests {
         assert_eq!(secs, Section::ALL.to_vec(), "an empty section would be a heading with nothing under it");
         // the sections hold what the page promises
         let ids = |sec: Section| g.iter().find(|(s, _)| *s == sec).map(|(_, v)| v.iter().map(|e| e.field).collect::<Vec<_>>()).unwrap();
-        assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_position", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_autohide_delay", "dock_autohide_slide", "dock_opaque", "dock_adaptive_tone", "dock_performance", "dock_show_desktop", "dock_tray_compact", "dock_pins_left", "dock_labels", "dock_tray_two_rows", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_start_grow"]);
+        assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_position", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_autohide_delay", "dock_autohide_slide", "dock_opaque", "dock_adaptive_tone", "dock_performance", "dock_show_desktop", "dock_tray_compact", "dock_pins_left", "dock_labels", "dock_tray_two_rows", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_frame_clock", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_preview_near", "dock_scroll_volume", "dock_start_grow"]);
         assert_eq!(ids(Section::Left), ["dock_own_start", "dock_start_main_only", "dock_start_recommended", "dock_search", "dock_search_hypersearch", "dock_weather_city"]);
         assert_eq!(ids(Section::Middle), ["dock_hover_previews", "dock_app_menu", "dock_thin_when_maximized", "dock_apps_where", "dock_hide_places", "dock_running_divider", "dock_app_badges", "dock_ignored_apps"]);
         assert_eq!(ids(Section::Right), ["dock_own_control_centre", "dock_volume_mixer", "dock_own_calendar", "dock_calendar_url", "dock_own_notifications", "dock_battery_level", "dock_clock_seconds", "dock_language_hint"]);

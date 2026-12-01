@@ -230,13 +230,14 @@ pub fn icon_gap(dock: f32) -> f32 {
     ICON_GROW * super::size::sane(dock) + (ICON_GAP - ICON_GROW)
 }
 
-/// The hover preview's gap above the dock's glass, logical px: the preview stands on the island, a small step above it.
+/// The hover preview's gap above the dock's glass with the Dock's setting for a near preview, logical px: the preview stands on the
+/// island, a small step above it. Without the setting it is [`icon_gap`], the pop-ups' gap.
 ///
-/// WHY NOT [`icon_gap`] (a user: the preview stood far above the icon, with a large empty band under it). That gap is the room a fully
+/// WHY THE SETTING (a user: the preview stood far above the icon, with a large empty band under it). [`icon_gap`] is the room a fully
 /// magnified icon takes over the glass (`ICON_GROW`) plus the pop-up's own 8 px, always: also with the magnification subtle or off, where
 /// no icon ever reaches over the glass, and also once the pointer has gone up into the preview, which is what a preview is for: the
 /// magnification goes out as the pointer leaves the dock, the icon is back at its rest size 16 units under the glass's top, and the
-/// preview was left floating 16 px over the glass and 32 over the icon. The preview's gap is now measured from what is drawn under it:
+/// preview was left floating 16 px over the glass and 32 over the icon. The near preview's gap is measured from what is drawn under it:
 /// [`PREVIEW_GAP`] over the glass, and only where the icon under the pointer reaches higher at its peak ([`icon_reach`]: the full
 /// magnification, the names under the icons) [`ICON_CLEAR`] over that icon, so that it never touches the preview.
 pub const PREVIEW_GAP: f32 = 8.0;
@@ -843,13 +844,13 @@ mod tests {
     fn the_preview_stands_a_small_step_over_the_glass_and_clear_of_the_grown_icon() {
         use super::super::magnify::Strength;
         let (foot, foot_named) = (12.0, 25.0);
-        // the magnification off or subtle: no icon reaches over the glass, the preview is 8 px over it (it was 16)
+        // the magnification off or subtle: no icon reaches over the glass, the near preview is 8 px over it (the pop-ups' gap is 16)
         for s in [Strength::Off, Strength::Subtle] {
             assert_eq!(icon_reach(s.peak(), foot), 0.0, "{s:?}");
             assert_eq!(preview_gap(icon_reach(s.peak(), foot), 1.0), PREVIEW_GAP);
         }
-        // full: the icon under the pointer reaches 8.2 units over the glass, and the preview stays 2 px clear of it (it was 16 over the
-        // glass, 7.8 over the icon)
+        // full: the icon under the pointer reaches 8.2 units over the glass, and the near preview stays 2 px clear of it (the pop-ups'
+        // gap is 16 over the glass, 7.8 over the icon)
         let full = icon_reach(Strength::Full.peak(), foot);
         assert!((full - 8.2).abs() < 1e-3, "{full}");
         assert!((preview_gap(full, 1.0) - 10.2).abs() < 1e-3);

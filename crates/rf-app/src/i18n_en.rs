@@ -2848,4 +2848,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Sistem sesleri", "System sounds"),
     ("Ses simgesi uygulama seslerini açsın", "Volume button opens the app mixer"),
     ("Dock'taki ses simgesine tıklayınca denetim merkezi uygulama sesleri açık gelir: her çıkış aygıtı kendi ses düzeyiyle, altında o aygıtta çalan uygulamalar simgeleri ve kendi düzeyleriyle. Simgenin üstünde fare tekerleği yine sistemin sesini değiştirir. Yalnızca rustyfiles denetim merkezi kullanılırken.", "A click on the dock's volume button opens the control centre with the app volumes out: every output device with its own level, and under it the apps that play on that device, each with its icon and its own level. The mouse wheel over the button still changes the system volume. Only while the rustyfiles control centre is in use."),
+    ("Animasyonları ekranın karelerine göre zamanla", "Time animations by the display's frames"),
+    ("Dock'un hareketleri, pencerenin çizildiği an yerine ekranın yenilendiği ana göre hesaplanır: yüksek yenileme hızlı ekranlarda daha düzgün akar.", "The Dock's motions are timed by the moment the display refreshes instead of the moment a window is drawn: smoother on high refresh rate displays."),
+    ("Önizlemeyi Dock'a yaklaştır", "Preview closer to the Dock"),
+    ("Pencere önizlemeleri Dock'un hemen üstünde, büyüyen simgeye değmeden açılır. Kapalıyken diğer açılır pencereler kadar yukarıda durur.", "Window previews open just above the Dock, clear of the growing icon. When off, they stand as high as the other pop-ups."),
 ];
