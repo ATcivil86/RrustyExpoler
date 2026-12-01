@@ -62,9 +62,6 @@ const LABEL_H: f32 = 13.0;
 const DOT_DROP: f32 = 7.0;
 /// A pointer move of less than this many logical px while the bell is settled does not draw a frame.
 const MIN_MOVE: f32 = 0.25;
-/// How often the taskbar's pins are read again (they change when the user pins or unpins in Windows).
-const PINS_EVERY: Duration = Duration::from_secs(20);
-
 /// How much of an icon's width is taken off each side while a button is down on it, and how opaque it is then.
 const PRESS_DIP: f32 = 0.07;
 const PRESS_DIM: f32 = 0.78;
@@ -220,17 +217,22 @@ impl MiddleIsland {
             }
         })
         .detach();
-        // the taskbar's pins: read now and then again, off the UI thread - by the home dock's island only, which hands the list to the
-        // islands of the other docks (the list is the same on every monitor and is read once)
         let (layout, pins_loaded) = if mon.is_home() {
+            let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
+            super::own_pins::subscribe_order_changes(move || {
+                let _ = tx.unbounded_send(());
+            });
             cx.spawn(async move |this, cx| {
-                loop {
+                use futures::StreamExt;
+                let pins = cx.background_executor().spawn(async { super::own_pins::effective_pins() }).await;
+                if this.update(cx, |me, cx| me.take_pins(pins, cx)).is_err() {
+                    return;
+                }
+                while rx.next().await.is_some() {
                     let pins = cx.background_executor().spawn(async { super::own_pins::effective_pins() }).await;
-                    let alive = this.update(cx, |me, cx| me.take_pins(pins, cx));
-                    if alive.is_err() {
+                    if this.update(cx, |me, cx| me.take_pins(pins, cx)).is_err() {
                         break;
                     }
-                    cx.background_executor().timer(PINS_EVERY).await;
                 }
             })
             .detach();

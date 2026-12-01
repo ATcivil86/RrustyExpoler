@@ -37,13 +37,7 @@ pub(super) struct ButtonLayout {
 pub(super) fn effective_pins() -> ButtonLayout {
     static LAST: std::sync::Mutex<Option<ButtonLayout>> = std::sync::Mutex::new(None);
     let native = read_taskbar_for_seed();
-    let explorer: Vec<_> = rf_win::dock::explorer_order::read_monitors().into_iter().map(|screen| {
-        let mut apps = rf_win::apps::taskbar_apps(screen.ids);
-        for (app, name) in apps.iter_mut().zip(screen.names) {
-            app.name = name;
-        }
-        ScreenOrder { monitor: screen.monitor, primary: screen.primary, apps }
-    }).collect();
+    let explorer = screen_orders(rf_win::dock::explorer_order::read_monitors(), rf_win::apps::taskbar_apps);
     let local = path().map(|path| {
         ownpins::heal(&path);
         ownpins::effective_layout(&path, native.as_deref(), |file| file.exists())
@@ -72,8 +66,20 @@ pub(super) fn effective_pins() -> ButtonLayout {
     layout
 }
 
-/// The middle islands (one for each monitor's dock), so that a change of the list shows at once instead of at the island's next look
-/// (every 20 s).
+fn screen_orders(
+    monitors_read: rf_win::dock::explorer_order::MonitorsRead,
+    mut resolve_taskbar_apps: impl FnMut(Vec<String>) -> Vec<rf_win::apps::TaskbarApp>,
+) -> Vec<ScreenOrder> {
+    monitors_read.monitors.into_iter().map(|screen| {
+        let mut apps = resolve_taskbar_apps(screen.ids);
+        for (app, name) in apps.iter_mut().zip(screen.names) {
+            app.name = name;
+        }
+        ScreenOrder { monitor: screen.monitor, primary: screen.primary, apps }
+    }).collect()
+}
+
+/// The middle islands (one for each monitor's dock).
 #[derive(Default)]
 struct Islands(Vec<WeakEntity<MiddleIsland>>);
 
@@ -87,6 +93,17 @@ pub fn register(island: WeakEntity<MiddleIsland>, cx: &mut App) {
     let list = &mut cx.global_mut::<Islands>().0;
     list.retain(|i| i.upgrade().is_some());
     list.push(island);
+}
+
+pub fn subscribe_order_changes(on_change: impl Fn() + Send + Sync + 'static) {
+    rf_win::dock::explorer_order::subscribe(on_change);
+}
+
+pub fn layout_changed(_cx: &mut App) {
+    if !rf_win::dock::explorer_order::refresh_after_system_event() {
+        return;
+    }
+    rf_win::dock::explorer_order::schedule_system_layout_change();
 }
 
 /// Every middle island that is still there reads the pins again.
@@ -237,7 +254,32 @@ fn copy_shortcut(from: &std::path::Path, dir: &std::path::Path) -> Option<PathBu
 
 #[cfg(test)]
 mod tests {
-    use super::copy_shortcut;
+    use super::{copy_shortcut, screen_orders};
+    use rf_win::apps::TaskbarApp;
+    use rf_win::dock::explorer_order::{MonitorButtons, MonitorsRead};
+
+    #[test]
+    fn screen_order_keeps_monitor_identity_and_per_monitor_buttons_on_a_partial_read() {
+        let screens = screen_orders(
+            MonitorsRead {
+                monitors: vec![
+                    MonitorButtons { monitor: 11, primary: true, ids: vec!["AppId:home".into()], names: vec!["home app".into()] },
+                    MonitorButtons { monitor: 22, primary: false, ids: vec!["AppId:away".into()], names: vec!["away app".into()] },
+                ],
+                complete: false,
+            },
+            |ids| ids.into_iter().map(|id| TaskbarApp { id, target: None, name: String::new() }).collect(),
+        );
+        assert_eq!(screens.len(), 2);
+        assert_eq!(screens[0].monitor, 11);
+        assert!(screens[0].primary);
+        assert_eq!(screens[0].apps[0].id, "AppId:home");
+        assert_eq!(screens[0].apps[0].name, "home app");
+        assert_eq!(screens[1].monitor, 22);
+        assert!(!screens[1].primary);
+        assert_eq!(screens[1].apps[0].id, "AppId:away");
+        assert_eq!(screens[1].apps[0].name, "away app");
+    }
 
     #[test]
     fn a_shortcut_is_copied_beside_the_pin_file_and_the_original_is_left_alone() {

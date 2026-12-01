@@ -136,6 +136,30 @@ impl Tab {
     }
 }
 
+struct SessionLabelCache {
+    name: String,
+    font: Font,
+    font_size: Pixels,
+    text_width: f32,
+}
+
+fn session_text_width(
+    cache: &mut Option<SessionLabelCache>,
+    name: &str,
+    font: &Font,
+    font_size: Pixels,
+    measure: impl FnOnce() -> f32,
+) -> f32 {
+    if let Some(previous) = cache
+        && previous.name == name && previous.font == *font && previous.font_size == font_size
+    {
+        return previous.text_width;
+    }
+    let text_width = measure();
+    *cache = Some(SessionLabelCache { name: name.to_owned(), font: font.clone(), font_size, text_width });
+    text_width
+}
+
 pub struct Workspace {
     tabs: Vec<Tab>,
     /// Compact overlay (small, always-on-top window): the placement to restore on exit.
@@ -217,6 +241,7 @@ pub struct Workspace {
     /// The saved session this window holds (opened from it, or saved under it): its name stands at the far left of the tabs, so the
     /// workspace is known at a glance (a Reddit suggestion, 2026-11-18). Shown only while a session of that name is saved.
     session_name: Option<String>,
+    session_label_cache: Option<SessionLabelCache>,
     palette: Option<Entity<crate::command_palette::CommandPalette>>,
     bulk: Option<Entity<crate::bulk_rename::BulkRename>>,
     /// Last window title / session snapshot we pushed (avoid redundant work every frame).
@@ -1105,6 +1130,7 @@ impl Workspace {
             preview_dock: preview_dock::Dock::new(prefs.preview_height),
             _width_save: None,
             session_name: None,
+            session_label_cache: None,
             palette: None,
             bulk: None,
             last_title: String::new(),
@@ -2587,12 +2613,17 @@ impl Workspace {
     fn render_titlebar(&mut self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let popups_open = self.popups_open(cx);
         let session_label_name = self.session_name.clone().filter(|name| cx.global::<crate::settings::Settings>().saved_sessions.iter().any(|session| &session.name == name));
-        let session_label_max_w = session_label_max_width(self.viewport_w);
+        let control_margin = f32::from(rems(0.25).to_pixels(window.rem_size()));
+        let label_padding = rems(0.5).to_pixels(window.rem_size());
+        let label_gap = rems(0.375).to_pixels(window.rem_size());
+        let session_label_max_w = session_label_max_width(self.viewport_w, control_margin);
         let session_label_width = session_label_name.as_ref().map(|name| {
             let font_size = rems(0.75).to_pixels(window.rem_size());
-            let text_style = window.text_style();
-            let text_width = window.text_system().layout_line(name, font_size, &[text_style.to_run(name.len())], None).width;
-            (f32::from(text_width) + SESSION_LABEL_CONTENT_W).min(session_label_max_w)
+            let run = window.text_style().to_run(name.len());
+            let width = session_text_width(&mut self.session_label_cache, name, &run.font, font_size, || {
+                f32::from(window.text_system().layout_line(name, font_size, std::slice::from_ref(&run), None).width)
+            });
+            session_label_natural_width(width, f32::from(label_padding), f32::from(label_gap)).min(session_label_max_w)
         });
         let session_label = session_label_name.map(|name| {
             h_flex()
@@ -2602,9 +2633,9 @@ impl Workspace {
                 .overflow_hidden()
                 .h(px(26.))
                 .mb(px(3.))
-                .ml_1()
-                .px_2()
-                .gap_1p5()
+                .ml(px(control_margin))
+                .px(label_padding)
+                .gap(label_gap)
                 .items_center()
                 .rounded(theme::RADIUS_SM)
                 .bg(p.hover)
@@ -2613,10 +2644,10 @@ impl Workspace {
                 .text_xs()
                 .text_color(p.text_secondary)
                 .when(!popups_open, |d| d.tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Kayıtlı oturum")).build(w, cx)))
-                .child(Icon::new(L::Layers).size(px(13.)).text_color(p.accent))
+                .child(Icon::new(L::Layers).size(px(SESSION_ICON_SIZE)).text_color(p.accent))
                 .child(div().min_w_0().truncate().child(name))
         });
-        let tab_strip_w = titlebar_tabs_width(self.viewport_w, session_label_width);
+        let tab_strip_w = titlebar_tabs_width(self.viewport_w, session_label_width, control_margin);
         let mut tabs = h_flex()
             .id("tabs")
             // content-sized, shrinks (and scrolls) only when there is not enough room
@@ -2624,8 +2655,8 @@ impl Workspace {
             .min_w_0()
             .h_full()
             .items_end()
-            .gap_1()
-            .pl_1()
+            .gap(px(control_margin))
+            .pl(px(control_margin))
             .overflow_x_scroll()
             .track_scroll(&self.tab_scroll)
             // Keep TitleBar's WindowControlArea::Drag from making tabs HTCAPTION on Windows (which skips SetCapture and breaks tab drag-out).
@@ -2637,9 +2668,7 @@ impl Workspace {
         self.tab_strip_w = tab_strip_w;
         // Equal-width tabs that share the strip (like Files / WinUI TabView "Equal"): wide
         // while there are few, shrinking as more open, scrolling only below the minimum.
-        let strip = (self.viewport_w - 150. - TITLEBAR_LEAD - 40.).max(120.);
-        let n = self.tabs.len().max(1) as f32;
-        let tab_w = ((strip - 4.) / n - 4.).clamp(TAB_MIN_W, TAB_MAX_W);
+        let tab_w = equal_tab_width(tab_strip_w, self.tabs.len(), control_margin);
         // Settings > Appearance > "Tabs as wide as their names" (issue 119): each tab its measured name plus its icon and buttons, within
         // the same limits; the buttons are in that width, so they always show
         let fit_names = cx.global::<crate::settings::Settings>().tabs_fit_names;
@@ -2884,9 +2913,9 @@ impl Workspace {
         let new_tab = div()
             .id("new-tab")
             .flex_shrink_0()
-            .ml_1()
+            .ml(px(control_margin))
             .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Yeni sekme  (Ctrl+T)")).build(w, cx))
-            .size(px(28.))
+            .size(px(TITLEBAR_NEW_TAB_SIZE))
             // (level with the tabs and the tab actions button in both looks: issue 168)
             .mb(px(2.))
             .flex()
@@ -5187,10 +5216,9 @@ impl Workspace {
 /// Title bar: width of the leading corner button, tab width range.
 const TITLEBAR_LEAD: f32 = 32.;
 const TITLEBAR_WINDOW_BUTTONS_W: f32 = 150.;
-const TITLEBAR_NEW_TAB_W: f32 = 32.;
+const TITLEBAR_NEW_TAB_SIZE: f32 = 28.;
 const SESSION_LABEL_MAX_W: f32 = 180.;
-const SESSION_LABEL_CONTENT_W: f32 = 13. + 6. + 8. + 2.;
-const SESSION_LABEL_MARGIN_W: f32 = 4.;
+const SESSION_ICON_SIZE: f32 = 13.;
 /// New tab: the "+" box grows to a tab, then the next "+" slides out from behind it.
 const TAB_ANIM_MS: u64 = 200;
 const PLUS_ANIM_MS: u64 = 160;
@@ -5211,14 +5239,22 @@ const RAIL_OUT_MS: u64 = 240;
 const RAIL_BOUNCE: f32 = 0.18;
 const RAIL_IN_MS: u64 = 130;
 
-fn session_label_max_width(viewport_width: f32) -> f32 {
-    (titlebar_tabs_width(viewport_width, None) - TAB_MIN_W - SESSION_LABEL_MARGIN_W).clamp(0., SESSION_LABEL_MAX_W)
+fn session_label_max_width(viewport_width: f32, control_margin: f32) -> f32 {
+    (titlebar_tabs_width(viewport_width, None, control_margin) - TAB_MIN_W - control_margin).clamp(0., SESSION_LABEL_MAX_W)
 }
 
-fn titlebar_tabs_width(viewport_width: f32, session_label_width: Option<f32>) -> f32 {
+fn session_label_natural_width(text_width: f32, padding: f32, gap: f32) -> f32 {
+    text_width + SESSION_ICON_SIZE + gap + 2. * padding + 2.
+}
+
+fn equal_tab_width(strip_width: f32, tabs: usize, gap: f32) -> f32 {
+    (strip_width / tabs.max(1) as f32 - gap).clamp(TAB_MIN_W, TAB_MAX_W)
+}
+
+fn titlebar_tabs_width(viewport_width: f32, session_label_width: Option<f32>, control_margin: f32) -> f32 {
     let titlebar_width = (viewport_width - TITLEBAR_WINDOW_BUTTONS_W).max(0.);
-    let session_label_width = session_label_width.map_or(0., |width| width + SESSION_LABEL_MARGIN_W);
-    (titlebar_width - TITLEBAR_LEAD - TITLEBAR_NEW_TAB_W - session_label_width).max(0.)
+    let session_label_width = session_label_width.map_or(0., |width| width + control_margin);
+    (titlebar_width - TITLEBAR_LEAD - TITLEBAR_NEW_TAB_SIZE - control_margin - session_label_width).max(0.)
 }
 
 fn should_scroll_active_tab(last_scrolled_tab: Option<usize>, active_tab: usize, last_strip_width: f32, strip_width: f32) -> bool {
@@ -6899,7 +6935,8 @@ mod sidebar_width_tests {
 mod responsive_chrome_tests {
     use super::{
         CONTENT_BORDER_W, CONTENT_CARD_RIGHT_MARGIN_W, SESSION_LABEL_MAX_W, SHELF_MIN_W, SHELF_W, TAB_MIN_W,
-        session_label_max_width, shelf_width, should_scroll_active_tab, titlebar_tabs_width,
+        TITLEBAR_LEAD, TITLEBAR_NEW_TAB_SIZE, TITLEBAR_WINDOW_BUTTONS_W, session_label_max_width, session_text_width, shelf_width,
+        should_scroll_active_tab, titlebar_tabs_width,
     };
 
     #[test]
@@ -6930,10 +6967,50 @@ mod responsive_chrome_tests {
 
     #[test]
     fn long_session_label_keeps_the_plus_and_minimum_tab_viewport_at_320_pixels() {
-        let label_max_width = session_label_max_width(320.);
+        let label_max_width = session_label_max_width(320., 4.);
         assert_eq!(label_max_width, 30.);
-        assert_eq!(session_label_max_width(1000.), SESSION_LABEL_MAX_W);
-        assert_eq!(titlebar_tabs_width(320., Some(label_max_width)), TAB_MIN_W);
+        assert_eq!(session_label_max_width(1000., 4.), SESSION_LABEL_MAX_W);
+        assert_eq!(titlebar_tabs_width(320., Some(label_max_width), 4.), TAB_MIN_W);
+    }
+
+    #[test]
+    fn titlebar_tab_width_accounts_for_the_new_tab_button_with_its_padding() {
+        for margin in [3., 4., 6.] {
+            let tabs = titlebar_tabs_width(1000., None, margin);
+            assert_eq!(tabs + TITLEBAR_LEAD + TITLEBAR_NEW_TAB_SIZE + margin + TITLEBAR_WINDOW_BUTTONS_W, 1000.);
+        }
+    }
+
+    #[test]
+    fn two_equal_tabs_and_a_measured_session_label_fit_at_both_text_sizes() {
+        for (margin, padding, gap, expected_label) in [(4., 8., 6., 117.), (5., 10., 7.5, 122.5)] {
+            let label = super::session_label_natural_width(80., padding, gap);
+            assert_eq!(label, expected_label);
+            let strip = titlebar_tabs_width(600., Some(label), margin);
+            let tabs = 2. * (super::equal_tab_width(strip, 2, margin) + margin);
+            assert_eq!(tabs + margin + label + TITLEBAR_LEAD + margin + TITLEBAR_NEW_TAB_SIZE + TITLEBAR_WINDOW_BUTTONS_W, 600.);
+        }
+    }
+
+    #[test]
+    fn session_text_is_measured_only_when_shaping_inputs_change() {
+        use gpui_kit::{font, px, FontWeight};
+        let regular = font("Segoe UI");
+        let mut bold = regular.clone();
+        bold.weight = FontWeight::BOLD;
+        let mut cached = None;
+        let mut measurements = 0;
+        for (name, font, size, expected) in [
+            ("One", &regular, 12., 1), ("One", &regular, 12., 1), ("Two", &regular, 12., 2),
+            ("Two", &regular, 14., 3), ("Two", &bold, 14., 4), ("Two", &bold, 14., 4),
+        ] {
+            let width = session_text_width(&mut cached, name, font, px(size), || {
+                measurements += 1;
+                measurements as f32
+            });
+            assert_eq!(width, expected as f32);
+        }
+        assert_eq!(measurements, 4);
     }
 }
 

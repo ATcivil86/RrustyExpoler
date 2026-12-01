@@ -1,4 +1,9 @@
-//! Snap requires Explorer's taskbar to keep WS_VISIBLE, even when Dock owns its screen space.
+//! Reads and changes the opacity of Explorer's taskbar windows. Windows Snap relies on the taskbar retaining `WS_VISIBLE`.
+//!
+//! Window handles and process IDs can be reused. Before changing a window, check its class, owner, process start time
+//! and Explorer image. Mark the original opacity on the HWND before changing the layered attributes, so the guard can
+//! undo an interrupted operation. Remove the mark after a successful restore. A visibility record from an older
+//! version still needs an asynchronous show request: waiting on a hung Explorer thread would block recovery.
 
 use std::collections::HashMap;
 use std::ffi::c_void;

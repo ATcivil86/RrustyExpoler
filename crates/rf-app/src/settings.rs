@@ -999,6 +999,8 @@ pub struct Settings {
     /// The left and the right island are as tall as the middle one (off: they are lower, as they always were). While the dock is thin
     /// under a maximised window all three are the thin height either way.
     pub dock_side_tall: bool,
+    /// Place Start in the first cell of the app row and centre the group on each monitor. Its logo shares the app hover animation.
+    /// Off by default. This setting applies to all Dock monitors.
     pub dock_center_start: bool,
     /// The dock hides at the bottom of the screen and comes up when the pointer reaches the edge (off; issue 112). It reserves no
     /// band then: windows use the whole screen.
@@ -1023,8 +1025,8 @@ pub struct Settings {
     pub dock_pins_left: bool,
     /// The middle island without the Recycle Bin and Downloads (off; a Discord request, 2026-11-28).
     pub dock_hide_places: bool,
-    /// Places (Recycle Bin, Downloads) hidden on their own, as a comma-separated list of their names; empty by default. Global
-    /// `dock_hide_places` hides both at once and keeps working for the older profiles.
+    /// Individual shortcuts hidden from the app row. A TOML array of `recycle_bin` and/or `downloads`, empty by default.
+    /// Unpinning one shortcut leaves the other available. The separate `dock_hide_places` switch hides both.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dock_hidden_places: Vec<rf_win::dock::Place>,
     /// A line between the pinned apps and the running ones that are not pinned (off; the same request).
@@ -1050,8 +1052,8 @@ pub struct Settings {
     pub dock_tray_compact: bool,
     /// The tray icons in two rows at their usual size (off). Issue 34: compact was too small on a wide screen.
     pub dock_tray_two_rows: bool,
-    /// The other programs' notification (tray) icons are also shown in the right island of the docks on the secondary monitors
-    /// (off by default: they stay on the primary monitor's, as on Windows' secondary taskbars). Opt-in.
+    /// Show notification icons on secondary monitors with a Dock, including access to the overflow. Off by default.
+    /// The primary Dock continues to host the same tray icons.
     pub dock_secondary_tray: bool,
     /// Turning the mouse wheel over a running app's icon in the dock turns that app's own sound level up or down (on; issue 21).
     pub dock_scroll_volume: bool,

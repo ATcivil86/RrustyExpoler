@@ -184,9 +184,12 @@ fn read_dialog_folder_mru(path: &Path) -> std::io::Result<Vec<DialogFolderMruEnt
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(error),
     };
-    let store: DialogFolderMru = serde_json::from_slice(&bytes).map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    let store: DialogFolderMru = match serde_json::from_slice(&bytes) {
+        Ok(store) => store,
+        Err(_) => return Ok(Vec::new()),
+    };
     if store.version != DIALOG_FOLDER_MRU_VERSION {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "unsupported dialog folder MRU version"));
+        return Ok(Vec::new());
     }
     Ok(store.entries)
 }
@@ -309,8 +312,10 @@ impl Request {
     }
 }
 
+/// Whether the picker needs Windows' own dialog. True for an unknown protocol and for protocol 2: its answer carries no
+/// `requires_confirmation`, so whether the picker ran `OnFileOk` never reaches the app.
 pub fn requires_legacy_picker_fallback(request: &Request) -> bool {
-    !matches!(request.protocol_version, 2 | PICKER_PROTOCOL_VERSION)
+    request.protocol_version != PICKER_PROTOCOL_VERSION
 }
 
 /// The programs whose Open / Save windows stay Windows' own (issue 371: "a per-app blacklist ... One incompatible app wouldn't
@@ -558,6 +563,35 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_folder_memory_reads_as_empty_and_the_next_write_replaces_it() {
+        let path = mru_test_path();
+        std::fs::write(&path, br#"{"version":1,"entries":[{"app_id":"app.exe","client_guid":null,"folder":"C:\\kept"}"#).unwrap();
+        assert_eq!(remembered_dialog_folder_at(&path, "app.exe", None).unwrap(), None);
+        remember_dialog_folder_at(&path, "app.exe", None, r"C:\rebuilt").unwrap();
+        assert_eq!(remembered_dialog_folder_at(&path, "app.exe", None).unwrap().as_deref(), Some(r"C:\rebuilt"));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_folder_memory_from_an_unknown_version_reads_as_empty_and_the_next_write_replaces_it() {
+        let path = mru_test_path();
+        std::fs::write(&path, r#"{"version":2,"entries":[{"app_id":"app.exe","client_guid":null,"folder":"C:\\kept"}]}"#).unwrap();
+        assert_eq!(remembered_dialog_folder_at(&path, "app.exe", None).unwrap(), None);
+        remember_dialog_folder_at(&path, "app.exe", None, r"C:\rebuilt").unwrap();
+        assert_eq!(remembered_dialog_folder_at(&path, "app.exe", None).unwrap().as_deref(), Some(r"C:\rebuilt"));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_folder_memory_that_cannot_be_read_still_reports_the_error() {
+        let path = mru_test_path().with_extension("directory");
+        std::fs::create_dir_all(&path).unwrap();
+        let error = remembered_dialog_folder_at(&path, "app.exe", None).unwrap_err();
+        assert_ne!(error.kind(), std::io::ErrorKind::InvalidData);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn current_requests_keep_a_legacy_hint_distinct_from_an_explicit_folder() {
         let mut req = Request { protocol_version: PICKER_PROTOCOL_VERSION, folder: Some("legacy-hint".into()), ..Default::default() };
         assert!(req.forced_start_folder().is_none());
@@ -577,7 +611,14 @@ mod tests {
         let wire = serde_json::to_value(&offer).unwrap();
         assert_eq!(serde_json::from_value::<Response>(wire.clone()).unwrap(), response);
         assert_eq!(serde_json::from_value::<PickerReply>(wire).unwrap(), offer);
-        assert!(!requires_legacy_picker_fallback(&Request { protocol_version: 2, ..Request::default() }));
+    }
+
+    #[test]
+    fn a_protocol_two_picker_gets_windows_own_dialog() {
+        let protocol_two = Request { protocol_version: 2, ..Request::default() };
+        let current = Request { protocol_version: PICKER_PROTOCOL_VERSION, ..Request::default() };
+        assert!(requires_legacy_picker_fallback(&protocol_two));
+        assert!(!requires_legacy_picker_fallback(&current));
     }
 
     #[test]

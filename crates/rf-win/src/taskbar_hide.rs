@@ -1,20 +1,11 @@
-//! Hiding Explorer's taskbar while the dock runs (shell plan E1): the dock host's side. The rules are in `rf_shellguard::tbmodel` and
-//! `rf_shellguard::tbctl` (pure, tested with a pretend desktop); the code that touches Explorer's windows is `rf_shellguard::win::
-//! tbwin` (the only file that does). This file is the glue between them and the host process:
+//! Coordinates Explorer's taskbar mask with the Dock and the beside guard.
 //!
-//! * [`TaskbarHider`] runs the controller on a THREAD OF ITS OWN with one hidden top-level window (never shown), because a call into
-//!   another process's window can wait for that process, the guard has to be started and waited for, and none of that may happen on
-//!   the interface thread. The window exists to hear `TaskbarCreated` (Explorer made its taskbar again), `WM_DISPLAYCHANGE`,
-//!   `WM_SETTINGCHANGE` (work area) and `WM_ENDSESSION`, which are broadcast to top-level windows only.
-//! * The confirmed bottom taskbars and the dock thicknesses are sent to the dock's AppBar thread.
-//! * One timer, once a second, only while the setting is on or a restore is still owed (a restore that failed is retried by it,
-//!   whatever the setting says, and the thread does not end before it is done): look at the guard and at the windows (Explorer shows its taskbar again
-//!   now and then, and nothing was found that says so; an event hook on `EVENT_OBJECT_SHOW` is the thing to try next, after a live run).
-//! * [`install_panic_restore`]: a panic anywhere in the host shows the taskbar again before the program unwinds.
-//!
-//! NOT RUN by the author: the real world below creates windows, starts the guard and hides Explorer's taskbar. It is exercised only
-//! through `rf_shellguard::tbfakes` (the same controller against a pretend desktop). `tests` here cover the pure parts only and
-//! never start the thread.
+//! [`TaskbarHider`] owns a worker and a hidden top-level window. The worker can wait for Explorer or the guard
+//! without blocking the interface. Its window receives `TaskbarCreated`, display, work-area and session broadcasts.
+//! After the controller reads back the mask, it publishes the bottom edge for each monitor. The Dock uses those
+//! edges to reserve any additional space through its AppBars. The worker keeps processing broadcasts during recovery.
+//! The guard watches the host. The host checks the guard on its timer and retries an outstanding restore.
+//! [`install_panic_restore`] starts recovery if the host panics.
 
 use std::ffi::c_void;
 use std::path::PathBuf;

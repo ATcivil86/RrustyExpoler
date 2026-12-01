@@ -474,6 +474,15 @@ mod com {
         }
     }
 
+    /// Windows' answer is the app's answer: forgetting the folder rustyfiles remembered is extra work, and its failure must not
+    /// replace what the app asked for.
+    fn clear_client_data_result(native_result: Result<()>, forgotten_folder: std::io::Result<()>) -> Result<()> {
+        if let Err(error) = forgotten_folder {
+            crate::log(&format!("ClearClientData: the remembered folder stayed ({:?})", error.kind()));
+        }
+        native_result
+    }
+
     impl IFileDialog_Impl for Dialog_Impl {
         fn SetFileTypes(&self, n: u32, specs: *const COMDLG_FILTERSPEC) -> Result<()> {
             trace("SetFileTypes");
@@ -625,9 +634,7 @@ mod com {
             trace("ClearClientData");
             let native_result = unsafe { self.real.ClearClientData() };
             let client_guid = self.st.borrow().client_guid.clone();
-            crate::proto::clear_dialog_folder(&exe_identity(), client_guid.as_deref())
-                .map_err(|error| windows::core::Error::new(E_FAIL, error.to_string()))?;
-            native_result
+            clear_client_data_result(native_result, crate::proto::clear_dialog_folder(&exe_identity(), client_guid.as_deref()))
         }
         fn SetFilter(&self, filter: Ref<IShellItemFilter>) -> Result<()> {
             trace("SetFilter");
@@ -867,6 +874,7 @@ mod com {
     #[cfg(test)]
     pub(super) mod tests {
         use super::*;
+        use windows::Win32::Foundation::E_ACCESSDENIED;
         use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 
         /// Issue 625: with a DLP agent's hook module in the app, the app gets Windows' class factory itself.
@@ -1082,6 +1090,14 @@ mod com {
             let req = d.request(HWND::default());
             assert_eq!(req.folder.as_deref(), Some(explicit_dir));
             assert_eq!(req.forced_start_folder().map(String::as_str), Some(explicit_dir));
+        }
+
+        #[test]
+        fn clear_client_data_answers_what_windows_answered() {
+            let folder_failure = || Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+            let cleared = clear_client_data_result(Ok(()), folder_failure());
+            let refused = clear_client_data_result(Err(windows::core::Error::from_hresult(E_ACCESSDENIED)), folder_failure());
+            assert_eq!((cleared.is_ok(), refused.unwrap_err().code()), (true, E_ACCESSDENIED));
         }
     }
 

@@ -1,4 +1,29 @@
-# Hiding Explorer's taskbar while the dock runs (experimental, off by default)
+# Hiding Explorer’s taskbar while the Dock runs
+
+The experimental `shell_hide_taskbar` setting is off by default. When enabled, the Dock makes Explorer’s taskbar transparent on each monitor. Explorer continues to own the windows. The mask lasts only for the current Explorer session.
+
+## Why preserve visibility?
+
+On the tested Windows 11 desktop, hiding Explorer’s taskbar with `SWP_HIDEWINDOW` interfered with drag-to-edge Snap and Win+Arrow. Keeping `WS_VISIBLE` and setting layered alpha to zero restored those operations. Hit testing after **Win** or **Win+T** raises Explorer’s taskbar still needs a live check.
+
+## Crash recovery
+
+The host waits for a guard that can restore opacity. Before changing Explorer, it writes the target HWND, class, owner PID, process start time and original opacity to `shell-state.json`. It sets the window property `RustyFiles.Taskbar.OriginalOpacity.v1` before changing the layered attributes. The property records whether the window was originally unlayered or had an existing alpha, and whether masking finished. The host verifies the new alpha before publishing the masked edge.
+
+When the setting is disabled or the host exits, recovery checks the identity of each recorded Explorer window. It removes the layered bit it added or restores the original alpha where the window still carries the mask. It respects later changes to the window’s other layered attributes. Recovery removes the property after restoring or verifying the current state. A failed restore retains the mark for a retry. The guard performs the same recovery when the host dies.
+
+If **both host and guard die**, the property stays on the surviving Explorer HWND. On the next start, the host checks for a stale hide record, including when the setting is off. A valid record identifies the exact windows to restore. If a restore is due and the record is unusable, recovery checks live Explorer taskbars for a mask or legacy hidden state. An ordinary cold start with no hide record does not sweep Explorer. Destroying the HWND discards its property, so a new Explorer process gets a fresh taskbar. Old visibility-only records still use an asynchronous show request.
+
+## Work area
+
+After Explorer recreates its taskbar, `TaskbarCreated` triggers another check. With masking enabled, the controller records and masks each eligible new window. It publishes an edge only for a confirmed bottom taskbar spanning its monitor.
+
+For each monitor, the Dock accounts for the area already reserved by Explorer’s transparent taskbar. When `dock_reserve` is enabled it requests the remaining height through a registered AppBar. Removing the registration releases that space. The helper also understands saved work-area rectangles from older versions for recovery.
+
+The two-monitor test covered AppBar placement, ordinary maximized windows and recovery of both work areas after terminating and restarting the Dock. The earlier visibility-based prototype and its original test procedure are preserved below.
+
+<details>
+<summary>Historical E1 prototype using visibility changes and manual work areas</summary>
 
 Shell plan increment E1 (rows B11 to B13 of section 1.2, section 6 "the safety net"). One switch on the dock's Settings page,
 "Windows görev çubuğunu gizle (deneysel)" / "Hide the Windows taskbar (experimental)", setting `shell_hide_taskbar`, default OFF. For a
@@ -363,3 +388,5 @@ is the test. Keep Task Manager (Ctrl+Shift+Esc) open before you start.
     file and exits); or Task Manager > Windows Explorer > Restart (a new Explorer shows its taskbar).
 
 Remember the cost: with the Windows taskbar hidden its notification icons are out of sight, and rustyfiles has no tray of its own yet.
+
+</details>
