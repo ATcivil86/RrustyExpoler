@@ -26,8 +26,8 @@
 //! context and turned into device px with the system's own conversion (a program that is not DPI aware reports its caret in its own
 //! scaled coordinates). Many programs keep no Win32 caret; some give the caret to the accessibility interface that magnifiers follow
 //! (`OBJID_CARET`, MSAA), which is asked next: one call into the program, only when a switch was seen, on a thread of its own and
-//! waited for 150 ms at most (`ask_magnifier_caret`). Chromium's windows (browsers, Electron) are not asked: answering it turns their
-//! accessibility on (`asks_magnifier_caret`). A caret that is empty or lies outside its window is not believed. Without one the pointer stands in: the user's
+//! waited for 150 ms at most (`ask_magnifier_caret`). Chromium's, Firefox's, Qt's and Java's windows are not asked: answering it can
+//! turn their accessibility on (`asks_magnifier_caret`). A caret that is empty or lies outside its window is not believed. Without one the pointer stands in: the user's
 //! eyes are often there too. UI Automation's text pattern was weighed and left out: it needs a COM client of its own, a walk to the
 //! focused element and its text range for every switch, and its calls into a program that hangs wait for many seconds.
 //!
@@ -261,10 +261,15 @@ fn win32_caret(window: isize) -> Option<Rect> {
     }
 }
 
-/// Whether a window is one of Chromium's (Chrome, Edge, Electron programs such as VS Code, Teams, Discord): the top-level frame or
-/// the web content's own window.
-pub fn chromium_class(class: &str) -> bool {
-    class.starts_with("Chrome_WidgetWin_") || class == "Chrome_RenderWidgetHostHWND"
+/// Whether a window is of a toolkit that a caret request can switch into accessibility mode: Chromium (Chrome, Edge, Electron
+/// programs such as VS Code, Teams, Discord: the frame or the web content's window), Firefox and Thunderbird (`MozillaWindowClass`),
+/// Qt (`Qt5QWindowIcon`, `Qt6110QWindowIcon`) and Java's AWT and Swing (`SunAwtFrame`).
+pub fn wakes_accessibility(class: &str) -> bool {
+    class.starts_with("Chrome_WidgetWin_")
+        || class == "Chrome_RenderWidgetHostHWND"
+        || class.starts_with("Mozilla")
+        || (class.starts_with("Qt") && class.contains("QWindow"))
+        || class.starts_with("SunAwt")
 }
 
 /// Whether the caret magnifiers get is asked of `window` and its program at all.
@@ -279,6 +284,9 @@ pub fn chromium_class(class: &str) -> bool {
 /// An Electron program hears of that as accessibility support turned on (VS Code then asks "Are you using a screen reader?"), and
 /// every Chromium program does the work of accessibility nobody asked for. Chromium keeps its caret for magnifiers only there, so a
 /// Chromium window gets the sign at the pointer.
+///
+/// NOR FIREFOX'S, QT'S OR JAVA'S: an MSAA request can switch them into accessibility mode too, with the same cost. Their windows get the
+/// sign at the pointer as well.
 fn asks_magnifier_caret(window: isize) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetClassNameW, GetWindowThreadProcessId};
     let h = hwnd_of(window);
@@ -289,7 +297,7 @@ fn asks_magnifier_caret(window: isize) -> bool {
     };
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(h, Some(&mut pid as *mut u32)) };
-    pid != 0 && pid != std::process::id() && !chromium_class(&class_of(h)) && !chromium_class(&class_of(unsafe { GetAncestor(h, GA_ROOT) }))
+    pid != 0 && pid != std::process::id() && !wakes_accessibility(&class_of(h)) && !wakes_accessibility(&class_of(unsafe { GetAncestor(h, GA_ROOT) }))
 }
 
 /// How long a worker waits for the program to say where its caret is (a request into a program whose window does not answer would
@@ -543,14 +551,18 @@ mod tests {
     }
 
     #[test]
-    fn chromium_windows_are_known_by_their_class() {
-        assert!(chromium_class("Chrome_WidgetWin_1"), "Chrome, Edge, an Electron program's frame");
-        assert!(chromium_class("Chrome_WidgetWin_0"));
-        assert!(chromium_class("Chrome_RenderWidgetHostHWND"), "the web content's own window");
-        assert!(!chromium_class("Notepad"));
-        assert!(!chromium_class("MozillaWindowClass"));
-        assert!(!chromium_class("Chrome_Something"));
-        assert!(!chromium_class(""));
+    fn toolkits_that_wake_accessibility_are_known_by_their_class() {
+        assert!(wakes_accessibility("Chrome_WidgetWin_1"), "Chrome, Edge, an Electron program's frame");
+        assert!(wakes_accessibility("Chrome_WidgetWin_0"));
+        assert!(wakes_accessibility("Chrome_RenderWidgetHostHWND"), "the web content's own window");
+        assert!(wakes_accessibility("MozillaWindowClass"), "Firefox, Thunderbird");
+        assert!(wakes_accessibility("Qt5QWindowIcon"));
+        assert!(wakes_accessibility("Qt6110QWindowIcon"));
+        assert!(wakes_accessibility("SunAwtFrame"), "a Java program");
+        assert!(!wakes_accessibility("Notepad"));
+        assert!(!wakes_accessibility("Chrome_Something"));
+        assert!(!wakes_accessibility("QtSomething"));
+        assert!(!wakes_accessibility(""));
     }
 
     #[test]
