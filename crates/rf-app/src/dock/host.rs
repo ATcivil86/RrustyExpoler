@@ -301,6 +301,8 @@ struct Dock {
     tucked: bool,
     /// Auto-hide: when the pointer was last over the dock (or a panel of it was open).
     inside_at: Option<Instant>,
+    /// Auto-hide: when the windows were last walked, and whether the dock counted as covered then.
+    cover_seen: Option<(Instant, bool)>,
 }
 
 impl Dock {
@@ -1242,6 +1244,7 @@ fn open_dock(d: &monitors::Display, cx: &mut App) {
         peek_until: None,
         tucked: false,
         inside_at: None,
+        cover_seen: None,
         region: None,
         side_drop: 0,
         told_bands: Vec::new(),
@@ -1432,6 +1435,8 @@ const PEEK_FOR: Duration = Duration::from_millis(1500);
 const AUTOHIDE_AFTER: Duration = Duration::from_millis(900);
 /// Auto-hide: how often the pointer is looked at (only while the setting is on).
 const AUTOHIDE_EVERY: Duration = Duration::from_millis(80);
+/// Auto-hide: how often the windows are walked to see whether one covers a dock (the pointer is looked at more often than that).
+const COVER_EVERY: Duration = Duration::from_millis(250);
 
 /// Auto-hide (Settings > Dock, issue 112): the watch runs only while the setting is on. Turned on, the docks stay up until the pointer
 /// has been away from them for [`AUTOHIDE_AFTER`]; turned off, every dock comes back up.
@@ -1513,32 +1518,38 @@ fn autohide_step(cx: &mut App) -> bool {
     let busy = super::panel::is_open(cx) || super::app_menu::is_open(cx) || super::island_menu::is_open(cx);
     let for_windows = cx.try_global::<Settings>().is_some_and(|s| s.dock_autohide_windows);
     let on_desktop = cx.try_global::<Settings>().is_some_and(|s| s.dock_autohide_desktop);
-    let looks: Vec<(MonId, rf_win::dock::layout::Rect, i32, bool)> = host
+    let looks: Vec<(MonId, rf_win::dock::layout::Rect, i32, bool, Option<Instant>)> = host
         .docks
         .iter()
         .map(|d| {
             let unit = host.scale_size_of(d).map_or(1.0, |(s, z)| rf_win::dock::size::unit(s, z));
             let rect = host.area_of(d).map_or(d.monitor.rect, |(m, _)| m.rect);
             // (where the islands stand when they are up: a window there covers the dock)
-            // (the desktop mode: "covered" says the desktop is bare, no window of a program on this monitor: the dock goes away then,
-            // so that it burns nothing into an OLED screen, and comes back with the first window or at the screen's edge)
+            // (the desktop mode: "covered" also says that no window fills most of this monitor, see `bare_is_busy`: the dock goes away
+            // then, so that it burns nothing into an OLED screen)
             let over_dock = || d.geo.as_ref().is_none_or(|g| rf_win::dock::covered::window_over(&[g.islands.left, g.islands.middle, g.islands.right]));
-            let covered = match (on_desktop, for_windows) {
+            // (walking the windows costs: the last answer is used until it is `COVER_EVERY` old)
+            let seen = d.cover_seen.filter(|(at, _)| at.elapsed() < COVER_EVERY);
+            let covered = seen.map(|(_, c)| c).unwrap_or_else(|| match (on_desktop, for_windows) {
                 // no condition: the dock goes away whenever the pointer leaves it
                 (false, false) => true,
                 (false, true) => over_dock(),
                 (true, false) => !bare_is_busy(rect),
                 // both asked for: it goes away on a bare desktop AND under a window that reaches it
                 (true, true) => !bare_is_busy(rect) || over_dock(),
-            };
-            (d.id, rect, rf_win::dock::thin::reserved_thickness(unit, false), covered)
+            });
+            let walked = seen.is_none().then(Instant::now);
+            (d.id, rect, rf_win::dock::thin::reserved_thickness(unit, false), covered, walked)
         })
         .collect();
     let now = Instant::now();
     let mut changed = Vec::new();
     let Some(h) = host_mut(cx) else { return false };
-    for (id, r, band, covered) in looks {
+    for (id, r, band, covered, walked) in looks {
         let Some(d) = h.docks.iter_mut().find(|d| d.id == id) else { continue };
+        if let Some(at) = walked {
+            d.cover_seen = Some((at, covered));
+        }
         let edge = h.prefs.position;
         let r = layout::edge_axes(r, edge);
         let (x, y) = if edge == DockEdge::Right { (y, x) } else { (x, y) };
@@ -2023,6 +2034,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
         peek_until: None,
         tucked: false,
         inside_at: None,
+        cover_seen: None,
         region: None,
         side_drop: 0,
         told_bands: Vec::new(),
