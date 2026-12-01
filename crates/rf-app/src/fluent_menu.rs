@@ -447,6 +447,51 @@ fn front_is_ours() -> bool {
     }
 }
 
+/// Whether a screen-capture program's overlay is in front (Win+Shift+S, Print Screen: `dock::fullscreen::is_capture_overlay`). A
+/// pop-up of ours that loses the foreground to it stays, to be in the picture, as Windows' own menus and the dock's panels do
+/// (`dock::panel::watch_once`); it closed, and so could never be in a screenshot.
+pub(crate) fn capture_in_front() -> bool {
+    let fg = rf_win::dock::foreground_root();
+    // (no window in front: the foreground is changing hands, perhaps to the overlay; the next look, one ORPHAN_LOOK later, decides)
+    fg == 0 || rf_win::dock::fullscreen::is_capture_overlay(fg)
+}
+
+/// `observe_window_activation` for a pop-up of ours that goes when its window stops being the active one: `lost` runs then. Under a
+/// screenshot's overlay ([`capture_in_front`]) it waits, and once the overlay is gone runs only if the window is still not the active
+/// one: the overlay mostly gives the foreground back to it, but when it does not (the capture program's own window comes up, or a
+/// click went elsewhere) the window is not told again that it is not active.
+pub(crate) fn observe_lost<T: 'static>(window: &mut Window, cx: &mut Context<T>, lost: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static) -> Subscription {
+    let lost = Rc::new(lost);
+    cx.observe_window_activation(window, move |this, window, cx| {
+        if window.is_window_active() {
+            return;
+        }
+        if !capture_in_front() {
+            lost(this, window, cx);
+            return;
+        }
+        let lost = lost.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(ORPHAN_LOOK).await;
+                if this.upgrade().is_none() {
+                    return;
+                }
+                if capture_in_front() {
+                    continue;
+                }
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if !window.is_window_active() {
+                        lost(this, window, cx);
+                    }
+                });
+                return;
+            }
+        })
+        .detach();
+    })
+}
+
 /// Watches an open pop-up menu from outside and puts it away when the usual way cannot (`geo::menu_orphaned`: a menu whose window
 /// never got the foreground is never told that it lost it). A look every [`ORPHAN_LOOK`] while this menu is the open one; nothing
 /// runs once it is closed.
@@ -469,7 +514,8 @@ fn watch_orphan(view: Entity<MenuView>, cx: &mut App) {
                         let rects: Vec<_> = wins.iter().filter_map(|w| screen_rect(*w, cx)).collect();
                         rects.len() == wins.len() && !rects.iter().any(|r| r.contains(c.0, c.1))
                     });
-                if geo::menu_orphaned(outside, front_is_ours(), opened.elapsed().as_millis() as u64) {
+                // (a screenshot is being taken: the overlay is in front and the user drags over it, see `capture_in_front`)
+                if geo::menu_orphaned(outside, front_is_ours(), opened.elapsed().as_millis() as u64) && !capture_in_front() {
                     log::info!("menu: put away by its watch (it was not the window in front)");
                     let _ = h.main.update(cx, |_, window, cx| close_inner(false, window, cx));
                     return false;
@@ -746,10 +792,7 @@ impl LevelView {
         let subs = vec![
             cx.observe(&menu, |_, _, cx| cx.notify()),
             // clicking anywhere outside the menu's windows closes it
-            cx.observe_window_activation(window, |this: &mut Self, window, cx| {
-                if window.is_window_active() {
-                    return;
-                }
+            observe_lost(window, cx, |this: &mut Self, _, cx| {
                 let menu = this.menu.clone();
                 cx.defer(move |cx| {
                     let Some(h) = host(cx).filter(|h| h.view == menu) else { return };

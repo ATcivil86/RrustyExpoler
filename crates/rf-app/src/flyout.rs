@@ -140,10 +140,8 @@ impl FlyoutView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let subs = vec![cx.observe_window_activation(window, |this: &mut Self, window, cx| {
-            if window.is_window_active() {
-                return;
-            }
+        // (not while a screenshot is being taken: see `fluent_menu::observe_lost`)
+        let subs = vec![crate::fluent_menu::observe_lost(window, cx, |this: &mut Self, _, cx| {
             let key = this.key;
             cx.defer(move |cx| {
                 let h = host(cx);
