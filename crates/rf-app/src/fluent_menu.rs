@@ -452,8 +452,7 @@ fn front_is_ours() -> bool {
 /// (`dock::panel::watch_once`); it closed, and so could never be in a screenshot.
 pub(crate) fn capture_in_front() -> bool {
     let fg = rf_win::dock::foreground_root();
-    // (no window in front: the foreground is changing hands, perhaps to the overlay; the next look, one ORPHAN_LOOK later, decides)
-    fg == 0 || rf_win::dock::fullscreen::is_capture_overlay(fg)
+    fg != 0 && rf_win::dock::fullscreen::is_capture_overlay(fg)
 }
 
 /// `observe_window_activation` for a pop-up of ours that goes when its window stops being the active one: `lost` runs then. Under a
@@ -466,7 +465,9 @@ pub(crate) fn observe_lost<T: 'static>(window: &mut Window, cx: &mut Context<T>,
         if window.is_window_active() {
             return;
         }
-        if !capture_in_front() {
+        // (no window in front: the foreground is changing hands, perhaps to the overlay; the next look, one ORPHAN_LOOK later, decides,
+        // and a foreground that is still none then, UAC's secure desktop, is no capture)
+        if rf_win::dock::foreground_root() != 0 && !capture_in_front() {
             lost(this, window, cx);
             return;
         }

@@ -77,9 +77,8 @@ pub fn is_capture_window(hwnd: isize) -> bool {
     {
         return yes;
     }
-    // (a program that could not be asked is not remembered: the next ask tries again)
-    let Some(exe) = crate::tasklist::exe_of(pid) else { return false };
-    let yes = is_capture_exe(&exe.to_string_lossy());
+    // (a program whose file cannot be read, a protected one, is remembered as not a capture: its window is not asked again every poll)
+    let yes = crate::tasklist::exe_of(pid).is_some_and(|exe| is_capture_exe(&exe.to_string_lossy()));
     *last = Some((hwnd, pid, yes));
     yes
 }
