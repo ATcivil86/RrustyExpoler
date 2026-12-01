@@ -242,7 +242,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             dock,
             L::Monitor,
             t!("Masaüstündeyken Dock'u gizle"),
-            Some(t!("Otomatik gizleme açıkken Dock, ekranı kaplayan büyütülmüş bir pencere yokken (masaüstü, ortada duran küçük pencereler dahil) saklanır; bir pencere büyütülünce ya da imleç alt kenara gelince geri gelir. OLED ekranlarda ekran yanmasını önler.")),
+            Some(t!("Otomatik gizleme açıkken Dock, hiçbir pencere ekranın en az %80'ini kaplamıyorken (masaüstü, ortada duran küçük pencereler dahil) saklanır; böyle bir pencere olunca ya da imleç alt kenara gelince geri gelir. Dock'un yalnızca bir pencere örtünce saklanması da açıksa, yerine bir pencere uzanınca da saklanır. OLED ekranlarda ekran yanmasını önler.")),
             Control::Switch(|s| s.dock_autohide_desktop, |s, v| s.dock_autohide_desktop = v),
         ),
         e(
