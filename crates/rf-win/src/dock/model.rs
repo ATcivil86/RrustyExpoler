@@ -369,14 +369,18 @@ pub fn merge(pins: &[PinnedApp], groups: Vec<(String, Vec<Task>)>, foreground: i
 /// whose shell picture is the generic document icon while its running window knows the real program).
 fn merge_with(pins: &[PinnedApp], groups: Vec<(String, Vec<Task>)>, foreground: isize, has_icon: impl Fn(&Path) -> bool) -> Vec<DockItem> {
     let mut groups: Vec<Option<(String, Vec<Task>)>> = groups.into_iter().filter(|(_, t)| !t.is_empty()).map(Some).collect();
-    // Every pin first takes the group with its own id, and only then do the pins left take a group by the looser rules: a pin higher
-    // in the list that starts the same program (a plain browser shortcut) must not take the windows of a profile pinned below it.
+    // Every pin first takes the group of a browser profile (see `declares_identity`) with its own id, and only then do the pins left
+    // take a group by the rules for everyone, in their order: a pin higher in the list that starts the same program (a plain browser
+    // shortcut) must not take the windows of a profile pinned below it. Every other group goes to the first pin that matches, as ever.
     let mut taken = vec![false; groups.len()];
     let mut hits: Vec<Option<usize>> = vec![None; pins.len()];
     for exact in [true, false] {
         for (pin, hit) in pins.iter().zip(hits.iter_mut()).filter(|(_, h)| h.is_none()) {
             *hit = groups.iter().enumerate().position(|(i, g)| {
-                !taken[i] && g.as_ref().is_some_and(|(k, t)| if exact { pin.aumid.as_deref() == Some(k.as_str()) } else { pin_matches(pin, k, t) })
+                !taken[i]
+                    && g.as_ref().is_some_and(|(k, t)| {
+                        if exact { pin.aumid.as_deref() == Some(k.as_str()) && declares_identity(t) } else { pin_matches(pin, k, t) }
+                    })
             });
             if let Some(i) = *hit {
                 taken[i] = true;
@@ -768,6 +772,16 @@ mod tests {
         let a = apps(&items);
         assert!(a[0].windows.is_empty(), "the plain shortcut is just a launcher now");
         assert_eq!(a[1].windows, vec![1]);
+    }
+
+    #[test]
+    fn an_app_that_is_no_browser_profile_still_goes_to_the_first_pin_that_matches() {
+        // the same order with a program that only names itself (no icon of its own to be started with): the upper pin, as ever
+        let pins = vec![pin("Code", Some(r"C:\b\code.exe"), None), pin("Code 2", Some(r"C:\b\code.exe"), Some("Microsoft.VisualStudioCode"))];
+        let items = merge(&pins, vec![group(vec![task(1, r"C:\b\code.exe", Some("Microsoft.VisualStudioCode"))])], 0);
+        let a = apps(&items);
+        assert_eq!(a[0].windows, vec![1]);
+        assert!(a[1].windows.is_empty());
     }
 
     #[test]
