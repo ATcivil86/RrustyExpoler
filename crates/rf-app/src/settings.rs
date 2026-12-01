@@ -1897,6 +1897,23 @@ const DEFAULT_SIDEBAR_WIDTH: f32 = 232.;
 const DEFAULT_EXPLORER_SIDEBAR_WIDTH: f32 = 366.;
 
 impl Settings {
+    /// The dock's veil, 0 to 100, as the Dock draws it: what the Dock page says, and at least what the material chosen in Appearance
+    /// asks for, so that the dock follows the look of the rest of the app (Mica is nearly opaque, Acrylic half, HyperGlass is the glass
+    /// itself; Solid is `dock_opaque_effective`).
+    pub fn dock_veil_effective(&self) -> u8 {
+        let floor = match self.backdrop {
+            BackdropPref::Mica | BackdropPref::MicaAlt => 80,
+            BackdropPref::Acrylic => 45,
+            BackdropPref::Solid | BackdropPref::Glass => 0,
+        };
+        self.dock_veil.min(100).max(floor)
+    }
+
+    /// The dock's islands on a solid fill: its own switches, or the Solid material of Appearance.
+    pub fn dock_opaque_effective(&self) -> bool {
+        self.dock_opaque || self.dock_performance || self.backdrop == BackdropPref::Solid
+    }
+
     /// Keep a user's existing single sidebar width when first enabling the separate Explorer width.
     pub(crate) fn sidebar_width_for_explorer_look(&self) -> f32 {
         self.explorer_sidebar_width.unwrap_or_else(|| {
@@ -2119,7 +2136,7 @@ impl Settings {
         SCROLLBAR_ALWAYS.store(self.scrollbar_always, Ordering::Relaxed);
         // HyperGlass: the engine redraws every glass window once when the look changes, and does nothing for the same look again
         HG_SURFACE.store(self.hg_surface.min(100), Ordering::Relaxed);
-        DOCK_VEIL.store(self.dock_veil.min(100), Ordering::Relaxed);
+        DOCK_VEIL.store(self.dock_veil_effective(), Ordering::Relaxed);
         rf_win::glass::set_look(self.hyperglass_look());
         rf_win::glass::set_freeze_when_behind(self.hg_freeze_behind);
         gpui_windows::SMOOTH_SCROLL.store(self.smooth_scroll, Ordering::Relaxed);
@@ -2311,6 +2328,23 @@ pub fn update_live(cx: &mut App, f: impl FnOnce(&mut Settings)) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_dock_follows_the_material_of_appearance() {
+        let mut s = Settings::default();
+        s.backdrop = super::BackdropPref::Glass;
+        assert!(!s.dock_opaque_effective());
+        assert_eq!(s.dock_veil_effective(), 0);
+        s.backdrop = super::BackdropPref::Solid;
+        assert!(s.dock_opaque_effective(), "Solid: a solid dock");
+        s.backdrop = super::BackdropPref::Mica;
+        assert!(!s.dock_opaque_effective());
+        assert_eq!(s.dock_veil_effective(), 80);
+        s.backdrop = super::BackdropPref::Acrylic;
+        assert_eq!(s.dock_veil_effective(), 45);
+        s.dock_veil = 60;
+        assert_eq!(s.dock_veil_effective(), 60, "the Dock page can ask for more than the material does");
+    }
+
     #[test]
     fn the_dock_stays_on_the_graphics_card_unless_the_user_chose_the_software_renderer() {
         use super::{RendererPref as P, renderer_mode};

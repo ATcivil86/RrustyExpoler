@@ -128,7 +128,7 @@ impl Prefs {
             status: [s.dock_status_order.clone(), s.dock_status_hidden.clone()],
             search: s.dock_search,
             autohide: s.dock_autohide,
-            opaque: s.dock_opaque || s.dock_performance,
+            opaque: s.dock_opaque_effective(),
             radius: if s.dock_bar { 0 } else { s.dock_corner_radius },
         }
     }
@@ -1711,7 +1711,7 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
     }
     let mut fresh = fresh;
     // the veil over the glass changed: every island and panel is drawn again
-    if super::look::note_veil(fresh.dock_veil.min(100)) {
+    if super::look::note_veil(fresh.dock_veil_effective()) {
         cx.refresh_windows();
     }
     // (the compact tray: the strip is laid out again when the switch changed)
