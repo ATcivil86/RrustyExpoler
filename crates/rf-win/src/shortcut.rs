@@ -72,7 +72,7 @@ pub fn create(link_path: &Path, target: &Path) -> anyhow::Result<()> {
 }
 
 /// What the Shortcut tab shows and edits.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Details {
     /// The target as stored (environment variables unexpanded, SLGP_RAWPATH); "" when the link points at a non-file-system item.
     pub target: String,
@@ -169,6 +169,107 @@ pub fn save(path: &Path, d: &Details) -> anyhow::Result<()> {
 /// `rf_core::hotkey`, where they are tested; this is the name the Properties window has always called.
 pub fn hotkey_text(hotkey: u16) -> String {
     rf_core::hotkey::text(hotkey)
+}
+
+pub const SAVE_ARG: &str = "--save-shortcut";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ElevateOutcome {
+    Done,
+    Declined,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct SavePayload {
+    path: PathBuf,
+    details: Details,
+}
+
+pub fn is_access_denied(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<windows::core::Error>()
+        .is_some_and(|e| e.code() == windows::Win32::Foundation::E_ACCESSDENIED)
+        || format!("{err:#}").contains("0x80070005")
+}
+
+pub fn validate_elevated_target(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+        && std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())
+}
+
+/// Saves `.lnk` properties through an elevated one-shot helper (`runas`) when non-elevated save hits access denied.
+pub fn save_elevated(exe: &Path, path: &Path, d: &Details) -> ElevateOutcome {
+    use std::io::Write;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+    use windows::core::w;
+
+    let Ok(bytes) = serde_json::to_vec(&SavePayload { path: path.to_path_buf(), details: d.clone() }) else {
+        return ElevateOutcome::Failed;
+    };
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_nanos());
+    let payload_path = std::env::temp_dir().join(format!("rf-shortcut-{}-{stamp}.json", std::process::id()));
+    let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).open(&payload_path) else {
+        return ElevateOutcome::Failed;
+    };
+    if f.write_all(&bytes).is_err() || f.flush().is_err() {
+        drop(f);
+        let _ = std::fs::remove_file(&payload_path);
+        return ElevateOutcome::Failed;
+    }
+    drop(f);
+
+    let escaped = payload_path.to_string_lossy().replace('"', "");
+    let args = wide(&format!("{SAVE_ARG} \"{escaped}\""));
+    let exe_w = wide(exe);
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: w!("runas"),
+        lpFile: PCWSTR(exe_w.as_ptr()),
+        lpParameters: PCWSTR(args.as_ptr()),
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+    unsafe {
+        if let Err(e) = ShellExecuteExW(&mut info) {
+            let _ = std::fs::remove_file(&payload_path);
+            return if e.code() == ERROR_CANCELLED.to_hresult() { ElevateOutcome::Declined } else { ElevateOutcome::Failed };
+        }
+        if info.hProcess.is_invalid() {
+            let _ = std::fs::remove_file(&payload_path);
+            return ElevateOutcome::Failed;
+        }
+        let waited = WaitForSingleObject(info.hProcess, 30_000);
+        let mut code = 1u32;
+        let ok = waited == WAIT_OBJECT_0 && GetExitCodeProcess(info.hProcess, &mut code).is_ok() && code == 0;
+        let _ = CloseHandle(info.hProcess);
+        let _ = std::fs::remove_file(&payload_path);
+        if ok { ElevateOutcome::Done } else { ElevateOutcome::Failed }
+    }
+}
+
+/// Elevated one-shot entry point for `--save-shortcut <payload.json>`.
+pub fn helper_main() -> i32 {
+    let Some(payload_path) = std::env::args_os().nth(2).map(PathBuf::from) else {
+        return 1;
+    };
+    let ok_meta = std::fs::symlink_metadata(&payload_path)
+        .is_ok_and(|m| m.is_file() && !m.file_type().is_symlink() && m.len() <= 65_536);
+    if !ok_meta {
+        return 1;
+    }
+    let bytes = std::fs::read(&payload_path);
+    let _ = std::fs::remove_file(&payload_path);
+    let Ok(bytes) = bytes else { return 1 };
+    let Ok(payload) = serde_json::from_slice::<SavePayload>(&bytes) else { return 1 };
+    if !validate_elevated_target(&payload.path) {
+        return 1;
+    }
+    if save(&payload.path, &payload.details).is_ok() { 0 } else { 1 }
 }
 
 #[cfg(test)]
@@ -275,5 +376,50 @@ mod tests {
         assert!(info.args.is_empty());
         assert!(same(&info.working_dir, &dir), "{:?} vs {:?}", info.working_dir, dir);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn access_denied_detection() {
+        let e = anyhow::Error::new(windows::core::Error::from(windows::Win32::Foundation::E_ACCESSDENIED));
+        assert!(is_access_denied(&e));
+        let txt = anyhow::anyhow!("IPersistFile::Save failed (0x80070005)");
+        assert!(is_access_denied(&txt));
+        let other = anyhow::anyhow!("not found");
+        assert!(!is_access_denied(&other));
+    }
+
+    #[test]
+    fn elevated_target_must_be_existing_regular_lnk() {
+        let dir = std::env::temp_dir().join(format!("rf-lnk-val-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lnk = dir.join("ok.LNK");
+        let txt = dir.join("bad.txt");
+        std::fs::write(&lnk, b"x").unwrap();
+        std::fs::write(&txt, b"x").unwrap();
+        assert!(validate_elevated_target(&lnk));
+        assert!(!validate_elevated_target(&txt));
+        assert!(!validate_elevated_target(&dir.join("missing.lnk")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_payload_json_roundtrip() {
+        let p = SavePayload {
+            path: PathBuf::from(r"C:\ProgramData\Test.lnk"),
+            details: Details {
+                target: r"C:\App\app.exe".into(),
+                args: "--flag".into(),
+                working_dir: r"C:\App".into(),
+                comment: "tip".into(),
+                show: 1,
+                hotkey: 0,
+                icon: r"C:\Windows\System32\shell32.dll".into(),
+                icon_index: 3,
+                run_as_admin: true,
+            },
+        };
+        let json = serde_json::to_vec(&p).unwrap();
+        let back: SavePayload = serde_json::from_slice(&json).unwrap();
+        assert_eq!(back, p);
     }
 }

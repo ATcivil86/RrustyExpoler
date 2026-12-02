@@ -603,6 +603,9 @@ pub fn main() {
     if std::env::args().nth(1).as_deref() == Some(rf_win::neighbours::ARG) {
         std::process::exit(rf_win::neighbours::helper_main());
     }
+    if std::env::args().nth(1).as_deref() == Some(rf_win::shortcut::SAVE_ARG) {
+        std::process::exit(rf_win::shortcut::helper_main());
+    }
     // `--state`: the running rustyfiles' open folders and selection as JSON, when the user has allowed it (issue 690; see state_api)
     if std::env::args().nth(1).as_deref() == Some("--state") {
         std::process::exit(state_api::cli_main());
