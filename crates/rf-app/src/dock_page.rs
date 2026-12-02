@@ -1072,7 +1072,7 @@ mod tests {
     fn change_once(e: &Entry, s: &mut Settings) {
         match e.control {
             Control::Switch(get, set) => set(s, !get(s)),
-            Control::Size(get, set) => set(s, DockSizePref::at_position((get(s).position() + 1) % 16)),
+            Control::Size(get, set) => set(s, DockSizePref::at_position((get(s).position() + 1) % (rf_win::dock::size_live::POSITIONS + 1))),
             Control::Magnify(get, set) => set(s, magnify_choices().into_iter().map(|(v, _)| v).find(|v| *v != get(s)).unwrap()),
             Control::Pick(get, set, choices) => set(s, choices().into_iter().map(|(v, _)| v).find(|v| *v != get(s)).unwrap()),
             Control::AppsWhere(get, set) => set(s, apps_where_choices().into_iter().map(|(v, _)| v).find(|v| *v != get(s)).unwrap()),

@@ -2074,6 +2074,8 @@ fn open_island<V: Render + 'static>(
     let (x, y, w, h) = plan::logical(rect, scale);
     let opts = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(x), px(y)), size(px(w), px(h))))),
+        // Allow compact/scaled islands (e.g. 50% side islands) to shrink below Windows' default SM_CXMINTRACK / SM_CYMINTRACK.
+        window_min_size: Some(size(px(1.0), px(1.0))),
         display_id: display,
         titlebar: None,
         focus: false,
