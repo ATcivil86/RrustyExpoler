@@ -5819,7 +5819,8 @@ fn reordered_sidebar_pins(
 
 #[cfg(test)]
 mod recycle_pin_order_tests {
-    use super::*;
+    use super::reordered_sidebar_pins;
+    use std::path::{Path, PathBuf};
 
     #[test]
     fn recycle_bin_moves_to_top_middle_and_back_to_bottom() {
