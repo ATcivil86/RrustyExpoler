@@ -130,7 +130,7 @@ const PAGE_STEP: isize = 20;
 /// It was plain lines of "label: value" in one colour. The letters beside the names
 /// (M, U, I) should say what they mean in it, and the card should be designed (lighter colour, spacing). A card of
 /// title and supporting text at about 320 wide is what Material calls a rich tooltip; the rest is ordinary table typography.
-fn item_tip_card(
+pub(crate) fn item_tip_card(
     entry: &Entry,
     path: Option<&PathBuf>,
     folder_size: Option<String>,
@@ -1415,7 +1415,6 @@ impl FolderView {
         let list_text = crate::settings::list_text_px(window);
         let hover_select = cx.global::<crate::settings::Settings>().select_on_hover;
         let show_ext = cx.global::<crate::settings::Settings>().show_extensions;
-        let on_disk = cx.global::<crate::settings::Settings>().folder_size_on_disk;
         let alternating = cx.global::<crate::settings::Settings>().alternating_rows;
         let p = Palette::for_window(window);
         let mut out = Vec::with_capacity(range.len());
@@ -1429,11 +1428,6 @@ impl FolderView {
             let e = &self.entries[ei as usize];
             let is_dir = e.is_dir();
             let dim = e.is_hidden() || e.is_cloud_placeholder() || (crate::cut_marks::any() && self.path_of(ei).is_some_and(|p| crate::cut_marks::is_cut(&p)));
-            let tip_entry = e.clone();
-            let tip_path = self.path_of(ei);
-            let tip_folder_size = tip_path.as_ref().and_then(|path| self.known_folder_size(path, on_disk));
-            let tip_git = self.git_state_of(ei);
-            let item_tips = !crate::fluent_menu::is_open(cx) && !self.native_menu && !self.pointer_away && cx.global::<crate::settings::Settings>().item_hover_details;
             // the rename box, as in the Details rows (issue 319: the columns drew none, so F2 seemed to do nothing while the keys
             // went to a box that was not on the screen)
             let rename_input = self.renaming.as_ref().filter(|(i, _)| *i == ei).map(|(_, inp)| inp.clone());
@@ -1518,14 +1512,8 @@ impl FolderView {
                     )
                     .on_mouse_down(MouseButton::Middle, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.middle_open(vi, ev.modifiers.shift, cx)))
                     .when_some(self.path_of(ei), |d, path| file_drop_target(d, path, is_dir, &p))
-                    // (not while a menu is open: the details stood behind the right-click menu, a Discord report)
-                    .when(item_tips, |d| d.tooltip(move |w, cx| {
-                            let media: HoverMedia = tip_path.as_ref().and_then(|path| hover_media_cache().lock().get(path).cloned()).map(|m| (*m).clone()).unwrap_or_default();
-                            let (entry, path, size) = (tip_entry.clone(), tip_path.clone(), tip_folder_size.clone());
-                            gpui_kit::component::tooltip::Tooltip::element(move |window, _| item_tip_card(&entry, path.as_ref(), size.clone(), &media, tip_git, &Palette::for_window(window))).build(w, cx)
-                    }))
-                    .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                        this.item_hover(vi, *on, cx);
+                    .on_hover(cx.listener(move |this, on: &bool, window, cx| {
+                        this.item_hover(vi, *on, window, cx);
                         if hover_select {
                             this.hover_row(vi, *on, cx);
                         }
@@ -4193,12 +4181,6 @@ impl FolderView {
                 }),
         }
         };
-        let tip_entry = e.clone();
-        let tip_path = self.path_of(ei);
-        let on_disk = cx.global::<crate::settings::Settings>().folder_size_on_disk;
-        let tip_folder_size = tip_path.as_ref().and_then(|path| self.known_folder_size(path, on_disk));
-        let tip_git = self.git_state_of(ei);
-        let item_tips = !crate::fluent_menu::is_open(cx) && !self.native_menu && !self.pointer_away && cx.global::<crate::settings::Settings>().item_hover_details;
         let cell = base
             .id(("cell", vi))
             .group("cellgrp")
@@ -4224,16 +4206,10 @@ impl FolderView {
             )
             .on_mouse_down(MouseButton::Middle, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.middle_open(vi, ev.modifiers.shift, cx)))
             .when_some(self.path_of(ei), |d, path| file_drop_target(d, path, e.is_dir(), &p))
-            // (not while a menu is open: the details stood behind the right-click menu, a Discord report)
-            .when(item_tips, |d| d.tooltip(move |w, cx| {
-                    let media: HoverMedia = tip_path.as_ref().and_then(|path| hover_media_cache().lock().get(path).cloned()).map(|m| (*m).clone()).unwrap_or_default();
-                    let (entry, path, size) = (tip_entry.clone(), tip_path.clone(), tip_folder_size.clone());
-                    gpui_kit::component::tooltip::Tooltip::element(move |window, _| item_tip_card(&entry, path.as_ref(), size.clone(), &media, tip_git, &Palette::for_window(window))).build(w, cx)
-            }))
             // Settings → "Select files and folders on hover"; in a sliced row the tile's fill follows the whole tile.
-            .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+            .on_hover(cx.listener(move |this, on: &bool, window, cx| {
                 let sliced = part.is_some();
-                this.cell_hover(vi, *on, sliced, hover_select, cx);
+                this.cell_hover(vi, *on, sliced, hover_select, window, cx);
             }));
         Some(cell)
     }
@@ -4276,6 +4252,7 @@ impl FolderView {
 
     fn on_row_mouse_down(&mut self, vi: usize, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
+        crate::hover_tip::press(cx);
         // (a press on an item of a window that is not in front leaves it there until the press is not a drag: issue 169)
         rf_win::press_activate::press_on_item();
         // before anything changes: was this the only selected item, in a focused, active list?
@@ -4399,18 +4376,66 @@ impl FolderView {
         }
     }
 
-    /// Loads supported file metadata after a brief hover; folder sizes are read only from completed measurements.
-    fn item_hover(&mut self, vi: usize, on: bool, cx: &mut Context<Self>) {
+    /// Loads supported file metadata after a brief hover and feeds the item hover card popup; folder sizes are read only from completed measurements.
+    fn item_hover(&mut self, vi: usize, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.menu_prefetch_hover(vi, on, cx);
-        let Some(&ei) = self.visible.get(vi) else { return };
-        let Some(path) = self.path_of(ei) else { return };
         if !on {
-            if self.hover_detail_target.as_ref().is_some_and(|(target, _)| target == &path) {
+            crate::hover_tip::hover(None, cx);
+            if let Some(&ei) = self.visible.get(vi)
+                && let Some(path) = self.path_of(ei)
+                && self.hover_detail_target.as_ref().is_some_and(|(target, _)| target == &path)
+            {
                 self.hover_detail_target = None;
                 self.hover_detail_serial += 1;
             }
             return;
         }
+        let Some(&ei) = self.visible.get(vi) else { return };
+        let path = self.path_of(ei);
+        let s = cx.global::<crate::settings::Settings>();
+        if s.item_hover_details && !crate::fluent_menu::is_open(cx) && !self.native_menu && !self.pointer_away && self.renaming.is_none() {
+            let entry = self.entries[ei as usize].clone();
+            let on_disk = s.folder_size_on_disk;
+            let folder_size = path.as_ref().and_then(|p| self.known_folder_size(p, on_disk));
+            let media: HoverMedia = path
+                .as_ref()
+                .and_then(|p| hover_media_cache().lock().get(p).cloned())
+                .map(|m| (*m).clone())
+                .unwrap_or_default();
+            let git = self.git_state_of(ei);
+            let owner_hwnd = crate::look::window::hwnd_of(window);
+            let scale = window.scale_factor();
+            let display = window.display(cx).map(|d| d.id());
+            let work = window
+                .display(cx)
+                .map(|d| {
+                    let b = d.bounds();
+                    rf_win::dock::layout::Rect {
+                        left: (f32::from(b.origin.x) * scale).round() as i32,
+                        top: (f32::from(b.origin.y) * scale).round() as i32,
+                        right: ((f32::from(b.origin.x) + f32::from(b.size.width)) * scale).round() as i32,
+                        bottom: ((f32::from(b.origin.y) + f32::from(b.size.height)) * scale).round() as i32,
+                    }
+                })
+                .unwrap_or_else(|| rf_win::dock::layout::Rect { left: 0, top: 0, right: 1920, bottom: 1080 });
+            let dark = Palette::for_window(window).dark;
+            let key_name = path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| entry.name.to_string());
+            let key = (owner_hwnd, key_name);
+            let data = crate::hover_tip::ItemTipData {
+                entry,
+                path: path.clone(),
+                folder_size,
+                media,
+                git,
+                dark,
+                owner_hwnd,
+                scale,
+                work,
+                display,
+            };
+            crate::hover_tip::hover(Some((key, data)), cx);
+        }
+        let Some(path) = path else { return };
         if self.hover_detail_target.as_ref().is_some_and(|(target, _)| target == &path) {
             return;
         }
@@ -4445,6 +4470,7 @@ impl FolderView {
             }
             let query_path = path.clone();
             let media = cx.background_spawn(async move { rf_win::props::media_props(&query_path) }).await;
+            let media_for_tip = media.clone();
             {
                 let mut cache = hover_media_cache().lock();
                 if cache.len() >= 512 {
@@ -4454,6 +4480,7 @@ impl FolderView {
             }
             hover_media_pending().lock().remove(&path);
             let _ = this.update(cx, |view, cx| {
+                crate::hover_tip::update_media(&path, media_for_tip, cx);
                 if view.hover_detail_target.as_ref().is_some_and(|(target, current)| target == &path && *current == serial) {
                     cx.notify();
                 }
@@ -4468,9 +4495,9 @@ impl FolderView {
     /// The pointer came onto (or left) a tile of the Grid. In a sliced row (the grouped Grid) it comes onto one slice's copy of the tile
     /// after another: the tile counts as hovered while the pointer is over any of them (`grid_hover`), whatever order the copies are told
     /// in, and "select on hover" hears only the tile's own coming and going.
-    fn cell_hover(&mut self, vi: usize, on: bool, sliced: bool, hover_select: bool, cx: &mut Context<Self>) {
+    fn cell_hover(&mut self, vi: usize, on: bool, sliced: bool, hover_select: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !sliced {
-            self.item_hover(vi, on, cx);
+            self.item_hover(vi, on, window, cx);
             if hover_select {
                 self.hover_row(vi, on, cx);
             }
@@ -4481,10 +4508,10 @@ impl FolderView {
         let after = self.grid_hover.map(|h| h.0);
         if before != after {
             if let Some(b) = before {
-                self.item_hover(b, false, cx);
+                self.item_hover(b, false, window, cx);
             }
             if let Some(a) = after {
-                self.item_hover(a, true, cx);
+                self.item_hover(a, true, window, cx);
             }
             if hover_select {
                 if let Some(b) = before {
@@ -5461,6 +5488,7 @@ impl FolderView {
     /// `at`: where the press was, when the list follows the button (a drag, or the menu on the release); `None` opens the menu now.
     fn on_row_right_down(&mut self, vi: usize, at: Option<Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
+        crate::hover_tip::press(cx);
         self.hover_pick = None;
         // The row being renamed: a right click is the name box's own (its Cut, Copy, Paste menu). The row took it, gave the list
         // the keyboard and so ended the rename (Discord: "right-click inside the text field to paste ... causes rf to exit the
@@ -6239,11 +6267,6 @@ impl FolderView {
             });
             let calc_link = dir_path.filter(|_| dir_size.is_none());
             let e = &self.entries[ei as usize];
-            let tip_entry = e.clone();
-            let tip_path = self.path_of(ei);
-            let tip_folder_size = tip_path.as_ref().and_then(|path| self.known_folder_size(path, on_disk));
-            let tip_git = self.git_state_of(ei);
-            let item_tips = !crate::fluent_menu::is_open(cx) && !self.native_menu && !self.pointer_away && cx.global::<crate::settings::Settings>().item_hover_details;
             let selected = self.selected.contains(&ei);
             // (the rows next to it that are selected too: the pill joins them)
             let sel_above = selected && vi > 0 && self.visible.get(vi - 1).is_some_and(|e| self.selected.contains(e));
@@ -6603,14 +6626,8 @@ impl FolderView {
                     in_col_order(&col_order(&self.col_prefs(cx).order), cells)
                 })
                 .children(prop_cells)))
-                // (not while a menu is open: the details stood behind the right-click menu, a Discord report)
-                .when(item_tips, |d| d.tooltip(move |w, cx| {
-                        let media: HoverMedia = tip_path.as_ref().and_then(|path| hover_media_cache().lock().get(path).cloned()).map(|m| (*m).clone()).unwrap_or_default();
-                        let (entry, path, size) = (tip_entry.clone(), tip_path.clone(), tip_folder_size.clone());
-                        gpui_kit::component::tooltip::Tooltip::element(move |window, _| item_tip_card(&entry, path.as_ref(), size.clone(), &media, tip_git, &Palette::for_window(window))).build(w, cx)
-                }))
-                .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                    this.item_hover(vi, *on, cx);
+                .on_hover(cx.listener(move |this, on: &bool, window, cx| {
+                    this.item_hover(vi, *on, window, cx);
                     if hover_select {
                         this.hover_row(vi, *on, cx);
                     }
@@ -6827,6 +6844,7 @@ impl FolderView {
                                     let _ = view.update(cx, |v, cx| {
                                         if !v.pointer_away {
                                             v.pointer_away = true;
+                                            crate::hover_tip::dismiss(cx);
                                             cx.notify();
                                         }
                                     });
