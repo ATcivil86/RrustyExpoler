@@ -4752,6 +4752,13 @@ impl FolderView {
         true
     }
 
+    /// The distance between two rows of the list as it was laid out last (see [`marquee_row_pitch`]); `nominal` when nothing was
+    /// laid out yet.
+    fn list_pitch(&self, count: usize, nominal: f32) -> f32 {
+        let total = self.scroll.0.borrow().last_item_size.map(|s| f32::from(s.contents.height));
+        marquee_row_pitch(total, count, nominal)
+    }
+
     fn update_marquee(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
         let cur = self.content_point(pos);
         let Some(m) = self.marquee.as_mut() else { return };
@@ -4764,9 +4771,11 @@ impl FolderView {
             match self.view_mode {
                 ViewMode::Details => {
                     let pad = 4.0;
-                    let h = f32::from(self.row_h());
+                    let rows = if self.grouped() { self.rows.len() } else { n };
+                    // (the pitch the list really lays its rows out with, not the nominal row height: at a display scale like 175 %
+                    // the list measures a row in whole device pixels, and a box over rows far down the list selected rows above it)
+                    let h = self.list_pitch(rows, f32::from(self.row_h()));
                     if y1 >= pad {
-                        let rows = if self.grouped() { self.rows.len() } else { n };
                         let first = ((y0 - pad).max(0.0) / h) as usize;
                         let last = (((y1 - pad) / h) as usize).min(rows - 1);
                         for r in first..=last.max(first).min(rows - 1) {
@@ -7705,6 +7714,21 @@ fn marquee_scroll_speed(over: f32) -> f32 {
     (over.abs() * 12.).clamp(240., 3000.) * over.signum()
 }
 
+/// The distance between two rows of a uniform list, from the height of all its rows (`total`, as the list laid them out) and their
+/// number. The list measures one row in whole device pixels and puts row `i` at `i * height`, so with a display scale that is not
+/// a whole number (175 %: 30 px is 52.5 device px, laid out as 52) it is not exactly the `nominal` height, and the difference adds
+/// up row after row: a selection box far down a list of 500 rows selected rows two or three above it. `nominal` when nothing was
+/// laid out yet, or when the measure is more than a tenth away from it (the list held another number of rows when it was taken).
+fn marquee_row_pitch(total: Option<f32>, count: usize, nominal: f32) -> f32 {
+    match total {
+        Some(total) if count > 0 => {
+            let measured = total / count as f32;
+            if (measured - nominal).abs() <= nominal * 0.1 { measured } else { nominal }
+        }
+        _ => nominal,
+    }
+}
+
 const COL_W: Pixels = px(250.);
 /// The most columns left of the list's own.
 const COL_ANCESTORS_MOST: usize = 6;
@@ -8649,9 +8673,31 @@ fn completes_double(first: Option<&FirstClick>, load: u64, name: Option<&str>) -
 
 #[cfg(test)]
 mod marquee_tests {
-    use super::{marquee_reach, marquee_scroll_speed};
+    use super::{marquee_reach, marquee_row_pitch, marquee_scroll_speed};
 
     const AREA: (f32, f32, f32, f32) = (240., 130., 1000., 650.);
+
+    #[test]
+    fn the_box_counts_rows_by_the_pitch_the_list_laid_them_out_with() {
+        // 175 %: a nominal 30 px row is 52.5 device px, laid out as 52 (29.714 px); 504 rows are 14 976 device px high
+        let total = 504. * 52. / 1.75;
+        let pitch = marquee_row_pitch(Some(total), 504, 30.);
+        assert!((pitch - 52. / 1.75).abs() < 1e-3, "{pitch}");
+        // far down the list the nominal height is rows off, the measured one is not: row 330 starts at 330 * pitch
+        let y = 330. * pitch + 4.;
+        assert_eq!(((y - 4.) / pitch) as usize, 330);
+        assert!(((y - 4.) / 30.) as usize <= 326, "the nominal height reaches only row {}", ((y - 4.) / 30.) as usize);
+    }
+
+    #[test]
+    fn without_a_measure_or_with_a_wild_one_the_row_height_stays() {
+        assert_eq!(marquee_row_pitch(None, 504, 30.), 30.);
+        assert_eq!(marquee_row_pitch(Some(15_000.), 0, 30.), 30.);
+        // the list held another number of rows when it was measured
+        assert_eq!(marquee_row_pitch(Some(15_000.), 100, 30.), 30.);
+        // a whole-pixel scale changes nothing
+        assert_eq!(marquee_row_pitch(Some(30. * 504.), 504, 30.), 30.);
+    }
 
     #[test]
     fn inside_the_list_the_box_reaches_the_pointer_and_nothing_scrolls() {
