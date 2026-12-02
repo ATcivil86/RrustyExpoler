@@ -185,6 +185,13 @@ pub struct StartView {
     recs_wanted: bool,
     recs_loaded: bool,
     _recs_task: Option<Task<()>>,
+    /// The classic menu's "all apps": the Start menu's folders and shortcuts, the folders that are open, and the reading.
+    classic_tree: Vec<classic::TreeNode>,
+    classic_open: std::collections::HashSet<String>,
+    _classic_task: Option<Task<()>>,
+    /// The keyboard's row in the classic menu (`start_classic.rs`), and the scroll of its list.
+    classic_hi: Option<usize>,
+    classic_scroll: ScrollHandle,
 
     // the interface
     input: Entity<InputState>,
@@ -265,6 +272,9 @@ use std::rc::Rc;
 // The pages, drawn (a child module: they draw this view's own state).
 #[path = "start_home.rs"]
 mod home;
+// The classic menu's "Tüm uygulamalar": the Start menu's folders.
+#[path = "start_classic.rs"]
+mod classic;
 // The account, the gear and the power button, in the panel's own bottom row or in the island's (while the island has grown into it).
 #[path = "start_row.rs"]
 mod row;
@@ -430,6 +440,11 @@ impl StartView {
             recs_wanted: true,
             recs_loaded: false,
             _recs_task: None,
+            classic_tree: Vec::new(),
+            classic_open: std::collections::HashSet::new(),
+            _classic_task: None,
+            classic_hi: None,
+            classic_scroll: ScrollHandle::new(),
             input,
             placeholder_short: false,
             query: String::new(),
@@ -1489,6 +1504,11 @@ impl StartView {
             self.focus_field(window, cx);
         }
         let searching = !self.query.trim().is_empty();
+        // the classic menu has its own rows for the arrows and Enter (a search's results are the usual ones)
+        if !searching && !footer && cx.global::<Settings>().dock_start_classic && self.classic_key(key, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         match key {
             "escape" => {
                 cx.stop_propagation();
@@ -1583,10 +1603,14 @@ impl StartView {
         self.page = to;
         self.spot = None;
         self.cursor = None;
+        self.classic_hi = None;
         self.app_menu = None;
         self.folder = None;
         if to == Page::All {
             self.list_scroll.scroll_to_item(0, ScrollStrategy::Top);
+            if cx.global::<Settings>().dock_start_classic {
+                self.load_classic_tree(cx);
+            }
         }
         self.focus_field(window, cx);
         cx.notify();
@@ -1683,8 +1707,12 @@ impl Render for StartView {
 
         let body = if searching {
             self.render_results(pal, theme, cx)
+        } else if self.page == Page::Home && cx.global::<Settings>().dock_start_classic {
+            self.render_classic(pal, theme, window, cx)
         } else if self.page == Page::Home {
             self.render_home(pal, theme, window, cx)
+        } else if cx.global::<Settings>().dock_start_classic {
+            self.render_classic_all(pal, theme, cx)
         } else {
             self.render_all(pal, theme, cx)
         };
