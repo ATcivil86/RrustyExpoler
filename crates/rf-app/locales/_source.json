@@ -15129,5 +15129,113 @@
   "key": "Tüm klasörleri daralt",
   "tr": "Tüm klasörleri daralt",
   "en": "Collapse all folders"
+ },
+ {
+  "id": "81f4232c",
+  "key": "Masaüstündeyken Dock'u gizle",
+  "tr": "Masaüstündeyken Dock'u gizle",
+  "en": "Hide the dock on the desktop"
+ },
+ {
+  "id": "92ff64d7",
+  "key": "Otomatik gizleme açıkken Dock, hiçbir pencere ekranın en az %80'ini kaplamıyorken (masaüstü, ortada duran küçük pencereler dahil) saklanır; böyle bir pencere olunca ya da imleç alt kenara gelince geri gelir. Dock'un yalnızca bir pencere örtünce saklanması da açıksa, yerine bir pencere uzanınca da saklanır. OLED ekranlarda ekran yanmasını önler.",
+  "tr": "Otomatik gizleme açıkken Dock, hiçbir pencere ekranın en az %80'ini kaplamıyorken (masaüstü, ortada duran küçük pencereler dahil) saklanır; böyle bir pencere olunca ya da imleç alt kenara gelince geri gelir. Dock'un yalnızca bir pencere örtünce saklanması da açıksa, yerine bir pencere uzanınca da saklanır. OLED ekranlarda ekran yanmasını önler.",
+  "en": "With auto-hide on, the dock hides while no window covers at least 80% of the screen (the desktop, even with small windows floating on it) and comes back when such a window is there or the pointer reaches the bottom edge. With \"Hide only when a window covers the dock\" on too, it also hides while a window reaches where it stands. It keeps an OLED screen from burn-in."
+ },
+ {
+  "id": "bf830177",
+  "key": "Dock boyu",
+  "tr": "Dock boyu",
+  "en": "Dock height"
+ },
+ {
+  "id": "f35a633f",
+  "key": "Otomatik: ekranda büyütülmüş bir pencere varken orta ada yan adalar kadar inceleşir ve pencere o kadar yer kazanır. Büyük ve Kompakt: Dock pencerelere bakmadan hep o boyda kalır. Her üçünde de fareyi yaklaştırınca simgeler büyür.",
+  "tr": "Otomatik: ekranda büyütülmüş bir pencere varken orta ada yan adalar kadar inceleşir ve pencere o kadar yer kazanır. Büyük ve Kompakt: Dock pencerelere bakmadan hep o boyda kalır. Her üçünde de fareyi yaklaştırınca simgeler büyür.",
+  "en": "Automatic: while a maximized window is on the screen the middle island becomes as thin as the side islands and the window gains that room. Large and Compact: the dock always keeps that height, whatever the windows do. In all three the icons grow when the pointer comes near."
+ },
+ {
+  "id": "a08d9476",
+  "key": "Kompakt",
+  "tr": "Kompakt",
+  "en": "Compact"
+ },
+ {
+  "id": "ca886ee3",
+  "key": "Klasik Başlat menüsü",
+  "tr": "Klasik Başlat menüsü",
+  "en": "Classic Start menu"
+ },
+ {
+  "id": "95df0f3f",
+  "key": "Başlat paneli, sabitlenmiş uygulamaları solda bir liste, Belgeler, Resimler, Bu bilgisayar, Denetim Masası gibi konumları sağda gösteren klasik bir menü olarak açılır. Kapalıyken simge ızgarası görünür.",
+  "tr": "Başlat paneli, sabitlenmiş uygulamaları solda bir liste, Belgeler, Resimler, Bu bilgisayar, Denetim Masası gibi konumları sağda gösteren klasik bir menü olarak açılır. Kapalıyken simge ızgarası görünür.",
+  "en": "The Start panel opens as a classic menu: the pinned apps as a list on the left, and places such as Documents, Pictures, This PC and Control Panel on the right. Off: the grid of tiles is shown."
+ },
+ {
+  "id": "3d198f2c",
+  "key": "Windows masaüstünün yerleşimini kopyala",
+  "tr": "Windows masaüstünün yerleşimini kopyala",
+  "en": "Copy the Windows desktop layout"
+ },
+ {
+  "id": "0218bbfd",
+  "key": "rustyfiles masaüstü bir sonraki açılışında, simgelerin Windows masaüstündeki yerlerini yeniden alır; böylece simgeleriniz karışmaz. Windows'un masaüstü kullanılırken bu anahtarı açıp \"Windows'un kendi masaüstünü kullan\"ı kapatın. Kopyalanınca kendiliğinden kapanır; rustyfiles masaüstündeki mevcut yerleşimin yerini alır.",
+  "tr": "rustyfiles masaüstü bir sonraki açılışında, simgelerin Windows masaüstündeki yerlerini yeniden alır; böylece simgeleriniz karışmaz. Windows'un masaüstü kullanılırken bu anahtarı açıp \"Windows'un kendi masaüstünü kullan\"ı kapatın. Kopyalanınca kendiliğinden kapanır; rustyfiles masaüstündeki mevcut yerleşimin yerini alır.",
+  "en": "The next time the rustyfiles desktop starts, it takes the icon positions from the Windows desktop again, so your icons are not mixed up. While Windows' desktop is in use, turn this on and turn off \"Use Windows' own desktop\". It turns itself off once copied, and replaces the layout the rustyfiles desktop has now."
+ },
+ {
+  "id": "7d965929",
+  "key": "Sürücüleri gruplara ayır",
+  "tr": "Sürücüleri gruplara ayır",
+  "en": "Split the drives into groups"
+ },
+ {
+  "id": "c3f0ab9e",
+  "key": "Yerel diskler, çıkarılabilir sürücüler (USB, disk) ve ağ sürücüleri ayrı başlıklar altında gösterilir, Bu bilgisayar'daki gibi.",
+  "tr": "Yerel diskler, çıkarılabilir sürücüler (USB, disk) ve ağ sürücüleri ayrı başlıklar altında gösterilir, Bu bilgisayar'daki gibi.",
+  "en": "Local disks, removable drives (USB, discs) and network drives are shown under their own headings, as in This PC."
+ },
+ {
+  "id": "8d5106e6",
+  "key": "Yerel diskler",
+  "tr": "Yerel diskler",
+  "en": "Local disks"
+ },
+ {
+  "id": "3e10ae30",
+  "key": "Çıkarılabilir sürücüler",
+  "tr": "Çıkarılabilir sürücüler",
+  "en": "Removable drives"
+ },
+ {
+  "id": "f6c1940c",
+  "key": "Ağ sürücüleri",
+  "tr": "Ağ sürücüleri",
+  "en": "Network drives"
+ },
+ {
+  "id": "5111fdd3",
+  "key": "Dock arka planı",
+  "tr": "Dock arka planı",
+  "en": "Dock background"
+ },
+ {
+  "id": "44e09a54",
+  "key": "Camın üstüne temanın kendi rengi bir tabaka olarak serilir: hareketli ya da dağınık bir duvar kâğıdında simgeler ve yazılar daha rahat okunur. Adalar ve Başlat, denetim merkezi gibi paneller aynı tabakayı alır. \"Düz arka plan\" bunun son noktasıdır.",
+  "tr": "Camın üstüne temanın kendi rengi bir tabaka olarak serilir: hareketli ya da dağınık bir duvar kâğıdında simgeler ve yazılar daha rahat okunur. Adalar ve Başlat, denetim merkezi gibi paneller aynı tabakayı alır. \"Düz arka plan\" bunun son noktasıdır.",
+  "en": "A layer of the theme's own tone is laid over the glass, so icons and text read better on a busy or moving wallpaper. The islands and the panels (Start, the control centre...) get the same layer. \"Solid background\" is its end point."
+ },
+ {
+  "id": "fbfa5b34",
+  "key": "Dock tek çubuk olsun",
+  "tr": "Dock tek çubuk olsun",
+  "en": "Dock as one straight bar"
+ },
+ {
+  "id": "ede0d5fb",
+  "key": "Üç ada birleşir: aralarında boşluk kalmaz, köşeler keskindir ve hepsi aynı yükseklikte tek bir düz çizgi olur. Kapalıyken üç ayrı ada.",
+  "tr": "Üç ada birleşir: aralarında boşluk kalmaz, köşeler keskindir ve hepsi aynı yükseklikte tek bir düz çizgi olur. Kapalıyken üç ayrı ada.",
+  "en": "The three islands join: no gap is left between them, the corners are square and all have the same height, one straight line. Off: three separate islands."
  }
 ]

@@ -99,6 +99,8 @@ struct ThinHost {
     mons: Vec<MonThin>,
     /// The setting is on.
     enabled: bool,
+    /// The compact dock was chosen: a window on the band is always taken as seen, so the dock is thin at rest.
+    force: bool,
     t0: Instant,
     watch: Option<ZoomWatch>,
     reading: bool,
@@ -134,6 +136,11 @@ pub fn squeeze(mon: MonId, cx: &App) -> Squeeze {
     cx.try_global::<ThinHost>().and_then(|h| h.mon(mon).map(|m| Squeeze::at(m.grow.value(h.now_ms())))).unwrap_or(Squeeze::FULL)
 }
 
+/// The compact dock was chosen (Settings > Dock > Dock boyu): it stays thin, and its icons magnify without it growing.
+pub fn compact_forced(cx: &App) -> bool {
+    cx.try_global::<ThinHost>().is_some_and(|h| h.force && h.enabled)
+}
+
 /// The island is growing or shrinking: another frame is wanted.
 pub fn animating(mon: MonId, cx: &App) -> bool {
     cx.try_global::<ThinHost>().and_then(|h| h.mon(mon).map(|m| !m.grow.settled(h.now_ms()))).unwrap_or(false)
@@ -150,7 +157,7 @@ pub fn band_is_thin(cx: &App) -> bool {
 pub fn band_is_thin_on(_mon: MonId, cx: &App) -> bool {
     match cx.try_global::<ThinHost>() {
         Some(h) => h.enabled,
-        None => cx.try_global::<Settings>().is_some_and(|s| s.dock_thin_when_maximized),
+        None => cx.try_global::<Settings>().is_some_and(|s| s.dock_thin_enabled()),
     }
 }
 
@@ -205,6 +212,7 @@ pub fn start(cx: &mut App) {
     cx.set_global(ThinHost {
         mons,
         enabled: false,
+        force: false,
         // (a clock that started long ago: the full dock is settled, not just arrived)
         t0: Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now),
         watch: None,
@@ -239,11 +247,14 @@ pub fn docks_changed(cx: &mut App) {
     }
     let ids: Vec<MonId> = host::dock_monitors(cx).into_iter().map(|(id, _)| id).collect();
     let Some(h) = me(cx) else { return };
-    let enabled = h.enabled;
+    let (enabled, force) = (h.enabled, h.force);
     h.mons.retain(|m| ids.contains(&m.mon));
     let have: Vec<MonId> = h.mons.iter().map(|m| m.mon).collect();
     for id in rf_win::dock::monitors::new_ids(&have, &ids) {
         h.mons.push(MonThin::new(id, enabled));
+        if let Some(m) = h.mons.last_mut() {
+            m.model.inputs.maximized = enabled && force;
+        }
     }
     layout_applied(cx);
     if enabled {
@@ -254,9 +265,26 @@ pub fn docks_changed(cx: &mut App) {
 
 /// The settings were read: follow the switch.
 pub fn on_settings(cx: &mut App) {
-    let want = cx.try_global::<Settings>().is_some_and(|s| s.dock_thin_when_maximized);
+    let (want, force) = cx.try_global::<Settings>().map_or((false, false), |s| (s.dock_thin_enabled(), s.dock_thin_forced()));
     let Some(h) = me(cx) else { return };
+    let force_changed = h.force != force;
+    h.force = force;
     if h.enabled == want {
+        // (the compact dock was chosen or left while the thin dock was on: the windows count or stop counting)
+        if force_changed && want {
+            if force {
+                for m in &mut h.mons {
+                    m.model.inputs.maximized = true;
+                }
+                sync_poller(cx);
+                reevaluate_all(cx);
+            } else {
+                // (a window may be there still: the walk changes nothing then, so the cursor's watch is started here)
+                sync_poller(cx);
+                reevaluate_all(cx);
+                read_maximized(cx);
+            }
+        }
         return;
     }
     h.enabled = want;
@@ -267,6 +295,12 @@ pub fn on_settings(cx: &mut App) {
     if want {
         // (the watch starts its thread and returns: the UI thread does not wait for it)
         h.watch = ZoomWatch::start(task_changed).map_err(|e| log::warn!("dock: cannot watch window placement: {e:#}")).ok();
+        if force {
+            for m in &mut h.mons {
+                m.model.inputs.maximized = true;
+            }
+            sync_poller(cx);
+        }
         read_maximized(cx);
         reevaluate_all(cx);
         return;
@@ -326,6 +360,10 @@ pub fn pointer_on_island(mon: MonId, cx: &mut App) {
         return;
     }
     let Some(h) = me(cx) else { return };
+    // (the compact dock never grows: there is nothing to work out again on every mouse event)
+    if h.force {
+        return;
+    }
     let Some(m) = h.mon_mut(mon) else { return };
     if m.model.inputs.enabled && m.model.inputs.maximized && !m.model.inputs.near {
         m.model.inputs.near = true;
@@ -389,7 +427,10 @@ fn apply_maximized(seen: Vec<(MonId, bool)>, cx: &mut App) -> bool {
         return false;
     }
     let mut changed = Vec::new();
+    let force = h.force;
     for (id, now) in seen {
+        // (the compact dock takes a window to be there always)
+        let now = now || force;
         if let Some(m) = h.mon_mut(id)
             && m.model.inputs.maximized != now
         {
@@ -413,7 +454,8 @@ fn apply_maximized(seen: Vec<(MonId, bool)>, cx: &mut App) -> bool {
 /// The cursor is looked at while, and only while, a dock can be thin: a window stands on its band (`Model::needs_polling`).
 fn sync_poller(cx: &mut App) {
     let Some(h) = me(cx) else { return };
-    let wanted = h.mons.iter().any(|m| m.model.needs_polling());
+    // (the compact dock never grows, so where the cursor is does not matter to it)
+    let wanted = !h.force && h.mons.iter().any(|m| m.model.needs_polling());
     if !wanted {
         h.poller = None;
         h.poll_alive = false;
@@ -444,7 +486,7 @@ fn poll(cx: &mut App) -> Option<u64> {
     let open = open_anything(cx);
     let active = host::active(cx);
     let h = me(cx)?;
-    if !h.mons.iter().any(|m| m.model.needs_polling()) {
+    if h.force || !h.mons.iter().any(|m| m.model.needs_polling()) {
         h.poll_alive = false;
         return None;
     }
@@ -495,8 +537,13 @@ fn reevaluate(mon: MonId, cx: &mut App) {
     let open = open_anything(cx) && host::active(cx) == mon;
     let Some(h) = me(cx) else { return };
     let now = h.now_ms();
+    let force = h.force;
     let Some(m) = h.mon_mut(mon) else { return };
-    m.model.inputs.open = open;
+    // the compact dock never grows: the pointer and what is open do not count, the icons magnify at the thin size (`middle.rs`)
+    m.model.inputs.open = open && !force;
+    if force {
+        m.model.inputs.near = false;
+    }
     let look = m.model.look(now);
     let mut motion = false;
     if look.thin == m.grow.is_in() {

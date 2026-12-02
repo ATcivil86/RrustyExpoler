@@ -415,6 +415,7 @@ impl Render for LeftIsland {
         let me = cx.entity();
         let mon = self.mon;
         let vertical = super::host::vertical(cx);
+        let logo_glass = self.glass.clone();
         let logo = div()
             .id("dock-logo")
             .relative()
@@ -433,7 +434,24 @@ impl Render for LeftIsland {
             .on_mouse_up(MouseButton::Right, move |_, _, cx| {
                 cx.stop_propagation();
                 if own_start(cx) {
-                    super::panel::start_system_menu_on(mon, cx);
+                    // The Start panel is open (a left click opened it): the menu stands in it. Otherwise the menu is all there is:
+                    // a right click no longer opens the Start panel behind it.
+                    if super::panel::start_is_open_on(mon, cx) {
+                        super::panel::start_system_menu_on(mon, cx);
+                    } else if let Some((x, _)) = rf_win::dock::panel::cursor() {
+                        super::island_menu::open(
+                            super::island_menu::MenuRequest {
+                                kind: Kind::Left,
+                                spot: super::island_menu::Spot::Start,
+                                mon,
+                                offered: Vec::new(),
+                                tray: false,
+                                anchor_x: x as f32,
+                                glass: logo_glass.clone(),
+                            },
+                            cx,
+                        );
+                    }
                 } else {
                     // our Start is off: Windows' own menu, as its Start button's right click gives (issue 156: it did nothing)
                     rf_win::dock::triggers::power_user_menu();

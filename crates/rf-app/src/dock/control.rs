@@ -153,6 +153,8 @@ pub struct Keys {
     pub app_menu: bool,
     /// The middle island is thin while a window is maximised: the running dock starts or stops following the windows when it reads the file.
     pub thin_when_maximized: bool,
+    /// The dock's height choice (`Settings::dock_height`): automatic, large or compact.
+    pub height: u8,
     /// The Start panel's "Önerilenler" section: read from the settings when the panel opens.
     pub start_recommended: bool,
     /// The Start panel grows out of the left island: read from the settings when the panel opens.
@@ -190,7 +192,7 @@ impl Keys {
             own_calendar: s.dock_own_calendar,
             own_notifications: s.dock_own_notifications,
             status: [s.dock_status_order.clone(), s.dock_status_hidden.clone()],
-            side_tall: s.dock_side_tall,
+            side_tall: s.dock_side_tall || s.dock_bar,
             tray_compact: s.dock_tray_compact,
             tray_two_rows: s.dock_tray_two_rows,
             show_desktop: s.dock_show_desktop,
@@ -199,7 +201,8 @@ impl Keys {
             pins_left: s.dock_pins_left,
             hover_previews: s.dock_hover_previews,
             app_menu: s.dock_app_menu,
-            thin_when_maximized: s.dock_thin_when_maximized,
+            thin_when_maximized: s.dock_thin_enabled(),
+            height: s.dock_height,
             start_recommended: s.dock_start_recommended,
             start_grow: s.dock_start_grow,
             size: s.dock_size,
@@ -207,7 +210,7 @@ impl Keys {
             apps_where: s.dock_apps_where,
             middle_shape: (s.dock_hide_places, s.dock_running_divider, s.dock_ignored_apps.clone()),
             shell: super::parts::run_flags(s),
-            corner_radius: s.dock_corner_radius,
+            corner_radius: if s.dock_bar { 0 } else { s.dock_corner_radius },
             preview_size: s.dock_preview_size,
         }
     }
@@ -389,7 +392,7 @@ mod tests {
     }
 
     fn keys(reserve: bool, city: &str) -> Keys {
-        Keys { reserve, position: crate::settings::DockPosition::Bottom, city: city.into(), weather_location: false, look: [52, 50, 67, 62], magnify: crate::settings::DockMagnify::Full, animations: crate::settings::AnimPref::System, own_start: true, own_control_centre: true, own_calendar: true, own_notifications: true, status: Default::default(), side_tall: false, tray_compact: false, tray_two_rows: false, show_desktop: false, clock_seconds: false, labels: false, pins_left: false, hover_previews: true, app_menu: true, thin_when_maximized: true, start_recommended: true, start_grow: true, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, middle_shape: (false, false, String::new()), shell: [false; 5], corner_radius: 24, preview_size: 100 }
+        Keys { reserve, position: crate::settings::DockPosition::Bottom, city: city.into(), weather_location: false, look: [52, 50, 67, 62], magnify: crate::settings::DockMagnify::Full, animations: crate::settings::AnimPref::System, own_start: true, own_control_centre: true, own_calendar: true, own_notifications: true, status: Default::default(), side_tall: false, tray_compact: false, tray_two_rows: false, show_desktop: false, clock_seconds: false, labels: false, pins_left: false, hover_previews: true, app_menu: true, thin_when_maximized: true, height: 0, start_recommended: true, start_grow: true, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, middle_shape: (false, false, String::new()), shell: [false; 5], corner_radius: 24, preview_size: 100 }
     }
 
     #[test]
@@ -424,6 +427,7 @@ mod tests {
             Settings { dock_hover_previews: false, ..base.clone() },
             Settings { dock_app_menu: false, ..base.clone() },
             Settings { dock_thin_when_maximized: false, ..base.clone() },
+            Settings { dock_height: crate::settings::DOCK_HEIGHT_COMPACT, ..base.clone() },
             Settings { dock_start_recommended: false, ..base.clone() },
             Settings { dock_start_grow: false, ..base.clone() },
             Settings { dock_size: crate::dock::size_pref::DockSizePref::from_permille(1400), ..base.clone() },
@@ -437,6 +441,7 @@ mod tests {
             Settings { dock_status_hidden: vec!["security".into()], ..base.clone() },
             Settings { dock_side_tall: true, ..base.clone() },
             Settings { dock_position: crate::settings::DockPosition::Right, ..base.clone() },
+            Settings { dock_bar: true, ..base.clone() },
         ] {
             let mut told = Some(k.clone());
             assert!(needs_reload(&mut told, Keys::of(&change)), "{:?}", Keys::of(&change));

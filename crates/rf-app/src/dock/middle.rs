@@ -1272,8 +1272,8 @@ impl Render for MiddleIsland {
             None => (self.pointer_x, self.presence.value(now)),
         };
         self.bell_x = pointer;
-        // (no bell while the dock is thin; it comes in with the growth)
-        let height = sq.bell(height);
+        // (no bell while the dock is thin; it comes in with the growth. The compact dock never grows: its bell is there thin)
+        let height = if super::thin::compact_forced(cx) { height } else { sq.bell(height) };
         let frame = match pointer {
             Some(x) if height > 0.0 && strength != magnify::Strength::Off => {
                 let x = sq.rest_pointer_x(x, rest_width, &self.slots, &rest);
@@ -1545,13 +1545,14 @@ impl Render for MiddleIsland {
 
         // The glass paints its own fill only while the engine's glass is not running. The window is bigger than the glass, so the fill is
         // the glass's rectangle in it (`pic.glass`), not the whole view; its colours are the tone's, as on main.
-        let fill = fallback.then(|| {
+        let veiled = !fallback && super::look::veil() > 0.0;
+        let fill = (fallback || veiled).then(|| {
             div()
                 .absolute()
                 .when(!vertical, |d| d.left(u(pic.glass[0])).top(u(pic.glass[1])).w(u(pic.glass[2])).h(px(glass_h)))
                 .when(vertical, |d| d.top(u(pic.glass[0])).left(u(pic.glass[1])).h(u(pic.glass[2])).w(px(glass_h)))
                 .rounded(u(radius()))
-                .bg(pal.fallback_fill().hsla())
+                .bg(if fallback { pal.fallback_fill().hsla() } else { pal.veil_fill().hsla() })
         });
         div()
             .size_full()

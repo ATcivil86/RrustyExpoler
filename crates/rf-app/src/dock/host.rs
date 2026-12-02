@@ -98,6 +98,8 @@ pub struct Prefs {
     pub pins_left: bool,
     /// The side islands are as tall as the middle one.
     pub side_tall: bool,
+    /// The three islands as one straight bar (they touch, square corners; `layout::islands_bar`).
+    pub bar: bool,
     /// The right island's own buttons: their order and the hidden ones (the island draws them from the settings; kept here to see a change).
     pub status: [Vec<String>; 2],
     /// The left island's search: a field, a button, or none.
@@ -121,12 +123,13 @@ impl Prefs {
             all_monitors: s.dock_all_monitors,
             apps_where: s.dock_apps_where,
             pins_left: s.dock_pins_left,
-            side_tall: s.dock_side_tall,
+            side_tall: s.dock_side_tall || s.dock_bar,
+            bar: s.dock_bar,
             status: [s.dock_status_order.clone(), s.dock_status_hidden.clone()],
             search: s.dock_search,
             autohide: s.dock_autohide,
-            opaque: s.dock_opaque || s.dock_performance,
-            radius: s.dock_corner_radius,
+            opaque: s.dock_opaque_effective(),
+            radius: if s.dock_bar { 0 } else { s.dock_corner_radius },
         }
     }
 
@@ -165,7 +168,7 @@ pub fn changes(old: &Prefs, new: &Prefs) -> Changes {
         monitors: old.all_monitors != new.all_monitors,
         apps: old.apps_where != new.apps_where || old.pins_left != new.pins_left,
         // (a new corner radius: the islands' windows take new regions and their glass new corners, as when their height changes)
-        side: old.side_tall != new.side_tall || old.radius != new.radius || old.position != new.position,
+        side: old.side_tall != new.side_tall || old.bar != new.bar || old.radius != new.radius || old.position != new.position,
         status: old.status != new.status || old.position != new.position,
         search: old.search != new.search || old.position != new.position,
         autohide: old.autohide != new.autohide,
@@ -298,6 +301,8 @@ struct Dock {
     tucked: bool,
     /// Auto-hide: when the pointer was last over the dock (or a panel of it was open).
     inside_at: Option<Instant>,
+    /// Auto-hide: when the windows were last walked, and whether the dock counted as covered then.
+    cover_seen: Option<(Instant, bool)>,
 }
 
 impl Dock {
@@ -382,7 +387,7 @@ impl Host {
     /// The layout for a dock's display as it is now.
     fn compute_geo(&self, dock: &Dock) -> Option<Geo> {
         let (mon, area) = self.area_of(dock)?;
-        Some(geo_for(&mon, area, dock.widths, fitted_factor(self.prefs.size, &mon, self.prefs.position), self.prefs.side_tall, self.prefs.position))
+        Some(geo_for(&mon, area, dock.widths, fitted_factor(self.prefs.size, &mon, self.prefs.position), self.prefs.side_tall, self.prefs.position, self.prefs.bar))
     }
 
     /// The scale and the size factor a dock is drawn at.
@@ -420,10 +425,14 @@ impl Host {
 /// length of the layout is a number of dock units, so the layout is given the unit (the monitor's scale times the size) where it used
 /// to be given the monitor's scale: the one place the size enters.
 /// `side_tall`: the side islands are as tall as the middle one (the setting); the layout then gives them that height at rest.
-fn geo_for(mon: &MonitorInfo, area: Rect, widths: Widths, size: f32, side_tall: bool, edge: DockEdge) -> Geo {
+fn geo_for(mon: &MonitorInfo, area: Rect, widths: Widths, size: f32, side_tall: bool, edge: DockEdge, bar: bool) -> Geo {
     let scale = mon.scale();
     let unit = rf_win::dock::size::unit(scale, size);
-    let islands = layout::islands_on_edge(area, unit, widths, layout::side_height(side_tall || edge == DockEdge::Right), edge);
+    let islands = if bar {
+        layout::islands_bar_on_edge(area, unit, widths, edge)
+    } else {
+        layout::islands_on_edge(area, unit, widths, layout::side_height(side_tall || edge == DockEdge::Right), edge)
+    };
     Geo { scale, unit, islands, placements: layout::placements_on_edge(&islands, mon.rect, unit, layout::shadow_on(), edge), growth_px: layout::growth_room_on_edge(&islands, unit, edge), area_width: layout::edge_axes(area, edge).width() }
 }
 
@@ -690,6 +699,8 @@ pub fn island_box(pal: Palette, fallback: bool, size: f32) -> Div {
         .text_size(px(13. * size))
         .text_color(pal.text().hsla())
         .when(fallback, |d| d.bg(pal.fallback_fill().hsla()).rounded(px(radius() * size)))
+        // (the glass is running: the veil lies over it, when the user asked for one)
+        .when(!fallback && super::look::veil() > 0.0, |d| d.bg(pal.veil_fill().hsla()).rounded(px(radius() * size)))
 }
 
 /// What a view needs of its island's glass for one frame: the palette now, and a request for another frame while the foreground is
@@ -1233,6 +1244,7 @@ fn open_dock(d: &monitors::Display, cx: &mut App) {
         peek_until: None,
         tucked: false,
         inside_at: None,
+        cover_seen: None,
         region: None,
         side_drop: 0,
         told_bands: Vec::new(),
@@ -1423,6 +1435,8 @@ const PEEK_FOR: Duration = Duration::from_millis(1500);
 const AUTOHIDE_AFTER: Duration = Duration::from_millis(900);
 /// Auto-hide: how often the pointer is looked at (only while the setting is on).
 const AUTOHIDE_EVERY: Duration = Duration::from_millis(80);
+/// Auto-hide: how often the windows are walked to see whether one covers a dock (the pointer is looked at more often than that).
+const COVER_EVERY: Duration = Duration::from_millis(250);
 
 /// Auto-hide (Settings > Dock, issue 112): the watch runs only while the setting is on. Turned on, the docks stay up until the pointer
 /// has been away from them for [`AUTOHIDE_AFTER`]; turned off, every dock comes back up.
@@ -1480,6 +1494,12 @@ fn autohide_decision(tucked: bool, at_edge: bool, near: bool, kept: bool, covere
     (now.duration_since(away_since) >= AUTOHIDE_AFTER).then_some(true)
 }
 
+/// Something is on the monitor that makes it more than a desktop: a program's window that fills most of it (maximised or nearly). A
+/// window that floats in the middle of the screen leaves the desktop a desktop, so the dock goes away for it too (OLED).
+fn bare_is_busy(monitor: rf_win::dock::layout::Rect) -> bool {
+    rf_win::dock::covered::window_filling(monitor, 0.8)
+}
+
 /// The pointer's place on the screen in device px.
 fn cursor_px() -> Option<(i32, i32)> {
     let mut p = windows::Win32::Foundation::POINT::default();
@@ -1497,22 +1517,39 @@ fn autohide_step(cx: &mut App) -> bool {
     let active = host.active_dock().id;
     let busy = super::panel::is_open(cx) || super::app_menu::is_open(cx) || super::island_menu::is_open(cx);
     let for_windows = cx.try_global::<Settings>().is_some_and(|s| s.dock_autohide_windows);
-    let looks: Vec<(MonId, rf_win::dock::layout::Rect, i32, bool)> = host
+    let on_desktop = cx.try_global::<Settings>().is_some_and(|s| s.dock_autohide_desktop);
+    let looks: Vec<(MonId, rf_win::dock::layout::Rect, i32, bool, Option<Instant>)> = host
         .docks
         .iter()
         .map(|d| {
             let unit = host.scale_size_of(d).map_or(1.0, |(s, z)| rf_win::dock::size::unit(s, z));
             let rect = host.area_of(d).map_or(d.monitor.rect, |(m, _)| m.rect);
             // (where the islands stand when they are up: a window there covers the dock)
-            let covered = !for_windows || d.geo.as_ref().is_none_or(|g| rf_win::dock::covered::window_over(&[g.islands.left, g.islands.middle, g.islands.right]));
-            (d.id, rect, rf_win::dock::thin::reserved_thickness(unit, false), covered)
+            // (the desktop mode: "covered" also says that no window fills most of this monitor, see `bare_is_busy`: the dock goes away
+            // then, so that it burns nothing into an OLED screen)
+            let over_dock = || d.geo.as_ref().is_none_or(|g| rf_win::dock::covered::window_over(&[g.islands.left, g.islands.middle, g.islands.right]));
+            // (walking the windows costs: the last answer is used until it is `COVER_EVERY` old)
+            let seen = d.cover_seen.filter(|(at, _)| at.elapsed() < COVER_EVERY);
+            let covered = seen.map(|(_, c)| c).unwrap_or_else(|| match (on_desktop, for_windows) {
+                // no condition: the dock goes away whenever the pointer leaves it
+                (false, false) => true,
+                (false, true) => over_dock(),
+                (true, false) => !bare_is_busy(rect),
+                // both asked for: it goes away on a bare desktop AND under a window that reaches it
+                (true, true) => !bare_is_busy(rect) || over_dock(),
+            });
+            let walked = seen.is_none().then(Instant::now);
+            (d.id, rect, rf_win::dock::thin::reserved_thickness(unit, false), covered, walked)
         })
         .collect();
     let now = Instant::now();
     let mut changed = Vec::new();
     let Some(h) = host_mut(cx) else { return false };
-    for (id, r, band, covered) in looks {
+    for (id, r, band, covered, walked) in looks {
         let Some(d) = h.docks.iter_mut().find(|d| d.id == id) else { continue };
+        if let Some(at) = walked {
+            d.cover_seen = Some((at, covered));
+        }
         let edge = h.prefs.position;
         let r = layout::edge_axes(r, edge);
         let (x, y) = if edge == DockEdge::Right { (y, x) } else { (x, y) };
@@ -1673,6 +1710,10 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
         return;
     }
     let mut fresh = fresh;
+    // the veil over the glass changed: every island and panel is drawn again
+    if super::look::note_veil(fresh.dock_veil_effective()) {
+        cx.refresh_windows();
+    }
     // (the compact tray: the strip is laid out again when the switch changed)
     super::tray_strip::apply_compact(fresh.dock_tray_compact, fresh.dock_tray_two_rows, cx);
     // A size slider that is being dragged (or just was) is ahead of the file: the file may hold an earlier step of the same drag.
@@ -1976,7 +2017,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
 
     let lines = rf_win::dock::clock::system_lines(super::right::clock_seconds_on(cx));
     let widths = Widths { left: plan::left_width(None), middle: plan::middle_width_at_rest(2, 0), right: plan::right_width(&lines) };
-    let geo = geo_for(&monitor, area, widths, size, prefs.side_tall, prefs.position);
+    let geo = geo_for(&monitor, area, widths, size, prefs.side_tall, prefs.position, prefs.bar);
 
     let mut home = Dock {
         id: MonId::HOME,
@@ -1993,6 +2034,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
         peek_until: None,
         tucked: false,
         inside_at: None,
+        cover_seen: None,
         region: None,
         side_drop: 0,
         told_bands: Vec::new(),
@@ -2269,7 +2311,7 @@ mod tests {
     }
 
     fn prefs(reserve: bool, city: &str) -> Prefs {
-        Prefs { reserve, position: rf_win::dock::layout::DockEdge::Bottom, city: city.into(), location: false, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, pins_left: false, side_tall: false, status: Default::default(), search: Default::default(), autohide: false, opaque: false, radius: 24 }
+        Prefs { reserve, position: rf_win::dock::layout::DockEdge::Bottom, city: city.into(), location: false, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, pins_left: false, side_tall: false, bar: false, status: Default::default(), search: Default::default(), autohide: false, opaque: false, radius: 24 }
     }
 
     #[test]

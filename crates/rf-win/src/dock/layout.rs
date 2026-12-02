@@ -195,6 +195,31 @@ pub fn islands_on_edge(work: Rect, scale: f32, widths: Widths, side_height: f32,
     }
 }
 
+/// [`islands`] as one straight bar: the three islands are as tall as the middle one and touch. The middle island keeps its place (centred,
+/// squeezed only when the sides need the room); the left island's glass runs from the work area's left edge to it, the right one's from
+/// it to the work area's right edge, so nothing is left between them. The sides' content keeps its own width inside the longer glass.
+pub fn islands_bar(work: Rect, scale: f32, widths: Widths) -> Islands {
+    let bottom = work.bottom - px(MARGIN_BOTTOM, scale);
+    let (lw, mw, rw) = (px(widths.left, scale).max(0), px(widths.middle, scale).max(0), px(widths.right, scale).max(0));
+    let h = px(MIDDLE_HEIGHT, scale);
+    let (room_l, room_r) = (work.left + lw, work.right - rw);
+    let w = mw.min((room_r - room_l).max(0));
+    let centred = work.left + (work.width() - w) / 2;
+    let x = centred.clamp(room_l, (room_r - w).max(room_l));
+    let middle = Rect::from_xywh(x, bottom - h, w, h);
+    Islands { left: Rect::from_xywh(work.left, bottom - h, x - work.left, h), middle, right: Rect::from_xywh(x + w, bottom - h, work.right - (x + w), h) }
+}
+
+/// [`islands_bar`] along an edge, as [`islands_on_edge`] is to [`islands_with`].
+pub fn islands_bar_on_edge(work: Rect, scale: f32, widths: Widths, edge: DockEdge) -> Islands {
+    let layout = islands_bar(edge_axes(work, edge), scale, widths);
+    Islands {
+        left: edge_axes(layout.left, edge),
+        middle: edge_axes(layout.middle, edge),
+        right: edge_axes(layout.right, edge),
+    }
+}
+
 /// An island's window and the glass inside it, device px, screen coordinates. The window is bigger than the glass: the margin holds the
 /// shadow and, for the middle island, what grows out of the glass and the room for it to widen. The margin is transparent and lets
 /// the pointer through (see `hit`).

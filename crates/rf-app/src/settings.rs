@@ -198,6 +198,41 @@ impl DockPosition {
     }
 }
 
+/// `Settings::dock_height`: never chosen (a file from before it): the old switch `dock_thin_when_maximized` says.
+pub const DOCK_HEIGHT_UNSET: u8 = 0;
+/// `Settings::dock_height`: the dock follows the windows.
+pub const DOCK_HEIGHT_AUTO: u8 = 3;
+/// `Settings::dock_height`: always the large dock.
+pub const DOCK_HEIGHT_LARGE: u8 = 1;
+/// `Settings::dock_height`: always the compact dock.
+pub const DOCK_HEIGHT_COMPACT: u8 = 2;
+
+impl Settings {
+    /// The thin dock is wanted at all (automatic, or compact for good).
+    pub fn dock_thin_enabled(&self) -> bool {
+        match self.dock_height {
+            DOCK_HEIGHT_COMPACT => true,
+            DOCK_HEIGHT_LARGE => false,
+            DOCK_HEIGHT_AUTO => true,
+            _ => self.dock_thin_when_maximized,
+        }
+    }
+
+    /// The dock is compact whatever the windows do.
+    pub fn dock_thin_forced(&self) -> bool {
+        self.dock_height == DOCK_HEIGHT_COMPACT
+    }
+
+    /// The choice the Dock page shows: a file from before `dock_height` that had the old switch off is the large dock.
+    pub fn dock_height_shown(&self) -> u8 {
+        match self.dock_height {
+            DOCK_HEIGHT_UNSET if !self.dock_thin_when_maximized => DOCK_HEIGHT_LARGE,
+            h @ (DOCK_HEIGHT_LARGE | DOCK_HEIGHT_COMPACT) => h,
+            _ => DOCK_HEIGHT_AUTO,
+        }
+    }
+}
+
 /// Settings -> Dock: which dock shows which running app when there is a dock on every monitor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -1186,8 +1221,17 @@ pub struct Settings {
     /// With auto-hide on: the dock hides only while a window lies where it stands, and comes back up when that window is minimised,
     /// closed or moved away (off: it hides whenever the pointer leaves it). A user on Discord, 2026-11-20.
     pub dock_autohide_windows: bool,
+    /// With auto-hide on: the dock hides while no other program's window covers at least 80 % of its monitor (a bare desktop, or
+    /// small windows floating on it), so that it does not stay still on an OLED screen, and comes back when such a window is there or
+    /// the pointer reaches the edge (off). With `dock_autohide_windows` on too the two add up: it also hides while a window lies
+    /// where it stands.
+    pub dock_autohide_desktop: bool,
     /// The dock's islands on a solid fill instead of the glass (off; issue 113).
     pub dock_opaque: bool,
+    /// How strongly the dock's islands and panels are veiled, 0 to 100 (0: the glass as it is): a layer of the theme's own tone over the
+    /// glass, so that what is on the dock reads on a busy wallpaper. The Start panel, the control centre and the other panels have it
+    /// too, so that the dock is one look. `dock_opaque` is the same thing at its end: nothing is see-through.
+    pub dock_veil: u8,
     /// The glass's tone follows what is behind it (on): light glass with dark text over a bright page. Off: the theme alone decides,
     /// glass or not (issue 388: "the dark theme randomly resets to light" over a bright window).
     pub dock_adaptive_tone: bool,
@@ -1215,6 +1259,8 @@ pub struct Settings {
     pub dock_lock_icons: bool,
     /// The islands' corner radius in logical px (0 to 32; issue 463). 24 is the dock's own.
     pub dock_corner_radius: u8,
+    /// The dock as one straight bar: the three islands touch, are as tall as the middle one and have square corners (off: three islands).
+    pub dock_bar: bool,
     /// The size of the window previews over the Dock's icons, in percent of the normal (issue 463): 80, 100, 130 or 160.
     pub dock_preview_size: u8,
     /// Apps never shown in the dock: program file names or app names, separated by commas (the same request).
@@ -1239,6 +1285,11 @@ pub struct Settings {
     /// While a window is maximised on the dock's monitor the middle island drops to the side islands' height, the band it reserves
     /// shrinks with it, and it grows back when the pointer comes near (on; the dock itself is opt-in). Off: the dock of before.
     pub dock_thin_when_maximized: bool,
+    /// Which height the dock's middle island has: 0 = automatic (thin while a window is maximised, as `dock_thin_when_maximized` says),
+    /// 1 = always the large dock, 2 = always the compact (thin) one, which grows under the pointer (and magnifies its icons) as the
+    /// thin dock does. The Dock page writes this field only: `dock_thin_when_maximized` decides while it is 0 (a file from before
+    /// this field), and an older version reading the file goes on following the old switch.
+    pub dock_height: u8,
     /// The Start panel shows "Önerilenler" (the documents opened most recently) under the pinned apps (on). Off: the section is not
     /// drawn and the pinned grid takes its room.
     pub dock_start_recommended: bool,
@@ -1574,7 +1625,9 @@ impl Default for Settings {
             dock_side_tall: false,
             dock_autohide: false,
             dock_autohide_windows: false,
+            dock_autohide_desktop: false,
             dock_opaque: false,
+            dock_veil: 0,
             dock_adaptive_tone: true,
             dock_performance: false,
             dock_show_desktop: false,
@@ -1586,6 +1639,7 @@ impl Default for Settings {
             dock_lively: false,
             dock_lock_icons: false,
             dock_corner_radius: 24,
+            dock_bar: false,
             dock_preview_size: 100,
             dock_ignored_apps: String::new(),
             dock_search: DockSearch::Field,
@@ -1597,6 +1651,7 @@ impl Default for Settings {
             dock_hover_previews: true,
             dock_app_menu: true,
             dock_thin_when_maximized: true,
+            dock_height: 0,
             dock_start_recommended: true,
             // on: the Start panel grows out of the island; the switch on the Dock page turns it off
             dock_start_grow: true,
@@ -1644,6 +1699,12 @@ static ICON_THEME: AtomicU8 = AtomicU8::new(0);
 static ICON_PACK: std::sync::OnceLock<parking_lot::RwLock<String>> = std::sync::OnceLock::new();
 /// The surface value (0..=100) the palette reads on every call, cheaper than the settings struct.
 static HG_SURFACE: AtomicU8 = AtomicU8::new(HG_DEFAULT[4]);
+static DOCK_VEIL: AtomicU8 = AtomicU8::new(0);
+
+/// The dock's veil (`Settings::dock_veil`) as a fraction, in the Dock's process only: the other processes' popups keep their own look.
+pub fn dock_veil() -> f32 {
+    if crate::background::DOCK_PROCESS.load(Ordering::Relaxed) { f32::from(DOCK_VEIL.load(Ordering::Relaxed).min(100)) / 100.0 } else { 0.0 }
+}
 static SOLID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static HOME_RECENT_OWN_MENU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static WINDOWS_PLACEHOLDER_ICONS: AtomicU8 = AtomicU8::new(0);
@@ -1836,6 +1897,23 @@ const DEFAULT_SIDEBAR_WIDTH: f32 = 232.;
 const DEFAULT_EXPLORER_SIDEBAR_WIDTH: f32 = 366.;
 
 impl Settings {
+    /// The dock's veil, 0 to 100, as the Dock draws it: what the Dock page says, and at least what the material chosen in Appearance
+    /// asks for, so that the dock follows the look of the rest of the app (Mica is nearly opaque, Acrylic half, HyperGlass is the glass
+    /// itself; Solid is `dock_opaque_effective`).
+    pub fn dock_veil_effective(&self) -> u8 {
+        let floor = match self.backdrop {
+            BackdropPref::Mica | BackdropPref::MicaAlt => 80,
+            BackdropPref::Acrylic => 45,
+            BackdropPref::Solid | BackdropPref::Glass => 0,
+        };
+        self.dock_veil.min(100).max(floor)
+    }
+
+    /// The dock's islands on a solid fill: its own switches, or the Solid material of Appearance.
+    pub fn dock_opaque_effective(&self) -> bool {
+        self.dock_opaque || self.dock_performance || self.backdrop == BackdropPref::Solid
+    }
+
     /// Keep a user's existing single sidebar width when first enabling the separate Explorer width.
     pub(crate) fn sidebar_width_for_explorer_look(&self) -> f32 {
         self.explorer_sidebar_width.unwrap_or_else(|| {
@@ -2019,7 +2097,7 @@ impl Settings {
     }
 
     pub(crate) fn apply_side_effects(&self) {
-        rf_win::dock::layout::set_radius(self.dock_corner_radius as f32);
+        rf_win::dock::layout::set_radius(if self.dock_bar { 0.0 } else { self.dock_corner_radius as f32 });
         rf_win::dock::preview::set_size(self.dock_preview_size.max(1) as f32 / 100.0);
         sync_name_index(self.name_index, &self.index_excluded, self.index_hard_drives);
         crate::i18n::set(self.language);
@@ -2058,6 +2136,7 @@ impl Settings {
         SCROLLBAR_ALWAYS.store(self.scrollbar_always, Ordering::Relaxed);
         // HyperGlass: the engine redraws every glass window once when the look changes, and does nothing for the same look again
         HG_SURFACE.store(self.hg_surface.min(100), Ordering::Relaxed);
+        DOCK_VEIL.store(self.dock_veil_effective(), Ordering::Relaxed);
         rf_win::glass::set_look(self.hyperglass_look());
         rf_win::glass::set_freeze_when_behind(self.hg_freeze_behind);
         gpui_windows::SMOOTH_SCROLL.store(self.smooth_scroll, Ordering::Relaxed);
@@ -2249,6 +2328,23 @@ pub fn update_live(cx: &mut App, f: impl FnOnce(&mut Settings)) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_dock_follows_the_material_of_appearance() {
+        let mut s = Settings::default();
+        s.backdrop = super::BackdropPref::Glass;
+        assert!(!s.dock_opaque_effective());
+        assert_eq!(s.dock_veil_effective(), 0);
+        s.backdrop = super::BackdropPref::Solid;
+        assert!(s.dock_opaque_effective(), "Solid: a solid dock");
+        s.backdrop = super::BackdropPref::Mica;
+        assert!(!s.dock_opaque_effective());
+        assert_eq!(s.dock_veil_effective(), 80);
+        s.backdrop = super::BackdropPref::Acrylic;
+        assert_eq!(s.dock_veil_effective(), 45);
+        s.dock_veil = 60;
+        assert_eq!(s.dock_veil_effective(), 60, "the Dock page can ask for more than the material does");
+    }
+
     #[test]
     fn the_dock_stays_on_the_graphics_card_unless_the_user_chose_the_software_renderer() {
         use super::{RendererPref as P, renderer_mode};
