@@ -897,6 +897,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Çubuğun yüksekliği", "Bar height"),
     ("Otomatik, yazıya göre", "Automatic, from the text"),
     ("Sekme satırı kadar", "As the tab row"),
+    ("Daha fazla yer imi", "More bookmarks"),
     ("Yer imleri çubuğunu gizle", "Hide the bookmarks bar"),
     ("Menüyü önceden hazırla", "Prepare the menu ahead"),
     ("İşaretçi bir öğenin üzerinde durunca menüsü arka planda hazırlanır; sağ tık onu hemen açar. Windows'un kabuk uzantıları sağ tıklanmayan öğeler için de çalışır.", "When the pointer rests on an item, its menu is built in the background, so that a right click opens it at once. Windows' shell extensions then run for items never right-clicked too."),
