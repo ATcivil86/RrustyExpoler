@@ -15129,5 +15129,11 @@
   "key": "Tüm klasörleri daralt",
   "tr": "Tüm klasörleri daralt",
   "en": "Collapse all folders"
+ },
+ {
+  "id": "6884cb15",
+  "key": "Varsayılan profil",
+  "tr": "Varsayılan profil",
+  "en": "Default profile"
  }
 ]

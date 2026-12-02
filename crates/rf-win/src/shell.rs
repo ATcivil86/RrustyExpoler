@@ -139,13 +139,27 @@ pub fn properties(path: &Path) -> anyhow::Result<()> {
     exec(path, Some("properties"), None)
 }
 
-/// Settings > Developer tools > "Terminal": the program "Open in Terminal" starts (issue 224). Empty: Windows Terminal, else PowerShell.
-static TERMINAL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// Settings > Developer tools > "Terminal": the program "Open in Terminal" starts (issue 224), and the Windows Terminal profile it
+/// opens with. Empty program: Windows Terminal, else PowerShell; empty profile: Windows Terminal's default one.
+static TERMINAL: std::sync::Mutex<(String, String)> = std::sync::Mutex::new((String::new(), String::new()));
 
 /// Sets the terminal [`open_terminal`] starts: a program's path or name (`cmd.exe`, `pwsh.exe`, `C:\Tools\Cmder\Cmder.exe`), or empty
-/// for the automatic one.
-pub fn set_terminal(program: &str) {
-    *TERMINAL.lock().unwrap_or_else(|e| e.into_inner()) = program.trim().trim_matches('"').to_string();
+/// for the automatic one; and the profile Windows Terminal opens with (its GUID or name, see [`crate::wt_profiles`]), used only when
+/// the program is Windows Terminal.
+pub fn set_terminal(program: &str, profile: &str) {
+    *TERMINAL.lock().unwrap_or_else(|e| e.into_inner()) = (program.trim().trim_matches('"').to_string(), profile.trim().to_string());
+}
+
+/// Whether a terminal program (its path or name) is Windows Terminal.
+pub fn is_windows_terminal(program: &str) -> bool {
+    let name = Path::new(program.trim().trim_matches('"')).file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    matches!(name.as_str(), "wt" | "wt.exe" | "windowsterminal" | "windowsterminal.exe")
+}
+
+/// `-p <profile>` for Windows Terminal, before its other arguments; nothing for the default profile. (`;` is escaped as in a folder:
+/// Windows Terminal splits its command line there.)
+fn wt_profile_args(profile: &str) -> Vec<String> {
+    if profile.is_empty() { Vec::new() } else { vec!["-p".into(), wt_escaped(profile)] }
 }
 
 /// The arguments that make a terminal `program` (its file name, lower case) start in `dir`, for the ones that do not take the folder
@@ -168,11 +182,12 @@ pub fn open_terminal(dir: &Path) -> anyhow::Result<()> {
 }
 
 fn open_terminal_here(dir: &Path) -> anyhow::Result<()> {
-    let chosen = TERMINAL.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let (chosen, profile) = TERMINAL.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if !chosen.is_empty() {
         let name = Path::new(&chosen).file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
         let name = if name.ends_with(".exe") || name.contains('.') { name } else { format!("{name}.exe") };
-        let args = terminal_dir_args(&name, &dir.to_string_lossy());
+        let mut args = if is_windows_terminal(&chosen) { wt_profile_args(&profile) } else { Vec::new() };
+        args.extend(terminal_dir_args(&name, &dir.to_string_lossy()));
         match std::process::Command::new(&chosen).args(&args).current_dir(dir).spawn() {
             Ok(_) => return Ok(()),
             // (a terminal that is gone: the automatic one rather than nothing)
@@ -248,9 +263,12 @@ fn open_terminal_admin_here(dir: &Path) -> anyhow::Result<()> {
     };
     // ERROR_CANCELLED: the user said no at the prompt (asking again with PowerShell would nag)
     let declined = |e: &windows::core::Error| e.code().0 as u32 == 0x8007_04C7;
+    // the profile chosen for Windows Terminal, when Windows Terminal is the terminal chosen
+    let (chosen, profile) = TERMINAL.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let profile = if is_windows_terminal(&chosen) { profile } else { String::new() };
     // (both by their full paths: see `windows_terminal`)
     let first = match windows_terminal() {
-        Some(wt) => run(&wt.to_string_lossy(), &terminal_args(dir)),
+        Some(wt) => run(&wt.to_string_lossy(), &terminal_args(dir, &profile)),
         None => Err(windows::core::Error::from(windows::Win32::Foundation::ERROR_FILE_NOT_FOUND.to_hresult())),
     };
     match first {
@@ -264,12 +282,13 @@ fn open_terminal_admin_here(dir: &Path) -> anyhow::Result<()> {
     }
 }
 
-/// `-d "C:\some dir"` for Windows Terminal. A trailing backslash would escape the closing
+/// `-d "C:\some dir"` for Windows Terminal, after `-p "profile"` when one is chosen. A trailing backslash would escape the closing
 /// quote (`"C:\"`), so it is doubled.
-fn terminal_args(dir: &Path) -> String {
+fn terminal_args(dir: &Path, profile: &str) -> String {
     let d = wt_escaped(&dir.to_string_lossy());
     let tail = if d.ends_with('\\') { "\\" } else { "" };
-    format!("-d \"{d}{tail}\"")
+    let profile = if profile.is_empty() { String::new() } else { format!("-p \"{}\" ", wt_escaped(&profile.replace('"', ""))) };
+    format!("{profile}-d \"{d}{tail}\"")
 }
 
 /// An elevated process starts in System32 whatever directory is asked for: PowerShell is told
@@ -350,9 +369,16 @@ mod tests {
 
     #[test]
     fn elevated_terminal_arguments() {
-        assert_eq!(super::terminal_args(Path::new(r"C:\Users\a b")), r#"-d "C:\Users\a b""#);
+        assert_eq!(super::terminal_args(Path::new(r"C:\Users\a b"), ""), r#"-d "C:\Users\a b""#);
         // a drive root: the backslash must not escape the closing quote
-        assert_eq!(super::terminal_args(Path::new(r"D:\")), r#"-d "D:\\""#);
+        assert_eq!(super::terminal_args(Path::new(r"D:\"), ""), r#"-d "D:\\""#);
+        // a Windows Terminal profile goes first; a quote cannot end its argument, its separator is escaped
+        assert_eq!(super::terminal_args(Path::new(r"C:\w"), "{2ece5bfe-50ed-5f3a-ab87-5cd4baafed2b}"), r#"-p "{2ece5bfe-50ed-5f3a-ab87-5cd4baafed2b}" -d "C:\w""#);
+        assert_eq!(super::terminal_args(Path::new(r"C:\w"), r#"My "odd";name"#), r#"-p "My odd\;name" -d "C:\w""#);
+        assert!(super::is_windows_terminal("wt.exe") && super::is_windows_terminal(r"C:\x\WindowsTerminal.exe") && super::is_windows_terminal("WT"));
+        assert!(!super::is_windows_terminal("pwsh.exe") && !super::is_windows_terminal(""));
+        assert_eq!(super::wt_profile_args("Git Bash"), ["-p", "Git Bash"]);
+        assert!(super::wt_profile_args("").is_empty());
         assert_eq!(super::powershell_args(Path::new(r"C:\it's")), r#"-NoExit -Command "Set-Location -LiteralPath 'C:\it''s'""#);
     }
 
@@ -366,7 +392,7 @@ mod tests {
             assert_eq!(super::ps_single_quoted(&q.to_string()), format!("{q}{q}"));
         }
         // Windows Terminal's separator is escaped
-        assert_eq!(super::terminal_args(Path::new(r"C:\a;b")), r#"-d "C:\a\;b""#);
+        assert_eq!(super::terminal_args(Path::new(r"C:\a;b"), ""), r#"-d "C:\a\;b""#);
         // and the programs are named by their full paths
         assert!(super::powershell().is_absolute());
         assert!(super::powershell().ends_with(r"WindowsPowerShell\v1.0\powershell.exe"));
