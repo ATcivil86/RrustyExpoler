@@ -195,6 +195,8 @@ enum Shortcuts {
                 return nil
             }
             guard let browser = window.windowController as? BrowserWindowController else { return event }
+            // Explicit swipe shortcuts are opt-in independently of default swipe navigation.
+            if combo.swipeX != nil, !AppSettings.swipeNavigation { return event }
             // AppKit numbers the first two side buttons 3 and 4 (zero-based).
             if combo.mouseButton == 3 || combo.swipeX == 1 {
                 browser.goBack(nil)
@@ -444,6 +446,11 @@ extension SettingsContent {
                 detail: String(localized: "Every menu command can have keys of its own. A shortcut changed here shows in the menu bar at once."),
                 icon: "keyboard",
                 control: .buttons([(String(localized: "Reset all"), { Shortcuts.overrides = [:] })])),
+            .card(
+                title: String(localized: "Enable macOS swipe navigation"),
+                detail: String(localized: "Swipe horizontally to go back or forward. Raw mouse side buttons and custom swipe shortcuts still work when this is off."),
+                icon: "move-horizontal",
+                control: .toggle(get: { AppSettings.swipeNavigation }, set: { AppSettings.swipeNavigation = $0 })),
         ] + rows
     }
 }

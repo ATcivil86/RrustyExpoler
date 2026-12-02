@@ -175,9 +175,9 @@ extension AppSettings {
         set { store(newValue, "openAfterExtract") }
     }
 
-    /// Two fingers swiped left or right on the trackpad go back and forward (issue 430).
+    /// Whether horizontal swipes navigate back and forward by default.
     static var swipeNavigation: Bool {
-        get { flag("swipeNavigation", true) }
+        get { flag("swipeNavigation", false) }
         set { store(newValue, "swipeNavigation") }
     }
 
