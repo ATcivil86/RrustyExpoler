@@ -4632,14 +4632,13 @@ impl Workspace {
             (b.len() <= 3 && b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic()).then(|| (b[0] as char).to_ascii_uppercase())
         });
         let windows_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
-        let (compact, text_percent) = {
+        let (compact, extra_compact, text_percent) = {
             let s = cx.global::<crate::settings::Settings>();
-            (s.sidebar_compact, s.sidebar_text_percent)
+            (s.sidebar_compact || s.sidebar_extra_compact, s.sidebar_extra_compact, s.sidebar_text_percent)
         };
         // the sidebar's own text size as a scale (1 when it follows the window's), for the text and the pin button beside it
         let text_scale = if text_percent == 0 { 1. } else { f32::from(text_percent.clamp(75, 125)) / 100. };
-        // (Explorer's measures: its navigation pane's rows 32 px apart; 8 px less in a compact sidebar)
-        let row_h = sidebar_row_height(if metrics && !rail { 32. } else if windows_theme || rail { 36. } else { 32. }, compact);
+        let row_h = sidebar_row_height(if metrics && !rail { 32. } else if windows_theme || rail { 36. } else { 32. }, compact, extra_compact);
         let pin_target = if pin_indicator && !rail && windows_theme {
             target.path().map(Path::to_path_buf)
         } else {
@@ -4653,7 +4652,7 @@ impl Workspace {
         let even = |v: f32| (v / 2.).round() * 2.;
         let pin_box = even(if metrics { 24. } else { 28. } * text_scale).min(row_h - if compact { 4. } else { 8. });
         let pin_gap = (row_h - pin_box) / 2.;
-        let pin_icon = even(16. * text_scale);
+        let pin_icon = even(16. * text_scale).min(if extra_compact { pin_box } else { f32::INFINITY });
         let pin_at_edge = pin_target.is_some();
         let pin_label = label.clone();
         let pin_id = id.clone();
@@ -4725,7 +4724,7 @@ impl Workspace {
             .when(fluent, |d| d.bg(p.selection).child(theme::selection_pill(p)))
             // while the row moves (the sidebar scrolls) the scene paints the pill itself: the engine's lens would trail the row
             .when(lens_key.is_some() && crate::glass::lens_phase(self.glass_hwnd, crate::glass::SLOT_SIDEBAR) != crate::glass::LensPhase::Rest, |d| {
-                d.child(crate::glass::lens_stand_in(p.dark, 32.))
+                d.child(crate::glass::lens_stand_in(p.dark, if extra_compact { row_h } else { 32. }))
             })
             .when_some(lens_key, |d, key| d.child(crate::glass::lens_probe(crate::glass::SLOT_SIDEBAR, key)))
             .when(!active, |d| d.hover(|s| s.bg(p.hover)))
@@ -4805,8 +4804,8 @@ impl Workspace {
                         .id((eject_id.clone(), "eject"))
                         .absolute()
                         .right(px(if windows_theme { 8. } else { 6. }))
-                        .top(px(4.))
-                        .size(px(24.))
+                        .top(px(if extra_compact { 0. } else { 4. }))
+                        .size(px(if extra_compact { row_h.min(24.) } else { 24. }))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -4925,7 +4924,8 @@ impl Workspace {
         let explorer_look = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
         // the compact sidebar (Settings > Appearance) also closes up the room under a section's divider and above its heading: the
         // heading's small grey text reads as farther off than it is, so the line keeps no room of its own under it
-        let compact = cx.global::<crate::settings::Settings>().sidebar_compact;
+        let extra_compact = cx.global::<crate::settings::Settings>().sidebar_extra_compact;
+        let compact = cx.global::<crate::settings::Settings>().sidebar_compact || extra_compact;
         let below_divider = if compact { px(0.) } else { px(8.) };
         let section_divider = if p.dark || self.glass_shown || theme::light_explorer_uses_material() {
             p.divider
@@ -4948,13 +4948,13 @@ impl Workspace {
         let classic_bar = explorer_look && !rail && sidebar_scrollable && rf_win::scrollbars::always_shown();
         let header = |t: &'static str| {
             if rail {
-                let d = div().mx_2().my_2().h(px(1.));
+                let d = div().mx_2().my(px(if extra_compact { 4. } else { 8. })).h(px(1.));
                 return if explorer_look { d.flex_shrink_0().bg(section_divider) } else { d.bg(p.divider) };
             }
             let d = div()
                 .px_2()
-                .pt(if compact { px(8.) } else { px(12.) })
-                .pb_1()
+                .pt(px(if extra_compact { 4. } else if compact { 8. } else { 12. }))
+                .pb(px(if extra_compact { 2. } else { 4. }))
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text_tertiary)
@@ -4977,7 +4977,7 @@ impl Workspace {
             .flex_1()
             .min_h_0()
             // (Explorer's measures: rows one under the other with no gap)
-            .when(!metrics || rail, |d| d.gap_0p5())
+            .when((!metrics || rail) && !extra_compact, |d| d.gap_0p5())
             .overflow_y_scroll()
             .track_scroll(&sidebar_scroll)
             // (the rail keeps no room for the scrollbar: on a strip 56 px wide those 20 px and the 8 on the right put the icons, the
@@ -5001,7 +5001,7 @@ impl Workspace {
         let mut head = v_flex()
             .id("sidebar-pins")
             .w_full()
-            .when(!metrics || rail, |d| d.gap_0p5())
+            .when((!metrics || rail) && !extra_compact, |d| d.gap_0p5())
             .when(explorer_look, |d| d.flex_shrink_0())
             // a bookmark dropped on the pinned folders is pinned too (it stays on the bookmarks bar)
             .on_drop(cx.listener(|this, d: &bookmarks_bar::BookmarkDrag, _, cx| this.pin_bookmark(d, cx)))
@@ -5025,7 +5025,7 @@ impl Workspace {
             &["user-home", "folder-home"],
         ));
         if !rail && explorer_look {
-            head = head.child(div().mx_2().mt_2().mb(below_divider).h(px(1.)).flex_shrink_0().bg(section_divider));
+            head = head.child(div().mx_2().mt(px(if extra_compact { 4. } else { 8. })).mb(below_divider).h(px(1.)).flex_shrink_0().bg(section_divider));
         }
         // Dropping folders on the header pins them at the end of the list (the way in while nothing is pinned yet); between the pins a
         // line shows where a dropped folder goes (`pin_insert`), so the header no longer turns into a "drop here to pin" row while
@@ -5129,7 +5129,7 @@ impl Workspace {
         }
         let pins_apart = self.shows_tree(rail) && !explorer_look;
         if explorer_look && !pins_apart {
-            head = head.child(div().mx_2().mt_2().mb(below_divider).h(px(1.)).flex_shrink_0().bg(section_divider));
+            head = head.child(div().mx_2().mt(px(if extra_compact { 4. } else { 8. })).mb(below_divider).h(px(1.)).flex_shrink_0().bg(section_divider));
         }
         let pins_top = if pins_apart {
             Some(
@@ -5319,7 +5319,7 @@ impl Workspace {
                 &[],
             ));
         }
-        col = col.child(div().h_2().when(explorer_look, |d| d.flex_shrink_0()));
+        col = col.child(div().h(px(if extra_compact { 4. } else { 8. })).when(explorer_look, |d| d.flex_shrink_0()));
         // HyperDownload's page, when the add-on is installed (above the Recycle Bin)
         if self.hd_installed && !hd_top {
             col = col.child(self.sidebar_item(
@@ -5714,9 +5714,9 @@ mod pin_insert_tests {
 /// The room the Explorer look's sidebar keeps at its right for the scrollbar's track.
 const SIDEBAR_BAR_ROOM: f32 = 20.;
 
-/// The least height of a sidebar row: the look's own (`base`), 8 px less when compact (Settings > Appearance, issue 266).
-fn sidebar_row_height(base: f32, compact: bool) -> f32 {
-    base - if compact { 8. } else { 0. }
+/// Keep existing densities unchanged unless the user chooses the extra compact option.
+fn sidebar_row_height(base: f32, compact: bool, extra_compact: bool) -> f32 {
+    base - if extra_compact { 12. } else if compact { 8. } else { 0. }
 }
 /// The icons-only sidebar, and the width below which a drag collapses to it.
 const RAIL_W: f32 = 56.;
