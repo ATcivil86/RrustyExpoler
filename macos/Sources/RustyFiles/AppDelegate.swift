@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setShowSystemFiles(show: AppSettings.showSystemFiles)
         Updater.start()
         GlobalHotKey.apply()
+        Shortcuts.installMouseMonitor()
         MountWatcher.start()
         // sizes and dates speak the interface's language ("bayt", decimal comma)
         setEnglish(on: !AppSettings.speaksTurkish)
