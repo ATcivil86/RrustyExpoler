@@ -2382,6 +2382,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     let hidden = s.sidebar_hidden.clone();
     let libs = s.show_libraries;
     let space = s.sidebar_drive_space;
+    let recycle_top = s.recycle_pinned_top;
     let (tree_on, tree_follow) = (s.sidebar_tree, s.sidebar_tree_follow);
     let pp = *p;
     v.push((AppearanceGroup::Sidebar, expander(
@@ -2420,6 +2421,9 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 sub(&pp, t!("Geri Dönüşüm Kutusu"), None, switch("sb-recycle-shown", &pp, shown("recycle"), {
                     let on = shown("recycle");
                     move |_, cx| settings::update(cx, |s| show_section(s, "recycle", !on))
+                })),
+                sub(&pp, t!("Geri Dönüşüm Kutusu'nu sabitlenenlerde göster"), Some(t!("Görünürken diğer bölümlerin altında değil, sabitlenen klasörlerin yanında görünür")), switch("sb-recycle-pinned", &pp, recycle_top, move |_, cx| {
+                    settings::update(cx, |s| s.recycle_pinned_top = !recycle_top)
                 })),
                 // the folder tree (crate::sidebar_tree)
                 sub(&pp, t!("Klasör ağacı"), Some(t!("Kenar çubuğunun altına, sürücüleri ve kullanıcı klasörünü açılıp kapanan bir ağaç olarak gösteren Klasörler bölümü ekler")), switch("sb-tree", &pp, tree_on, move |_, cx| {
