@@ -890,12 +890,21 @@ impl PropsView {
                 saved_web = Some(rf_win::internet_shortcut::save(&paths[0], shortcut, url).map_err(|e| named(&paths[0], &e))?);
             }
             if let Some(d) = &link {
-                // A shortcut in the Start menu of all users (ProgramData) needs an administrator; Windows answers "access denied"
-                // (0x80070005). Said plainly, as for a drive's label: we never elevate (issue 384).
-                rf_win::shortcut::save(&paths[0], d).map_err(|e| {
-                    let text = format!("{e:#}");
-                    if text.contains("0x80070005") { t!("Bu kısayolu değiştirmek yönetici izni ister").to_string() } else { named(&paths[0], &text) }
-                })?;
+                if let Err(e) = rf_win::shortcut::save(&paths[0], d) {
+                    if rf_win::shortcut::is_access_denied(&e) {
+                        let outcome = std::env::current_exe()
+                            .map(|exe| rf_win::shortcut::save_elevated(&exe, &paths[0], d))
+                            .unwrap_or(rf_win::shortcut::ElevateOutcome::Failed);
+                        match outcome {
+                            rf_win::shortcut::ElevateOutcome::Done => rf_win::shell::notify_updated(&paths[0]),
+                            rf_win::shortcut::ElevateOutcome::Declined | rf_win::shortcut::ElevateOutcome::Failed => {
+                                return Err(t!("Bu kısayolu değiştirmek yönetici izni ister").to_string());
+                            }
+                        }
+                    } else {
+                        return Err(named(&paths[0], &format!("{e:#}")));
+                    }
+                }
             }
             if let Some((was, now)) = &desc {
                 rf_win::props::set_editable(&paths[0], was, now).map_err(|e| named(&paths[0], &format!("{e:#}")))?;
