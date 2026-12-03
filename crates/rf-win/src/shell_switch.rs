@@ -1,5 +1,5 @@
-//! Settings › Advanced › "rustyfiles as the Windows shell" (experimental): the per-user Winlogon `Shell` value, which Windows reads at
-//! sign-in instead of starting Explorer. It names `rustyfiles-shellguard.exe`, the watchdog that starts rustyfiles' shell and gives the
+//! Settings › Advanced › "renandock as the Windows shell" (experimental): the per-user Winlogon `Shell` value, which Windows reads at
+//! sign-in instead of starting Explorer. It names `renandock-shellguard.exe`, the watchdog that starts renandock' shell and gives the
 //! user Explorer back when it cannot (a crash loop, Safe Mode, Shift held at sign-in: see rf-shellguard's `machine`).
 //!
 //! Only `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Shell` is written or deleted: one value of the user's own, no
@@ -11,10 +11,10 @@ use std::path::{Path, PathBuf};
 
 const WINLOGON: &str = r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
 
-/// The guard's file name, next to rustyfiles.exe in an installed copy.
-pub const GUARD_FILE: &str = "rustyfiles-shellguard.exe";
+/// The guard's file name, next to renandock.exe in an installed copy.
+pub const GUARD_FILE: &str = "renandock-shellguard.exe";
 
-/// The guard next to `exe` (rustyfiles.exe), when there is one: a build without it (a development build) cannot offer the switch.
+/// The guard next to `exe` (renandock.exe), when there is one: a build without it (a development build) cannot offer the switch.
 pub fn guard_next_to(exe: &Path) -> Option<PathBuf> {
     Some(exe.parent()?.join(GUARD_FILE)).filter(|g| g.is_file())
 }
@@ -60,10 +60,10 @@ mod tests {
 
     #[test]
     fn the_value_is_the_guard_in_quotes_and_is_recognised_either_way() {
-        let g = Path::new(r"C:\Users\Me\AppData\Local\rustyfiles\current\rustyfiles-shellguard.exe");
-        assert_eq!(value_for(g), r#""C:\Users\Me\AppData\Local\rustyfiles\current\rustyfiles-shellguard.exe""#);
+        let g = Path::new(r"C:\Users\Me\AppData\Local\renandock\current\renandock-shellguard.exe");
+        assert_eq!(value_for(g), r#""C:\Users\Me\AppData\Local\renandock\current\renandock-shellguard.exe""#);
         assert!(names_guard(&value_for(g), g));
-        assert!(names_guard(r"c:\users\me\appdata\local\rustyfiles\current\RUSTYFILES-SHELLGUARD.EXE", g));
+        assert!(names_guard(r"c:\users\me\appdata\local\renandock\current\RENANDOCK-SHELLGUARD.EXE", g));
         assert!(!names_guard("explorer.exe", g));
     }
 }

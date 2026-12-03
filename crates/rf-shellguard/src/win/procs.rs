@@ -136,7 +136,7 @@ fn shell_window_program() -> Option<String> {
 
 /// Starts Windows' `ShellAppRuntime.exe`, the host Store apps need to finish starting, which Explorer starts at sign-in.
 ///
-/// WHY (issue 771): with rustyfiles as the shell, Settings, the Store and Calculator came up as white splash screens (TWinUI
+/// WHY (issue 771): with renandock as the shell, Settings, the Store and Calculator came up as white splash screens (TWinUI
 /// `0x80040900`): their process starts in its AppContainer, but the activation is finished by the shell side that ShellAppRuntime
 /// provides. It must come BEFORE the host: started after it, the frames stayed on the splash screen. `Ok(false)`: not needed
 /// (Explorer or ShellAppRuntime already own the shell window) or not there (Windows 10, older builds). It waits at most 5 s for
@@ -230,7 +230,7 @@ impl Processes for RealProcesses {
         let ev = unsafe { CreateEventW(None, true, false, PCWSTR(name.as_ptr())) }.map_err(|e| format!("the ready event: {e}"))?;
         self.ready = Some(ev.0 as isize);
         let mut cmd = Command::new(&launch.exe);
-        cmd.args(&launch.args).env("RUSTYFILES_SHELL_READY_EVENT", &launch.ready_event).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.args(&launch.args).env("RENANDOCK_SHELL_READY_EVENT", &launch.ready_event).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         if self.no_window {
             cmd.creation_flags(CREATE_NO_WINDOW);
         }

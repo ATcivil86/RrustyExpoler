@@ -101,7 +101,7 @@ pub enum Row {
     /// How much the icons grow under the pointer: the one chosen is ticked.
     Magnify(DockMagnify),
     DockSettings,
-    /// rustyfiles ends: the main app, the dock, DirectLook (issue 410). Only while Explorer runs: without it the dock is the taskbar.
+    /// renandock ends: the main app, the dock, DirectLook (issue 410). Only while Explorer runs: without it the dock is the taskbar.
     Quit,
     Page(Page),
     Hide(Status),
@@ -548,7 +548,7 @@ impl MenuView {
             Row::Magnify(m) => crate::settings::update(cx, move |st| st.dock_magnify = m),
             Row::DockSettings => {
                 rf_win::look::win::allow_any_foreground();
-                super::actions::run_rustyfiles(vec!["--settings=dock".to_string()]);
+                super::actions::run_renandock(vec!["--settings=dock".to_string()]);
             }
             Row::Page(p) => super::panel_parts::open_uri(p.uri()),
             Row::Quit => {

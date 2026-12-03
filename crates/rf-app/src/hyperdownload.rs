@@ -1,6 +1,6 @@
-//! rustyfiles' side of HyperDownload, the download manager add-on (`addons.rs` installs it; its own repository is
-//! `gelenmedya/hyperdownload`). The add-on is a program of its own: rustyfiles starts it when a download is asked for (`serve`,
-//! with its data in rustyfiles' local data, so a portable copy or a test copy keeps it apart), finds its port and secret in its
+//! renandock' side of HyperDownload, the download manager add-on (`addons.rs` installs it; its own repository is
+//! `gelenmedya/hyperdownload`). The add-on is a program of its own: renandock starts it when a download is asked for (`serve`,
+//! with its data in renandock' local data, so a portable copy or a test copy keeps it apart), finds its port and secret in its
 //! `rpc.json`, and speaks aria2's JSON-RPC to it on 127.0.0.1. A download is a card of the Status Center, like a copy: its bytes, its
 //! speed, pause and cancel.
 
@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 
 pub const ID: &str = "hyperdownload";
 
-/// The message a second launch (`rustyfiles.exe --hd-follow=<gid>`, started by the add-on's browser host) sends to the running
-/// rustyfiles: show this download as a card of the Status Center.
+/// The message a second launch (`renandock.exe --hd-follow=<gid>`, started by the add-on's browser host) sends to the running
+/// renandock: show this download as a card of the Status Center.
 pub const FOLLOW_PREFIX: &str = "hd-follow:";
 
 /// The browser extension's id while it is loaded unpacked (from the key in its manifest); the stores' ids join it once it is published.
@@ -29,23 +29,23 @@ const HOST_KEYS: &[&str] = &[
 ];
 
 /// After the add-on is installed (and at each start of it): the browser host's files beside the program (`host.json`: this
-/// rustyfiles' data folder, the Downloads folder and its own exe, so that the host started by a browser finds the same running
+/// renandock' data folder, the Downloads folder and its own exe, so that the host started by a browser finds the same running
 /// program and shows its downloads here) and the browsers' registration of the host (current user's registry, its own keys only).
 pub fn register_host() {
     let (Some(exe), Some(data)) = (crate::addons::program(ID), data_dir()) else { return };
     let Some(dir) = exe.parent() else { return };
     let downloads = download_folder(&crate::settings::Settings::load()).unwrap_or_else(|| data.clone());
     let me = std::env::current_exe().ok();
-    let host = json!({ "data": data, "downloads": downloads, "rustyfiles": me });
+    let host = json!({ "data": data, "downloads": downloads, "renandock": me });
     let _ = std::fs::write(dir.join("host.json"), serde_json::to_vec_pretty(&host).unwrap_or_default());
     let origins: Vec<String> = EXTENSION_IDS.iter().map(|id| format!("chrome-extension://{id}/")).collect();
-    let manifest = json!({ "name": HOST_NAME, "description": "HyperDownload, the download manager of rustyfiles", "path": exe, "type": "stdio", "allowed_origins": origins });
+    let manifest = json!({ "name": HOST_NAME, "description": "HyperDownload, the download manager of renandock", "path": exe, "type": "stdio", "allowed_origins": origins });
     let manifest_path = dir.join("native-host.json");
     if std::fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest).unwrap_or_default()).is_err() {
         return;
     }
     // a copy with settings of its own (a test copy) never points the user's browsers at its add-on
-    if std::env::var_os("RUSTYFILES_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
+    if std::env::var_os("RENANDOCK_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
         return;
     }
     for key in HOST_KEYS {
@@ -68,7 +68,7 @@ pub fn register_host() {
 
 /// Before the add-on is removed: the browsers forget the host.
 pub fn unregister_host() {
-    if std::env::var_os("RUSTYFILES_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
+    if std::env::var_os("RENANDOCK_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
         return;
     }
     // the add-on's own entries first, while its program is still there (Firefox's host, "Open with", the magnet handler it set)
@@ -208,14 +208,14 @@ pub fn connect() -> Result<Rpc, Unavailable> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        // no console window; not tied to this process (it goes on with the downloads when rustyfiles closes)
+        // no console window; not tied to this process (it goes on with the downloads when renandock closes)
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
     }
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     // (the variables of a test copy are not handed on: the add-on has its own folders by its arguments)
-    cmd.env_remove("RUSTYFILES_CONFIG_DIR");
+    cmd.env_remove("RENANDOCK_CONFIG_DIR");
     cmd.spawn().map_err(|e| Unavailable::NoAnswer(format!("{}: {e}", exe.display())))?;
     let until = Instant::now() + Duration::from_secs(15);
     while Instant::now() < until {
@@ -230,11 +230,11 @@ pub fn connect() -> Result<Rpc, Unavailable> {
 /// Downloads in progress by their unfinished file (`<file>.hdpart`): the share done, for that file's icon in its folder.
 static PART_PROGRESS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<PathBuf, f32>>> = std::sync::LazyLock::new(Default::default);
 
-/// How far the download behind this unfinished file (`<file>.hdpart`) is, 0 to 1, while rustyfiles follows it.
+/// How far the download behind this unfinished file (`<file>.hdpart`) is, 0 to 1, while renandock follows it.
 pub fn part_progress(part: &Path) -> Option<f32> {
-    // (a debug build can be shown one without a download: `RUSTYFILES_TRY_PART=<file>.hdpart|0.4`)
+    // (a debug build can be shown one without a download: `RENANDOCK_TRY_PART=<file>.hdpart|0.4`)
     #[cfg(debug_assertions)]
-    if let Some((p, f)) = std::env::var("RUSTYFILES_TRY_PART").ok().as_deref().and_then(|v| v.rsplit_once('|'))
+    if let Some((p, f)) = std::env::var("RENANDOCK_TRY_PART").ok().as_deref().and_then(|v| v.rsplit_once('|'))
         && Path::new(p) == part
     {
         return f.parse().ok();
@@ -657,7 +657,7 @@ mod e2e {
         let tmp = std::env::temp_dir().join(format!("rf-hd-e2e-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(tmp.join("out")).unwrap();
-        unsafe { std::env::set_var("RUSTYFILES_CONFIG_DIR", tmp.join("cfg")) };
+        unsafe { std::env::set_var("RENANDOCK_CONFIG_DIR", tmp.join("cfg")) };
         // the add-on, installed as the Add-ons page does it
         use sha2::Digest;
         let sha: String = sha2::Sha256::digest(std::fs::read(&zip).unwrap()).iter().map(|b| format!("{b:02x}")).collect();
@@ -716,7 +716,7 @@ mod e2e {
         assert!(connect().is_ok());
         let _ = rpc.call("aria2.shutdown", vec![]);
         std::thread::sleep(Duration::from_millis(800));
-        unsafe { std::env::remove_var("RUSTYFILES_CONFIG_DIR") };
+        unsafe { std::env::remove_var("RENANDOCK_CONFIG_DIR") };
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

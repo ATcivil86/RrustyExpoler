@@ -886,3 +886,25 @@ fn single_monitor_parked_taskbar_recovers_lost_band_soon_and_then_at_most_once_p
     let answers = w.work_sets.len() - before;
     assert!((10..=16).contains(&answers), "{answers} answers in ten minutes");
 }
+
+#[test]
+fn fullscreen_on_a_secondary_only_keeps_the_primarys_work_area_and_leaves_the_rest_alone() {
+    // A video in full screen on the second monitor: Explorer recomputes the work areas, the primary's comes back whole and maximised
+    // windows there went under the dock until full screen ended (seen on 1.0.8).
+    let (mut c, mut w) = settled();
+    let held_a = work_a(&w);
+    assert_ne!(held_a, A, "the settled world holds the primary's work area");
+    w.fullscreen_active = true;
+    w.fullscreen_secondary_only = true;
+    w.monitors[0].work = A;
+    w.monitors[1].work = B;
+    let hides = w.count("hide:");
+    for _ in 0..70 {
+        w.now += 1_000;
+        c.tick(&mut w);
+        c.work_area_changed(&mut w);
+    }
+    assert_eq!(work_a(&w), held_a, "the primary's work area is set again");
+    assert_eq!(work_b(&w), B, "the monitor in full screen is left alone");
+    assert_eq!(w.count("hide:"), hides, "nothing is hidden again during full screen");
+}

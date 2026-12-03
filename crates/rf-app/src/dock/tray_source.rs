@@ -30,10 +30,10 @@
 //!   an icon in the overflow panel with the rectangle of its cell while the panel is open and of the chevron otherwise (what Explorer's
 //!   own overflow does). It is called again only when something moved.
 //!
-//! `RUSTYFILES_TRAY_FAKE=1` makes all five work on six invented icons (coloured squares with invented tips) so that the strip, the overflow
+//! `RENANDOCK_TRAY_FAKE=1` makes all five work on six invented icons (coloured squares with invented tips) so that the strip, the overflow
 //! panel, the tooltip, the reordering and the keyboard can be looked at with no tray host and no real program. Off unless set. Clicks on
 //! the invented icons are only logged (counts, never anything of a user's), except that a left click on the first one counts a message
-//! and so changes its tip and colour, which shows that an update from the host reaches the strip. `RUSTYFILES_TRAY_FAKE_FOCUS_MS=<n>`
+//! and so changes its tip and colour, which shows that an update from the host reaches the strip. `RENANDOCK_TRAY_FAKE_FOCUS_MS=<n>`
 //! (fake mode only) moves the keyboard to the strip `n` ms after the dock started, so that the keyboard can be tried before a key is
 //! wired to do it.
 
@@ -135,7 +135,7 @@ pub fn available() -> bool {
 }
 
 /// The icons now, or `None` when the tray host is off (or in log-only mode). Cheap: a copy of what `tray_feed`'s thread stored. The
-/// made-up source wins when `RUSTYFILES_TRAY_FAKE=1`.
+/// made-up source wins when `RENANDOCK_TRAY_FAKE=1`.
 pub fn snapshot() -> Option<TraySnapshot> {
     if fake::on() { Some(fake::snapshot()) } else { super::tray_feed::snapshot() }
 }
@@ -164,7 +164,7 @@ pub fn fake_focus_after_ms() -> Option<u64> {
     if !fake::on() {
         return None;
     }
-    std::env::var("RUSTYFILES_TRAY_FAKE_FOCUS_MS").ok().and_then(|v| v.trim().parse().ok())
+    std::env::var("RENANDOCK_TRAY_FAKE_FOCUS_MS").ok().and_then(|v| v.trim().parse().ok())
 }
 
 // ---------------------------------------------------------------- the made-up source
@@ -174,7 +174,7 @@ mod fake {
 
     pub fn on() -> bool {
         static ON: OnceLock<bool> = OnceLock::new();
-        *ON.get_or_init(|| std::env::var("RUSTYFILES_TRAY_FAKE").is_ok_and(|v| v.trim() == "1"))
+        *ON.get_or_init(|| std::env::var("RENANDOCK_TRAY_FAKE").is_ok_and(|v| v.trim() == "1"))
     }
 
     /// A 16 x 16 coloured square with rounded corners and a lighter top, so that two of them are told apart at a glance.
@@ -417,8 +417,8 @@ mod tests {
 
     #[test]
     fn without_the_switch_and_with_no_host_there_are_no_icons() {
-        // (the test run does not set RUSTYFILES_TRAY_FAKE, and no test attaches a host to the process's one feed)
-        if std::env::var_os("RUSTYFILES_TRAY_FAKE").is_none() {
+        // (the test run does not set RENANDOCK_TRAY_FAKE, and no test attaches a host to the process's one feed)
+        if std::env::var_os("RENANDOCK_TRAY_FAKE").is_none() {
             assert!(available(), "the strip is made, and follows the host when it comes");
             assert!(snapshot().is_none(), "no host: the island is what it was");
             assert!(subscribe(|| {}).is_some(), "a subscription works while the host is off");

@@ -1,7 +1,7 @@
 use gpui_kit::*;
 
 gpui_kit::actions!(
-    rustyfiles,
+    renandock,
     [
         GoBack,
         BackspaceBack,
@@ -148,7 +148,7 @@ pub fn bind_user(cx: &mut App) {
     let map = cx.global::<crate::settings::Settings>().keybindings.clone();
     let mut bindings = Vec::new();
     for (keys, action) in map {
-        let name = if action.contains("::") { action.clone() } else { format!("rustyfiles::{action}") };
+        let name = if action.contains("::") { action.clone() } else { format!("renandock::{action}") };
         match cx.build_action(&name, None) {
             Ok(a) => match KeyBinding::load(&keys, a, None, false, None, cx) {
                 Ok(b) => bindings.push(b),
@@ -170,7 +170,7 @@ fn bind_defaults(cx: &mut App, bindings: impl IntoIterator<Item = KeyBinding>) {
     cx.bind_keys(without_customized(bindings, &custom));
 }
 
-/// "rustyfiles::DuplicateItems" → "DuplicateItems" (settings.toml may hold either).
+/// "renandock::DuplicateItems" → "DuplicateItems" (settings.toml may hold either).
 fn short_name(action: &str) -> &str {
     action.rsplit("::").next().unwrap_or(action)
 }
@@ -196,7 +196,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("alt-right", GoForward, None),
         KeyBinding::new("alt-up", GoUp, None),
         KeyBinding::new("alt-home", GoHome, None),
-        // Backspace goes back only from the list itself (issue 171: "after deleting letters rustyfiles navigates up"): a text box
+        // Backspace goes back only from the list itself (issue 171: "after deleting letters renandock navigates up"): a text box
         // in the view (the rename box, the filter) passes Backspace on when its caret is at the start, and that went back
         KeyBinding::new("backspace", BackspaceBack, f),
         KeyBinding::new("f5", Refresh, None),
@@ -354,7 +354,7 @@ mod tests {
         // nothing customized: every built-in binding stays
         assert_eq!(without_customized(defaults(), &Default::default()).len(), 4);
         // settings.toml may name the action with or without its namespace; all of its built-in keys go
-        let custom = ["DuplicateItems".to_string(), short_name("rustyfiles::ZoomIn").to_string()].into_iter().collect();
+        let custom = ["DuplicateItems".to_string(), short_name("renandock::ZoomIn").to_string()].into_iter().collect();
         assert_eq!(names(without_customized(defaults(), &custom)), ["NewTab"]);
     }
 }

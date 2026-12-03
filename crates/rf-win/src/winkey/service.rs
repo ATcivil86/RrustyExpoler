@@ -286,7 +286,7 @@ impl<F: KeyFeed> KeyService<F> {
         }
     }
 
-    /// Win+E alone is taken (true), beside Explorer too, with no other setting needed: rustyfiles is the default file manager
+    /// Win+E alone is taken (true), beside Explorer too, with no other setting needed: renandock is the default file manager
     /// (issue 44). Call before [`set_wanted`](Self::set_wanted), which starts the hook for it.
     /// Win+1 .. Win+9 open the dock's apps (true): the dock stands in for Windows' taskbar. Works with the Windows key's layer.
     pub fn set_digits(&mut self, on: bool) {

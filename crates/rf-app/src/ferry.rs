@@ -1,9 +1,9 @@
-//! Ferry, the Windows side: sending files to rustyfiles on the network's other devices, and taking theirs. The network part is
+//! Ferry, the Windows side: sending files to renandock on the network's other devices, and taking theirs. The network part is
 //! `crates/rf-nearby` (shared with the macOS app); this is the service in the main process, the Status Center cards for the transfers,
 //! the small window that asks about an offer or a pairing code, the "Send with Ferry" menu and the Settings page.
 //!
 //! Off until the user turns it on (Settings > Ferry): it listens on a network port, and Windows' firewall may ask about that. It runs
-//! while rustyfiles runs (a window open, or in the notification area).
+//! while renandock runs (a window open, or in the notification area).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -490,7 +490,7 @@ fn texts(q: &Question) -> (String, Vec<String>, Option<String>, &'static str, &'
 /// Windows shows our toasts only for the installed app: its Start menu shortcut carries the AppUserModelID. A build from the source
 /// tree or the portable zip has none, and a toast would vanish without a word: those ask in the window.
 fn toasts_usable() -> bool {
-    dirs::data_dir().is_some_and(|d| d.join(r"Microsoft\Windows\Start Menu\Programs\rustyfiles.lnk").exists())
+    dirs::data_dir().is_some_and(|d| d.join(r"Microsoft\Windows\Start Menu\Programs\renandock.lnk").exists())
 }
 
 fn toast_question(q: &Question, cx: &App) -> bool {
@@ -847,7 +847,7 @@ pub(crate) fn page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         p,
         L::Send,
         t!("Ferry'yi kullan"),
-        Some(t!("Aynı ağdaki rustyfiles'lar birbirini bulur; dosyalar şifreli olarak doğrudan cihazdan cihaza gider, sunucu ya da hesap yok. Açınca Windows Güvenlik Duvarı rustyfiles'ın ağı kullanmasına izin vermenizi isteyebilir: özel ağlar için izin verin.")),
+        Some(t!("Aynı ağdaki RenanDock'lar birbirini bulur; dosyalar şifreli olarak doğrudan cihazdan cihaza gider, sunucu ya da hesap yok. Açınca Windows Güvenlik Duvarı RenanDock'ın ağı kullanmasına izin vermenizi isteyebilir: özel ağlar için izin verin.")),
         switch("ferry-on", p, on, move |_, cx| settings::update(cx, |s| s.ferry_enabled = !on)),
     )];
     if !on {
@@ -956,7 +956,7 @@ pub(crate) fn page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             p,
             L::Wifi,
             t!("Henüz cihaz yok"),
-            Some(t!("Diğer cihazda rustyfiles açık ve Ferry'si açık olmalı. İki cihaz henüz eşleşmediyse en az birinin görünürlüğü Herkes olmalı.")),
+            Some(t!("Diğer cihazda RenanDock açık ve Ferry'si açık olmalı. İki cihaz henüz eşleşmediyse en az birinin görünürlüğü Herkes olmalı.")),
             div().into_any_element(),
         ));
     }

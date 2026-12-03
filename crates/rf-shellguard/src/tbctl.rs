@@ -77,6 +77,9 @@ pub trait HideWorld {
     fn monitors(&mut self) -> Vec<MonitorGeom>;
     /// Explorer may park taskbars on other monitors while any display is in full screen.
     fn any_fullscreen(&mut self) -> bool { false }
+    /// Full screen on the primary monitor (the dock's). Full screen only on another monitor leaves the primary's work area ours to
+    /// hold: a video in full screen on a second monitor must not leave maximised windows under the dock.
+    fn fullscreen_on_primary(&mut self) -> bool { self.any_fullscreen() }
     /// Sets the session's work area for the monitor that holds `rect` (never stored: no profile update).
     fn set_work_area(&mut self, rect: [i32; 4]) -> Result<(), String>;
     /// Holds the work area of a monitor whose edge is ours while Explorer's taskbar is hidden: from `from` (what it has now) to `to`.
@@ -98,7 +101,7 @@ pub trait HideWorld {
     fn dock_give_back_edge(&mut self);
     fn load_state(&mut self) -> ShellStateFile;
     fn save_state(&mut self, f: &ShellStateFile) -> Result<(), String>;
-    /// Is `rustyfiles-shellguard.exe` where it is expected?
+    /// Is `renandock-shellguard.exe` where it is expected?
     fn guard_exists(&mut self) -> bool;
     /// Starts the guard for this host (creates the events, passes the host's process id). Does not wait.
     fn start_guard(&mut self) -> Result<(), String>;
@@ -446,11 +449,13 @@ impl Controller {
                 self.guard_failures = 0;
             }
         }
-        // Do not re-hide or take work areas while Explorer is handling full screen on ANY monitor.
+        // Do not re-hide or take work areas while Explorer is handling full screen on ANY monitor - except the primary's work area,
+        // held while the full screen is only on another monitor (see `hold_primary_beside_fullscreen`).
         if w.any_fullscreen() {
             if matches!(self.edge, Edge::Releasing { .. }) {
                 self.edge = Edge::Releasing { since_ms: w.now_ms() };
             }
+            self.hold_primary_beside_fullscreen(w);
             return;
         }
         // 2. Is there an Explorer taskbar at all? (Nothing is started for a session where there is none.)
@@ -519,7 +524,7 @@ impl Controller {
             // Looked for again only after a backoff: the file is not going to appear by itself.
             self.note_guard_failure(now);
             self.guard_fault = Some(Refusal::GuardMissing);
-            w.warn("taskbar: rustyfiles-shellguard.exe was not found; the taskbar stays");
+            w.warn("taskbar: renandock-shellguard.exe was not found; the taskbar stays");
             return Err(Refusal::GuardMissing);
         }
         if let Err(e) = w.start_guard() {
@@ -617,6 +622,7 @@ impl Controller {
             if matches!(self.edge, Edge::Releasing { .. }) {
                 self.edge = Edge::Releasing { since_ms: now };
             }
+            self.hold_primary_beside_fullscreen(w);
             return;
         }
         match self.edge {
@@ -746,11 +752,29 @@ impl Controller {
         self.held.iter().map(|(_, r)| *r).collect()
     }
 
+    /// Full screen on another monitor only: the edge is ours, so the primary's work area is set again when Explorer took it back (it
+    /// recomputes the work areas as a window goes full screen); every other monitor is left alone, as #777 wants.
+    fn hold_primary_beside_fullscreen(&mut self, w: &mut dyn HideWorld) {
+        if !self.want || self.hidden.is_empty() || !matches!(self.edge, Edge::Ours) || w.fullscreen_on_primary() {
+            return;
+        }
+        let now = w.now_ms();
+        let mons = w.monitors();
+        let Some(primary) = mons.iter().find(|m| m.primary).map(|m| m.id.clone()) else { return };
+        let plan = self.plan(&mons);
+        self.apply_changes(w, now, &plan, Some(&primary));
+    }
+
     fn set_changes(&mut self, w: &mut dyn HideWorld, now: u64, plan: &tbwork::EdgePlan) {
         if w.any_fullscreen() {
             return;
         }
-        let changes = plan.changes();
+        self.apply_changes(w, now, plan, None);
+    }
+
+    /// Sets what `plan` changes; with `only`, just that monitor's.
+    fn apply_changes(&mut self, w: &mut dyn HideWorld, now: u64, plan: &tbwork::EdgePlan, only: Option<&str>) {
+        let changes: Vec<_> = plan.changes().into_iter().filter(|c| only.is_none_or(|id| c.id == id)).collect();
         if changes.is_empty() {
             self.band_owed = false;
             return;

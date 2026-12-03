@@ -122,7 +122,7 @@ pub fn toggle_drive_place(path: PathBuf, cx: &mut gpui_kit::App) {
 /// How many recent items Home lists (14 until 1.0.2; the user: longer).
 const RECENT_SHOWN: usize = 30;
 
-/// The recent list of Home: Windows' own recent items, the files that came into Downloads lately, and what rustyfiles copied onto this
+/// The recent list of Home: Windows' own recent items, the files that came into Downloads lately, and what renandock copied onto this
 /// PC (issue 421: "show also files you've recently downloaded or copied to the PC, like many Android file managers do"), newest first.
 fn load_recent(limit: usize) -> Vec<Recent> {
     let mut all = windows_recent(limit);
@@ -240,7 +240,7 @@ mod arrived_tests {
     }
 }
 
-/// What rustyfiles copied onto this PC lately: the items that landed at the top of a copy's destination (`note_arrivals`), kept in
+/// What renandock copied onto this PC lately: the items that landed at the top of a copy's destination (`note_arrivals`), kept in
 /// `arrivals.json` of the settings folder, at most [`ARRIVALS_KEPT`].
 static ARRIVALS: std::sync::Mutex<Option<Vec<(PathBuf, i64)>>> = std::sync::Mutex::new(None);
 const ARRIVALS_KEPT: usize = 60;

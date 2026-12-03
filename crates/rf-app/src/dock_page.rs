@@ -393,8 +393,8 @@ pub(crate) fn entries() -> Vec<Entry> {
             Left,
             dock,
             L::Search,
-            t!("rustyfiles Başlat menüsünü kullan"),
-            Some(t!("Dock'taki logo ve arama alanı Windows'un Başlat menüsü yerine rustyfiles'ın kendi panelini açar. Kapalıyken Windows'un Başlat menüsü ve hızlı arama açılır.")),
+            t!("RenanDock Başlat menüsünü kullan"),
+            Some(t!("Dock'taki logo ve arama alanı Windows'un Başlat menüsü yerine RenanDock'ın kendi panelini açar. Kapalıyken Windows'un Başlat menüsü ve hızlı arama açılır.")),
             Control::Switch(|s| s.dock_own_start, |s, v| s.dock_own_start = v),
         ),
         e(
@@ -446,7 +446,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             dock,
             L::Pin,
             t!("Simge sağ tık menüsü"),
-            Some(t!("Dock'taki bir uygulamanın simgesine sağ tıklayınca rustyfiles'ın kendi menüsü açılır: uygulamanın adı, Dock'a sabitle / Dock'tan kaldır ve pencereleri kapat. Dock'un sabitleme listesi kendisinindir; Windows'un görev çubuğu sabitlerine yazılmaz.")),
+            Some(t!("Dock'taki bir uygulamanın simgesine sağ tıklayınca RenanDock'ın kendi menüsü açılır: uygulamanın adı, Dock'a sabitle / Dock'tan kaldır ve pencereleri kapat. Dock'un sabitleme listesi kendisinindir; Windows'un görev çubuğu sabitlerine yazılmaz.")),
             Control::Switch(|s| s.dock_app_menu, |s, v| s.dock_app_menu = v),
         ),
         e(
@@ -518,8 +518,8 @@ pub(crate) fn entries() -> Vec<Entry> {
             Right,
             dock,
             L::Volume2,
-            t!("rustyfiles denetim merkezini kullan"),
-            Some(t!("Dock'taki ağ ve ses simgeleri Windows'un hızlı ayarları yerine rustyfiles'ın panelini açar: ses, ağ, Bluetooth, şimdi çalan, parlaklık. Kapalıyken Windows'un hızlı ayarları açılır.")),
+            t!("RenanDock denetim merkezini kullan"),
+            Some(t!("Dock'taki ağ ve ses simgeleri Windows'un hızlı ayarları yerine RenanDock'ın panelini açar: ses, ağ, Bluetooth, şimdi çalan, parlaklık. Kapalıyken Windows'un hızlı ayarları açılır.")),
             Control::Switch(|s| s.dock_own_control_centre, |s, v| s.dock_own_control_centre = v),
         ),
         e(
@@ -528,8 +528,8 @@ pub(crate) fn entries() -> Vec<Entry> {
             Right,
             dock,
             L::Calendar,
-            t!("rustyfiles takvimini kullan"),
-            Some(t!("Dock'taki saate tıklayınca Windows'un takvimi yerine rustyfiles'ın paneli açılır: ay, hafta numarasız gün tablosu, saniyeli saat. Kapalıyken Windows'un bildirim merkezi ve takvimi açılır.")),
+            t!("RenanDock takvimini kullan"),
+            Some(t!("Dock'taki saate tıklayınca Windows'un takvimi yerine RenanDock'ın paneli açılır: ay, hafta numarasız gün tablosu, saniyeli saat. Kapalıyken Windows'un bildirim merkezi ve takvimi açılır.")),
             Control::Switch(|s| s.dock_own_calendar, |s, v| s.dock_own_calendar = v),
         ),
         e(
@@ -538,8 +538,8 @@ pub(crate) fn entries() -> Vec<Entry> {
             Right,
             dock,
             L::Bell,
-            t!("rustyfiles bildirim panelini kullan"),
-            Some(t!("Dock'taki zile tıklayınca Windows'un bildirim merkezi yerine rustyfiles'ın paneli açılır: diğer uygulamaların bildirimleri uygulamaya göre gruplanır, zilde bildirim varken küçük bir nokta görünür. Kapalıyken Windows'un bildirim merkezi açılır.")),
+            t!("RenanDock bildirim panelini kullan"),
+            Some(t!("Dock'taki zile tıklayınca Windows'un bildirim merkezi yerine RenanDock'ın paneli açılır: diğer uygulamaların bildirimleri uygulamaya göre gruplanır, zilde bildirim varken küçük bir nokta görünür. Kapalıyken Windows'un bildirim merkezi açılır.")),
             Control::Switch(|s| s.dock_own_notifications, |s, v| s.dock_own_notifications = v),
         ),
         e(

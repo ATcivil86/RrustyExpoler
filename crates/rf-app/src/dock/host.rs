@@ -14,7 +14,7 @@
 //! `monitor_work`, `island_window`, ...) answer for the ACTIVE monitor: the one whose island was pressed or hovered last, which an open
 //! panel keeps until it is gone ([`set_active`]).
 //!
-//! THE WINDOWS ARE BIGGER THAN THE GLASS. Each island's window holds its glass plus a transparent margin (a few px; room for the shadow only with `RUSTYFILES_DOCK_SHADOW=1`; for the middle
+//! THE WINDOWS ARE BIGGER THAN THE GLASS. Each island's window holds its glass plus a transparent margin (a few px; room for the shadow only with `RENANDOCK_DOCK_SHADOW=1`; for the middle
 //! island also headroom for the icons that grow out of the glass and room for the glass to widen). `layout::placements` works out
 //! both rectangles; the host keeps the result (`Dock::geo`) for the views, tells the glass engine where the glass is inside its window
 //! (`IslandGlass::set_shape`) and gives every window a REGION (`rf_win::dock::hit`) so that the margin lets the pointer through to
@@ -1649,7 +1649,7 @@ fn reload(cx: &mut App) {
 /// may be the one that writes the file. A host that only obeys the message then stays for good, with the switch off and Windows'
 /// taskbar hidden, and nothing short of Task Manager ends it. The settings file is what the switch IS, and the host reads it anyway
 /// (told to, and every 5 s by itself): when it says off, the host goes.
-/// A host that was STARTED with the switch off (by hand, `rustyfiles.exe --dock`, as the dock was tried before it had a switch) is
+/// A host that was STARTED with the switch off (by hand, `renandock.exe --dock`, as the dock was tried before it had a switch) is
 /// not stopped by a file that still says off: it stops once the switch has been on and goes off.
 pub fn switch_stops(was_on: bool, now_on: bool) -> bool {
     was_on && !now_on
@@ -1699,7 +1699,7 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
     fresh.apply_side_effects();
     let new = Prefs::of(&fresh);
     cx.set_global(fresh);
-    // the accent the user chose for rustyfiles is the dock's too: its colours are read again when it changed
+    // the accent the user chose for renandock is the dock's too: its colours are read again when it changed
     if let Some(env) = cx.try_global::<Env>()
         && env.accent != rf_win::accent::color()
     {
@@ -2120,7 +2120,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
     })
     .detach();
 
-    // messages from the main rustyfiles (and from a second `--dock`): stop, reload
+    // messages from the main renandock (and from a second `--dock`): stop, reload
     if let Some(mut messages) = messages {
         cx.spawn(async move |cx| {
             while let Some(line) = messages.next().await {
@@ -2194,7 +2194,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
     })
     .detach();
 
-    // the settings file, for edits made by hand or by a rustyfiles that could not reach us
+    // the settings file, for edits made by hand or by a renandock that could not reach us
     cx.spawn(async move |cx| {
         loop {
             cx.background_executor().timer(Duration::from_secs(5)).await;

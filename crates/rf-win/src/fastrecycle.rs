@@ -1,7 +1,7 @@
 //! Sending items to the Recycle Bin in one rename each, the way the bin stores them, instead of through the shell's engine.
 //!
 //! WHY: Windows' engine handles a folder file by file (it measures, checks and notes every one), so 20,000 files took 47 s in
-//! File Explorer and in rustyfiles alike, where another file manager (Arke) takes 0.2 s. On an NTFS drive the bin is a folder,
+//! File Explorer and in renandock alike, where another file manager (Arke) takes 0.2 s. On an NTFS drive the bin is a folder,
 //! `X:\$Recycle.Bin\<user's SID>`: a recycled item is the item itself renamed to `$R<6 characters><extension>` there, next to a
 //! small `$I<same>` file that says where it came from, when, and how big it is. A rename within the drive is one step for a whole
 //! folder. The items are then the bin's like any other: Explorer lists them, restores them, and empties them, and our own undo

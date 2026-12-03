@@ -15,12 +15,12 @@
 //! (`rf_win::winkey::shared`). A full-screen program in front stands the layer down too (`dock::is_fullscreen`, stamped with the beat).
 //!
 //! WIN+E, WIN+D AND WIN+SHIFT+S (same switch as the Windows key, `shell_win_key`): Explorer answers these chords, and without it they are
-//! dead. While the shell host runs with NO Explorer owning the shell window (`live::current()` is `Shell`), Win+E opens a rustyfiles
+//! dead. While the shell host runs with NO Explorer owning the shell window (`live::current()` is `Shell`), Win+E opens a renandock
 //! window (This PC / Home), Win+D shows the desktop (our Show Desktop, `rf_win::desktop::showdesktop`) and Win+Shift+S starts our own
 //! screen snip (`crate::snip`). Beside Explorer they are left to it (`combos_wanted`). The other Explorer chords stay untouched; the
 //! list is in docs/design/shell-keys.md.
 //!
-//! LOGGING. Lines say what was DECIDED ("start: toggled", "switcher: opened"), never a key code. `RUSTYFILES_KEYS_LOG_ONLY=1` makes
+//! LOGGING. Lines say what was DECIDED ("start: toggled", "switcher: opened"), never a key code. `RENANDOCK_KEYS_LOG_ONLY=1` makes
 //! the layer decide and log but swallow nothing, send nothing and open nothing: the first thing to try (the log says "would ...").
 //!
 //! The decision of what to do with a post is [`handle`], over the [`Actions`] trait; the tests drive it with a fake and with the real
@@ -41,8 +41,8 @@ use super::switcher::{self, Closing, OpenRequest};
 use crate::dock::parts::Part;
 use crate::settings::Settings;
 
-/// `RUSTYFILES_KEYS_LOG_ONLY=1`: decide and log, swallow nothing, send nothing, open nothing.
-pub const ENV_LOG_ONLY: &str = "RUSTYFILES_KEYS_LOG_ONLY";
+/// `RENANDOCK_KEYS_LOG_ONLY=1`: decide and log, swallow nothing, send nothing, open nothing.
+pub const ENV_LOG_ONLY: &str = "RENANDOCK_KEYS_LOG_ONLY";
 
 /// Whether the value of [`ENV_LOG_ONLY`] switches log-only mode on: exactly "1".
 pub fn log_only_from(value: Option<&str>) -> bool {
@@ -91,7 +91,7 @@ pub trait Actions {
     fn windows_start(&mut self);
     /// Opens the switcher for the opening numbered `seq`. False when it could not be opened.
     fn open_switcher(&mut self, scope: Scope, backwards: bool, seq: u16) -> bool;
-    /// Win+E: a rustyfiles file window.
+    /// Win+E: a renandock file window.
     fn open_files_window(&mut self);
     /// Win+D: our Show Desktop (minimizes the windows, or brings them back).
     fn show_desktop(&mut self);
@@ -247,7 +247,7 @@ impl Actions for GpuiActions<'_> {
 
     fn open_files_window(&mut self) {
         // in the file manager's own process: a window of its own, at the start place; in the dock: the program itself, as the dock's
-        // places do (the running rustyfiles takes it, none running starts one; "This PC" is a place we show ourselves, so this never
+        // places do (the running renandock takes it, none running starts one; "This PC" is a place we show ourselves, so this never
         // goes to Explorer)
         if ROLE.get() == Some(&Role::Main) {
             // With Settings › "Open folders from other programs in a new window" off, a window that is open takes it as a tab, as it
@@ -263,7 +263,7 @@ impl Actions for GpuiActions<'_> {
             }
             return;
         }
-        crate::dock::actions::run_rustyfiles(vec!["shell:MyComputerFolder".to_string()]);
+        crate::dock::actions::run_renandock(vec!["shell:MyComputerFolder".to_string()]);
     }
 
     fn show_desktop(&mut self) {
@@ -332,11 +332,11 @@ pub enum Role {
 
 static ROLE: std::sync::OnceLock<Role> = std::sync::OnceLock::new();
 
-/// Whether this process takes Win+E alone: rustyfiles is the default file manager, and (in the file manager's process) no dock runs.
+/// Whether this process takes Win+E alone: renandock is the default file manager, and (in the file manager's process) no dock runs.
 ///
 /// WHY (issue 44): Windows 11 26H2 and 25H2 are given a new Win+E path that starts File Explorer directly,
 /// without the registry key the default-file-manager setting writes (Directory Opus has the same trouble; their forum names a feature
-/// flag, 63202390). Catching the chord with the keyboard layer is what still works, as long as a rustyfiles process runs.
+/// flag, 63202390). Catching the chord with the keyboard layer is what still works, as long as a renandock process runs.
 pub fn win_e_wanted(role: Role, default_fm: bool, dock_enabled: bool) -> bool {
     default_fm && (role == Role::Dock || !dock_enabled)
 }
@@ -357,7 +357,7 @@ pub fn on_settings(cx: &mut App) {
     apply(cx, Role::Dock);
 }
 
-/// The file manager's process: takes Win+E while rustyfiles is the default file manager and no dock runs, and looks again every few
+/// The file manager's process: takes Win+E while renandock is the default file manager and no dock runs, and looks again every few
 /// seconds (the Settings switch writes the registry, not the settings file). Not for test copies.
 pub fn watch_main(cx: &mut App) {
     apply(cx, Role::Main);
@@ -419,7 +419,7 @@ fn apply(cx: &mut App, role: Role) {
             if win_e && !combos {
                 // (with Win+E taken for the default file manager, only the other two chords are left to Explorer)
                 line = line.replace("Win+E, Win+D and Win+Shift+S are left to Explorer", "Win+D and Win+Shift+S are left to Explorer");
-                line = if win || alt { format!("{line}; Win+E opens rustyfiles (the default file manager)") } else { "keys: ready - Win+E opens rustyfiles (the default file manager)".to_string() };
+                line = if win || alt { format!("{line}; Win+E opens renandock (the default file manager)") } else { "keys: ready - Win+E opens renandock (the default file manager)".to_string() };
             }
             if line != host.last_ready {
                 log::info!("{line}");
@@ -636,7 +636,7 @@ mod tests {
     fn windows_own_start_is_told_from_any_other_window_in_front() {
         assert!(is_windows_start("0x1a2b StartMenuExperienceHost.exe[4120] Windows.UI.Core.CoreWindow 'Başlat'"));
         assert!(is_windows_start("0x77 SearchHost.exe[991] Windows.UI.Core.CoreWindow 'Ara'"));
-        assert!(!is_windows_start("0x5 rustyfiles.exe[10] Zed::Window ''"));
+        assert!(!is_windows_start("0x5 renandock.exe[10] Zed::Window ''"));
         assert!(!is_windows_start("0x9 chrome.exe[7] Chrome_WidgetWin_1 'start menu experience host - Google'"), "a title does not make it Start");
         assert!(!is_windows_start("none"));
     }

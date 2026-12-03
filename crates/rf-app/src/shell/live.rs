@@ -8,8 +8,8 @@
 //! | the dock's band | needs no telling: `rf_win::dock::system` handles `TaskbarCreated` itself (registers the band again, `band.rs`) |
 //! | the desktop cover | places its windows again at once (bottom of the z-order without a shell desktop, directly above it with one) and reads the wallpaper by the route that fits: [`super::cover::shell_changed`] |
 //! | the media and volume keys | [`sync_keys`]: a hidden shell-hook window exists only while nobody owns the shell window |
-//! | the work area | [`sync_work_area`]: only with no shell, never beside Explorer; every monitor with a dock gets the monitor less its dock's band, and the islands stand on the screen's bottom edge (`RUSTYFILES_SET_WORKAREA=0` leaves the work area alone) |
-//! | minimized windows | [`sync_minimized`]: with no shell window at all, Windows is told to hide minimized windows (`ARW_HIDE`) as a shell does, instead of drawing them as small title bars at the bottom left; put back when the host ends; `RUSTYFILES_KEEP_MINIMIZED=1` leaves it alone |
+//! | the work area | [`sync_work_area`]: only with no shell, never beside Explorer; every monitor with a dock gets the monitor less its dock's band, and the islands stand on the screen's bottom edge (`RENANDOCK_SET_WORKAREA=0` leaves the work area alone) |
+//! | minimized windows | [`sync_minimized`]: with no shell window at all, Windows is told to hide minimized windows (`ARW_HIDE`) as a shell does, instead of drawing them as small title bars at the bottom left; put back when the host ends; `RENANDOCK_KEEP_MINIMIZED=1` leaves it alone |
 //!
 //! COST. With Explorer running and nothing changing this module does nothing at all: no thread, no window, no timer. A change costs one
 //! worker thread per part for as long as the part's work takes. Switches: the keys follow the shell window by themselves (they act only
@@ -32,7 +32,7 @@ use rf_win::shellhost::workarea::{Done, ShellState, SystemSetter, SystemShell, W
 use crate::settings::Settings;
 
 /// The environment variable that keeps the host from setting the work area itself when no shell is running (`0`).
-pub const ENV_WORK_AREA: &str = "RUSTYFILES_SET_WORKAREA";
+pub const ENV_WORK_AREA: &str = "RENANDOCK_SET_WORKAREA";
 
 /// Whether the host may set the work area with no shell: yes, unless the variable's value is exactly `0`.
 pub fn work_area_wanted(value: Option<&str>) -> bool {

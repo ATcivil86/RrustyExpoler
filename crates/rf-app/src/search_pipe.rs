@@ -1,6 +1,6 @@
-//! Files for the dock's search, from the running rustyfiles.
+//! Files for the dock's search, from the running renandock.
 //!
-//! The name index (every file name of every drive, tens of MB) is loaded by the main rustyfiles only; the dock process deliberately
+//! The name index (every file name of every drive, tens of MB) is loaded by the main renandock only; the dock process deliberately
 //! does not load it (`background::DOCK_PROCESS`). When the dock's search needs files it asks the main app over a pipe of its own
 //! (`<instance name>-search`, served by the main app next to its instance pipe), and the answer comes back over the dock's control
 //! pipe (these pipes are one-way, so there are two):
@@ -175,7 +175,7 @@ pub fn app_name() -> String {
     format!("{}-search", rf_win::single_instance::instance_name())
 }
 
-/// Asks the running main rustyfiles for files. False when none answers on its pipe (there is no main app, or one too old to know
+/// Asks the running main renandock for files. False when none answers on its pipe (there is no main app, or one too old to know
 /// this: the caller says so in the list instead). Blocks for a pipe write at most: a worker thread.
 pub fn ask(r: &Request) -> bool {
     rf_win::single_instance::send_to(&app_name(), &encode_request(r))
@@ -187,7 +187,7 @@ pub fn main_is_running() -> bool {
     ask(&Request { id: 0, query: String::new() })
 }
 
-/// `rustyfiles.exe --no-window`: the main app without a window, so that the file index is there for the dock's search. Started by the
+/// `renandock.exe --no-window`: the main app without a window, so that the file index is there for the dock's search. Started by the
 /// dock when the user chooses the row that offers it. A second one finds the first and greets it with [`START_MSG`] (which the app
 /// swallows) instead of opening a window.
 pub const START_ARG: &str = "--no-window";
@@ -197,7 +197,7 @@ pub const START_MSG: &str = "\u{1}no-window";
 /// does (`background::quit_all`, which stops the dock too).
 pub const QUIT_MSG: &str = "\u{1}quit";
 
-/// Tells the running main rustyfiles to quit. False when none answers (there is no main app).
+/// Tells the running main renandock to quit. False when none answers (there is no main app).
 pub fn ask_quit() -> bool {
     rf_win::single_instance::send_to(&app_name(), QUIT_MSG)
 }
@@ -232,7 +232,7 @@ pub fn touch() {
 pub enum Idle {
     /// Still wanted: look again later.
     Waiting,
-    /// A window has been opened in this process: it is an ordinary rustyfiles now and ends the ordinary way.
+    /// A window has been opened in this process: it is an ordinary renandock now and ends the ordinary way.
     Windowed,
     /// Nobody has asked for files for long enough and there is no window: end the process.
     Over,
@@ -248,7 +248,7 @@ pub fn idle_verdict(has_window: bool, idle_ms: u64) -> Idle {
     }
 }
 
-/// For `rustyfiles.exe --no-window`: no window, no tray icon and so no way for the user to close it, so it ends by itself after
+/// For `renandock.exe --no-window`: no window, no tray icon and so no way for the user to close it, so it ends by itself after
 /// ten minutes without a request for files (the dock starts it again when the user chooses that row). Stops watching as soon as a
 /// window opens in the process.
 pub fn watch_idle(cx: &mut gpui_kit::App) {
@@ -444,7 +444,7 @@ mod tests {
         assert_eq!(idle_verdict(false, 0), Idle::Waiting);
         assert_eq!(idle_verdict(false, IDLE_QUIT_MS - 1), Idle::Waiting);
         assert_eq!(idle_verdict(false, IDLE_QUIT_MS), Idle::Over);
-        // somebody opened a window in it: it is a normal rustyfiles now, however long ago the last search was
+        // somebody opened a window in it: it is a normal renandock now, however long ago the last search was
         assert_eq!(idle_verdict(true, IDLE_QUIT_MS * 5), Idle::Windowed);
         touch();
         assert!(now_ms().saturating_sub(LAST_ACTIVITY.load(Ordering::Relaxed)) < 5_000);

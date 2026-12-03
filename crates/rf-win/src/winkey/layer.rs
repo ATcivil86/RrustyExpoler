@@ -15,7 +15,7 @@
 //! 3. Alt, the Windows keys and the modifiers themselves are never swallowed, neither pressed nor released. Win+anything passes.
 //! 4. Events a program sent (injected) are ignored: the layer never answers its own mask key nor the dock's Start button.
 //! 5. When the switcher could not be opened the chord is given up at once: Alt+Tab goes to Windows until Alt is released.
-//! 6. LOG ONLY (`RUSTYFILES_KEYS_LOG_ONLY=1`): the layer decides and posts, so that the interface can log, but swallows nothing and
+//! 6. LOG ONLY (`RENANDOCK_KEYS_LOG_ONLY=1`): the layer decides and posts, so that the interface can log, but swallows nothing and
 //!    sends no mask key.
 //! 7. Stood down (or switched off) in the middle of a chord: the chord is closed and the interface is told (`Lost`) so that it closes
 //!    the switcher; the releases of what was swallowed are still swallowed.
@@ -860,7 +860,7 @@ mod tests {
         assert_eq!(r.mask.sent(), 2);
     }
 
-    /// rustyfiles is the default file manager and no other key setting is on (issue 44): Win+E alone is taken, the Windows key's tap and
+    /// renandock is the default file manager and no other key setting is on (issue 44): Win+E alone is taken, the Windows key's tap and
     /// the other chords stay Windows'.
     #[test]
     fn with_win_e_alone_only_win_e_is_taken_and_the_tap_and_win_d_stay_windows() {

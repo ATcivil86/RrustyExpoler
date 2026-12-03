@@ -1,5 +1,5 @@
 //! The gate in front of the parts that act. Starting the user's start-up programs and deleting RunOnce values is the job of the shell
-//! (when rustyfiles replaces Explorer, nobody else does it). Beside Explorer, Explorer has already done both, and doing it again
+//! (when renandock replaces Explorer, nobody else does it). Beside Explorer, Explorer has already done both, and doing it again
 //! would start every program twice and consume RunOnce jobs. So the real launcher and the real RunOnce store cannot be built
 //! without a [`ShellModeToken`], and the only way to get one is [`ShellModeToken::detect`], which says no while a real Explorer
 //! runs in this session.
@@ -61,21 +61,21 @@ mod tests {
 
     #[test]
     fn no_explorer_in_the_session_gives_a_token() {
-        let s = snap(&[r"C:\Windows\System32\sihost.exe", r"C:\x\rustyfiles.exe"], &[]);
+        let s = snap(&[r"C:\Windows\System32\sihost.exe", r"C:\x\renandock.exe"], &[]);
         assert!(ShellModeToken::check(&s, r"C:\Windows").is_ok());
     }
 
     #[test]
     fn the_windows_explorer_in_any_spelling_is_refused() {
         for p in [r"C:\Windows\explorer.exe", r"c:\WINDOWS\Explorer.EXE", r"C:/Windows//explorer.exe", r"\\?\C:\Windows\explorer.exe"] {
-            let s = snap(&[p, r"C:\x\rustyfiles.exe"], &[]);
+            let s = snap(&[p, r"C:\x\renandock.exe"], &[]);
             assert_eq!(ShellModeToken::check(&s, r"C:\Windows\").unwrap_err(), Refusal::ExplorerRunning, "{p}");
         }
     }
 
     #[test]
     fn an_explorer_whose_path_cannot_be_read_is_refused_by_its_name() {
-        let s = snap(&[r"C:\x\rustyfiles.exe"], &["Explorer.EXE"]);
+        let s = snap(&[r"C:\x\renandock.exe"], &["Explorer.EXE"]);
         assert_eq!(ShellModeToken::check(&s, r"C:\Windows").unwrap_err(), Refusal::ExplorerRunning);
     }
 

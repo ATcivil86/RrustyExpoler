@@ -13,7 +13,7 @@
 
 <p align="center"><sub>Esta es una traducción; la referencia es el <a href="README.md">README</a> en inglés.</sub></p>
 
-<img alt="rustyfiles: un gestor de archivos para Windows y macOS que nunca se congela. Escrito en Rust. Dibujado como una ventana de rustyfiles sobre una carpeta de 100,000 archivos, abierta en 105 ms" src="docs/readme/cover.png" width="100%">
+<img alt="renandock: un gestor de archivos para Windows y macOS que nunca se congela. Escrito en Rust. Dibujado como una ventana de renandock sobre una carpeta de 100,000 archivos, abierta en 105 ms" src="docs/readme/cover.png" width="100%">
 
 <p align="center">
   <b>Un gestor de archivos que nunca espera al disco.</b><br>
@@ -22,24 +22,24 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/gelenmedya/rustyfiles/releases/latest"><img alt="Última versión" src="https://img.shields.io/github/v/release/gelenmedya/rustyfiles?label=download&labelColor=232326&color=ff6a1a"></a>
-  <a href="https://github.com/gelenmedya/rustyfiles/releases"><img alt="Descargas" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgelenmedya%2Frustyfiles%2Fbadges%2Fdownloads.json"></a>
+  <a href="https://github.com/renanrmsantos14/renandock/releases/latest"><img alt="Última versión" src="https://img.shields.io/github/v/release/renanrmsantos14/renandock?label=download&labelColor=232326&color=ff6a1a"></a>
+  <a href="https://github.com/renanrmsantos14/renandock/releases"><img alt="Descargas" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgelenmedya%2Frenandock%2Fbadges%2Fdownloads.json"></a>
   <img alt="Windows 11, x64 y ARM64" src="https://img.shields.io/badge/Windows_11-x64_%7C_ARM64-3d3d44?labelColor=232326">
   <img alt="macOS 26 en Apple silicon e Intel, beta" src="https://img.shields.io/badge/macOS_26-Apple_silicon_and_Intel_(beta)-3d3d44?labelColor=232326">
-  <a href="https://github.com/gelenmedya/rustyfiles/releases/latest"><img alt="Cada versión se analiza en VirusTotal: los informes están enlazados al final de sus notas" src="https://img.shields.io/badge/VirusTotal-every_release_scanned-3d3d44?labelColor=232326"></a>
+  <a href="https://github.com/renanrmsantos14/renandock/releases/latest"><img alt="Cada versión se analiza en VirusTotal: los informes están enlazados al final de sus notas" src="https://img.shields.io/badge/VirusTotal-every_release_scanned-3d3d44?labelColor=232326"></a>
   <a href="LICENSE"><img alt="Licencia MIT" src="https://img.shields.io/badge/license-MIT-3d3d44?labelColor=232326"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-win-Setup.exe"><img alt="Descargar para Windows" src="https://img.shields.io/badge/Download_for_Windows-FF6A1A?style=for-the-badge&logo=windows11&logoColor=white"></a>
-  <a href="https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-mac.dmg"><img alt="Descargar para macOS (beta)" src="https://img.shields.io/badge/Download_for_macOS_(beta)-232326?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/renanrmsantos14/renandock/releases/latest/download/renandock-win-Setup.exe"><img alt="Descargar para Windows" src="https://img.shields.io/badge/Download_for_Windows-FF6A1A?style=for-the-badge&logo=windows11&logoColor=white"></a>
+  <a href="https://github.com/renanrmsantos14/renandock/releases/latest/download/renandock-mac.dmg"><img alt="Descargar para macOS (beta)" src="https://img.shields.io/badge/Download_for_macOS_(beta)-232326?style=for-the-badge&logo=apple&logoColor=white"></a>
   <br>
   <a href="https://rustyfiles.com"><img alt="Sitio web" src="https://img.shields.io/badge/rustyfiles.com-232326?style=flat-square&logo=googlechrome&logoColor=white"></a>
   <a href="https://discord.gg/K2banZ36zJ"><img alt="Únete al Discord" src="https://img.shields.io/badge/Discord-5865F2?style=flat-square&logo=discord&logoColor=white"></a>
   <a href="https://github.com/sponsors/gelenmedya"><img alt="Patrocinar en GitHub" src="https://img.shields.io/badge/Sponsor-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white"></a>
   <a href="https://www.buymeacoffee.com/ozerguzel"><img alt="Invítame a un café" src="https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=black"></a>
   <br>
-  <sub>Lo desarrolla una sola persona. Si rustyfiles se vuelve tu gestor de archivos de cada día, cualquier apoyo ayuda.</sub>
+  <sub>Lo desarrolla una sola persona. Si renandock se vuelve tu gestor de archivos de cada día, cualquier apoyo ayuda.</sub>
 </p>
 
 <table>
@@ -64,16 +64,16 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/projects-dark.png">
-  <img alt="rustyfiles mostrando una carpeta Proyectos en vista de detalles, con pestañas, una barra de ruta y carpetas fijadas en la barra lateral; la ventana es de cristal sobre el fondo de pantalla del escritorio" src="docs/readme/projects-light.png" width="100%">
+  <img alt="renandock mostrando una carpeta Proyectos en vista de detalles, con pestañas, una barra de ruta y carpetas fijadas en la barra lateral; la ventana es de cristal sobre el fondo de pantalla del escritorio" src="docs/readme/projects-light.png" width="100%">
 </picture>
 
 <sub>Windows, con el fondo experimental HyperGlass (Configuración › Apariencia). El predeterminado es Mica, como en el Explorador.</sub>
 
 ## Velocidad
 
-<img alt="Abrir carpetas: rustyfiles frente al Explorador de archivos, Files, Arke y Sigma" src="docs/readme/compare-speed.png" width="100%">
+<img alt="Abrir carpetas: renandock frente al Explorador de archivos, Files, Arke y Sigma" src="docs/readme/compare-speed.png" width="100%">
 
-Una carpeta de 100,000 archivos se abre en 105 ms mientras rustyfiles se ejecuta en segundo plano (Configuración › Avanzado), y en 211 ms
+Una carpeta de 100,000 archivos se abre en 105 ms mientras renandock se ejecuta en segundo plano (Configuración › Avanzado), y en 211 ms
 desde un inicio en frío de la app; el Explorador de archivos tarda 1.15 s. Las cifras provienen de la prueba de velocidad integrada en la app, Configuración › Prueba de velocidad, para que puedas comprobarlas en tu propio PC.
 
 <details>
@@ -81,9 +81,9 @@ desde un inicio en frío de la app; el Explorador de archivos tarda 1.15 s. Las 
 
 #### Abrir una carpeta
 
-Tiempo desde que se inicia la app hasta que la lista de la carpeta deja de moverse, en una ventana nueva. Mediana de tres ejecuciones tras un calentamiento; la carpeta y los programas ya están en la caché de archivos de Windows en todas las apps. «En segundo plano»: el proceso de la app ya estaba en ejecución, como lo mantienen por defecto rustyfiles, Arke y Files (rustyfiles: Configuración › Avanzado › Seguir ejecutándose en segundo plano al cerrar la ventana). «Desde cero»: no había ningún proceso de la app en ejecución.
+Tiempo desde que se inicia la app hasta que la lista de la carpeta deja de moverse, en una ventana nueva. Mediana de tres ejecuciones tras un calentamiento; la carpeta y los programas ya están en la caché de archivos de Windows en todas las apps. «En segundo plano»: el proceso de la app ya estaba en ejecución, como lo mantienen por defecto renandock, Arke y Files (renandock: Configuración › Avanzado › Seguir ejecutándose en segundo plano al cerrar la ventana). «Desde cero»: no había ningún proceso de la app en ejecución.
 
-| Carpeta | rustyfiles, en segundo plano | rustyfiles, desde cero | Explorador de archivos | [Files](https://files.community) (en segundo plano) | [Arke](https://github.com/Koimsurai/Arke), en segundo plano | Arke, desde cero | [Explorer++](https://explorerplusplus.com) | [Double Commander](https://doublecmd.sourceforge.io) |
+| Carpeta | renandock, en segundo plano | renandock, desde cero | Explorador de archivos | [Files](https://files.community) (en segundo plano) | [Arke](https://github.com/Koimsurai/Arke), en segundo plano | Arke, desde cero | [Explorer++](https://explorerplusplus.com) | [Double Commander](https://doublecmd.sourceforge.io) |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|
 | Carpeta vacía | **57 ms** | 198 ms | 973 ms | 471 ms | 95 ms | 348 ms | 494 ms | 544 ms |
 | 1,000 archivos | 96 ms | 209 ms | 1,147 ms | 1,444 ms | **76 ms** | 334 ms | 824 ms | 590 ms |
@@ -92,7 +92,7 @@ Tiempo desde que se inicia la app hasta que la lista de la carpeta deja de mover
 | 2,000 imágenes | 99 ms | 201 ms | 1,152 ms | 1,230 ms | **91 ms** | 352 ms | 839 ms | 548 ms |
 | Memoria tras listar 100,000 archivos | 52 MB | 62 MB | 87 MB | 301 MB | 51 MB | 64 MB | 226 MB | 140 MB |
 
-[Sigma File Manager](https://github.com/aleksey-hoffman/sigma-file-manager) se inicia en 346 ms; no se le puede indicar qué carpeta abrir, así que no tiene una fila propia. Medido en un equipo (Ryzen 7 9800X3D, 32 GB, SSD NVMe, Windows 11) el 2026-12-02 con rustyfiles 1.0.7, Files 4.3, Arke 0.11, Explorer++ y Double Commander (versiones actuales). La memoria es el conjunto de trabajo privado del proceso propio de la ventana (la cifra del Administrador de tareas); en las apps con varios procesos cuenta solo ese.
+[Sigma File Manager](https://github.com/aleksey-hoffman/sigma-file-manager) se inicia en 346 ms; no se le puede indicar qué carpeta abrir, así que no tiene una fila propia. Medido en un equipo (Ryzen 7 9800X3D, 32 GB, SSD NVMe, Windows 11) el 2026-12-02 con renandock 1.0.7, Files 4.3, Arke 0.11, Explorer++ y Double Commander (versiones actuales). La memoria es el conjunto de trabajo privado del proceso propio de la ventana (la cifra del Administrador de tareas); en las apps con varios procesos cuenta solo ese.
 
 #### Una carpeta de 100,000 archivos que no deja de cambiar
 
@@ -117,7 +117,7 @@ en una pantalla de 200 Hz:
 | Tiempo entre fotogramas | 3.3 ms | 5.3 ms | 9.9 ms | 17.3 ms |
 
 2,182 fotogramas en 7.7 s; un hueco más largo que un fotograma a 60 Hz. Mídelo tú mismo con
-`RUSTYFILES_TRACE_LIVE=1` y `RUST_LOG=warn,rf_app=info`, y registra los fotogramas con
+`RENANDOCK_TRACE_LIVE=1` y `RUST_LOG=warn,rf_app=info`, y registra los fotogramas con
 `GPUI_FRAME_LOG=frames.tsv`.
 
 #### Nueva pestaña en una ventana abierta
@@ -132,24 +132,24 @@ Cada pestaña adicional cuesta unos 3 MB de memoria (1 pestaña: ~32 MB, 25 pest
 
 #### Buscar por nombre de archivo
 
-rustyfiles mantiene un índice de nombres de las unidades locales y responde a las búsquedas desde él. Búsqueda de
+renandock mantiene un índice de nombres de las unidades locales y responde a las búsquedas desde él. Búsqueda de
 «rapor» en todas las subcarpetas de una carpeta de usuario con 3.6 millones de archivos y carpetas, medida hasta que
 los resultados en pantalla dejaron de cambiar:
 
 | | Tiempo |
 |---|--:|
-| rustyfiles 0.4 | **0.38 s** |
+| renandock 0.4 | **0.38 s** |
 | Explorador de archivos | 1.8 s (su más rápido de 4 ejecuciones; las demás tardaron 11–32 s) |
 
 El índice guarda cada nombre distinto una sola vez: una unidad con 4.8 millones de entradas pero 490 mil nombres distintos
-ocupa 61 MB. Un vigilante de carpetas lo mantiene al día mientras rustyfiles está abierto; entre ejecuciones, el diario de cambios
+ocupa 61 MB. Un vigilante de carpetas lo mantiene al día mientras renandock está abierto; entre ejecuciones, el diario de cambios
 de NTFS (leído sin derechos de administrador) indica qué carpetas cambiaron, así que un inicio solo las vuelve a listar: 0.2 s para C: aquí,
 donde un recorrido tarda 30 s. Quedan fuera los datos de aplicaciones, las cachés, `node_modules` y `.git`; una búsqueda
 iniciada dentro de uno de ellos recorre el disco:
 
 | `*.dll` en `C:\Windows` (342,492 elementos, 116,851 carpetas, con caché cargada) | Tiempo |
 |---|--:|
-| rustyfiles | **7.8 s** |
+| renandock | **7.8 s** |
 | `dir /s /b` | 53 s |
 | PowerShell `Get-ChildItem -Recurse` | 105 s |
 
@@ -179,22 +179,22 @@ Lectura de RAR con [rarchive](https://github.com/gelenmedya/rarchive), nuestro p
 
 #### Copiar
 
-<img alt="Copiar: rustyfiles frente al Explorador de archivos, robocopy, FastCopy y TeraCopy" src="docs/readme/copy-speed.png" width="100%">
+<img alt="Copiar: renandock frente al Explorador de archivos, robocopy, FastCopy y TeraCopy" src="docs/readme/copy-speed.png" width="100%">
 
 De un SSD NVMe a otro (C: a E:), cada herramienta hasta que indica que ha terminado, mediana de tres ejecuciones:
 
-|  | rustyfiles | Explorador de archivos / Files (motor de Windows) | robocopy /MT:16 | FastCopy 5.12 | TeraCopy |
+|  | renandock | Explorador de archivos / Files (motor de Windows) | robocopy /MT:16 | FastCopy 5.12 | TeraCopy |
 |---|--:|--:|--:|--:|--:|
 | 10,000 archivos pequeños (40 MB) | **1.0 s** | 17.0 s | **1.0 s** | 5.1 s | 5.3 s |
 | 150 fotos y clips (3.3 GB) | **0.70 s** | 1.32 s | 0.82 s | 0.98 s | 3.02 s |
 | Un archivo de 4.3 GB | 1.53 s | 1.92 s | 1.66 s | **1.35 s** | 3.41 s |
 | 10,000 archivos pequeños a un SSD sin DRAM (exFAT) | 3.9 s | 44.9 s | **2.0 s** | 32.5 s | 17.4 s |
 
-En un disco giratorio (también en una caja USB), rustyfiles copia un archivo a la vez, igual que el Explorador de archivos.
+En un disco giratorio (también en una caja USB), renandock copia un archivo a la vez, igual que el Explorador de archivos.
 
 #### Eliminar y extraer
 
-|  | rustyfiles | Motor de Windows (Explorador de archivos) |
+|  | renandock | Motor de Windows (Explorador de archivos) |
 |---|--:|--:|
 | 20,000 archivos a la Papelera de reciclaje | **0.03 s** | 2.7 s |
 | Extraer un ZIP de 10,000 archivos | **3.2 s** | 26.2 s |
@@ -224,7 +224,7 @@ columna a columna, como en el Explorador), elementos compactos como la vista com
 búsqueda, etiquetas de color, el Shelf, bibliotecas, recursos compartidos de red y FTP. Una columna de estado de Git.
 Tamaños de carpeta bajo demanda: haz clic en «Calcular tamaño»; se recuerdan al reiniciar y pueden mostrar el tamaño en disco.
 «Mostrar uso de disco» en una carpeta o unidad enumera lo que ocupa más espacio, del mayor al menor, junto a un mapa de árbol
-en el que puedes hacer clic para navegar. Las carpetas virtuales como Bibliotecas y Galería se abren en rustyfiles, y los
+en el que puedes hacer clic para navegar. Las carpetas virtuales como Bibliotecas y Galería se abren en renandock, y los
 dispositivos que Windows lista en Este equipo (teléfonos por USB o Phone Link) aparecen en Dispositivos en la página de Inicio.
 Las carpetas en la nube que Windows conoce (OneDrive, Proton Drive, Dropbox, MEGA y otras) están en la barra lateral.
 
@@ -240,8 +240,8 @@ la hace [rarchive](https://github.com/gelenmedya/rarchive), nuestro propio motor
 [en crates.io](https://crates.io/crates/rarchive)): descomprime un archivo WinRAR de 1.3 GB diez veces más rápido que UnRAR.
 
 **Windows.** Opcionalmente, el gestor de archivos predeterminado: las carpetas, <kbd>Win</kbd>+<kbd>E</kbd>, Este equipo y la
-Papelera de reciclaje se abren en rustyfiles. Opcionalmente, los cuadros Abrir, Guardar y Seleccionar carpeta de otras apps
-también se abren en rustyfiles (Configuración › Avanzado), y un botón de fijar allí guarda una carpeta de inicio para cada app.
+Papelera de reciclaje se abren en renandock. Opcionalmente, los cuadros Abrir, Guardar y Seleccionar carpeta de otras apps
+también se abren en renandock (Configuración › Avanzado), y un botón de fijar allí guarda una carpeta de inicio para cada app.
 Las imágenes y vídeos abiertos en Fotos u otra app de la Tienda llegan con su carpeta, así que sus botones Anterior y Siguiente
 funcionan. Las rutas `/select,` y `shell:` del Explorador funcionan. Mica, el modo oscuro y el color de énfasis del sistema.
 Cuando un juego o un render satura la GPU, el dibujo pasa a la CPU y vuelve sin parpadeos.
@@ -270,7 +270,7 @@ la interfaz en sí todavía no se refleja. Las correcciones son bienvenidas: cad
 
 </details>
 
-<img alt="rustyfiles mostrando una carpeta con los fondos de escritorio de Windows en vista de cuadrícula, uno de ellos seleccionado y mostrado en el panel de vista previa de la derecha, sobre el fondo HyperGlass" src="docs/readme/grid.png" width="100%">
+<img alt="renandock mostrando una carpeta con los fondos de escritorio de Windows en vista de cuadrícula, uno de ellos seleccionado y mostrado en el panel de vista previa de la derecha, sobre el fondo HyperGlass" src="docs/readme/grid.png" width="100%">
 
 ## DirectLook
 
@@ -281,7 +281,7 @@ también funciona en el Explorador y en el escritorio (Configuración › Direct
 
 ## Ferry
 
-Envía archivos y carpetas a rustyfiles en tus otros equipos de la misma red, igual que AirDrop:
+Envía archivos y carpetas a renandock en tus otros equipos de la misma red, igual que AirDrop:
 clic derecho › **Enviar con Ferry**. Desactivado hasta que lo actives en Configuración › Ferry.
 
 <img alt="Configuración › Ferry con dos dispositivos cercanos, un PC con Windows emparejado con su velocidad medida y un MacBook con una velocidad estimada; una notificación de Windows pregunta si aceptar archivos del MacBook, y la barra de estado muestra una transferencia al 61 por ciento" src="docs/readme/ferry.png" width="100%">
@@ -307,7 +307,7 @@ clic derecho › **Enviar con Ferry**. Desactivado hasta que lo actives en Confi
 
 ## HyperDownload
 
-El gestor de descargas propio de rustyfiles, un complemento: Configuración › Complementos › HyperDownload › **Instalar**. Un archivo
+El gestor de descargas propio de renandock, un complemento: Configuración › Complementos › HyperDownload › **Instalar**. Un archivo
 por muchas conexiones a la vez, pausado y reanudado donde se detuvo, torrents y enlaces magnet, una página de Descargas, y
 vídeos que se reproducen en DirectLook antes de terminar de descargarse. Es un programa aparte ([código fuente](https://github.com/gelenmedya/hyperdownload), MIT),
 que se descarga solo cuando haces clic en Instalar, se comprueba primero con su SHA-256 y se puede quitar en cualquier momento.
@@ -317,7 +317,7 @@ que se descarga solo cuando haces clic en Instalar, se comprueba primero con su 
 Desactivado por defecto y en fase temprana: construido y probado en un equipo con dos monitores. Espera asperezas y, por favor,
 cuéntanos lo que encuentres. El Explorador sigue ejecutándose por debajo; no se elimina ni se reemplaza nada de Windows en el disco.
 
-<img alt="Un escritorio con el Dock de rustyfiles abajo (tres islas: Inicio y búsqueda, las apps fijadas y en ejecución, la bandeja y el reloj), el panel Inicio del Dock abierto a la izquierda con apps fijadas y archivos recientes, HyperSearch en el centro con las apps encontradas para adobe, y el centro de control a la derecha con Wi-Fi, Bluetooth, Ethernet, la canción que suena, volumen y brillo" src="docs/readme/shell.png" width="100%">
+<img alt="Un escritorio con el Dock de renandock abajo (tres islas: Inicio y búsqueda, las apps fijadas y en ejecución, la bandeja y el reloj), el panel Inicio del Dock abierto a la izquierda con apps fijadas y archivos recientes, HyperSearch en el centro con las apps encontradas para adobe, y el centro de control a la derecha con Wi-Fi, Bluetooth, Ethernet, la canción que suena, volumen y brillo" src="docs/readme/shell.png" width="100%">
 
 <sub>Inicio, HyperSearch y el centro de control, juntos a partir de tres capturas del mismo escritorio (no se abren todos a la vez).</sub>
 
@@ -331,7 +331,7 @@ cuéntanos lo que encuentres. El Explorador sigue ejecutándose por debajo; no s
   previas de ventanas, los iconos de la bandeja, un centro de control y un panel de notificaciones. Mientras está activo, pulsar
   la tecla de Windows abre el Inicio del Dock, y <kbd>Alt</kbd>+<kbd>Tab</kbd> abre su selector. Desactiva el Dock y vuelven los
   de Windows.
-- **El escritorio** dibujado por rustyfiles llega con el Dock: tu fondo de pantalla e iconos, con una opción para las esquinas redondeadas.
+- **El escritorio** dibujado por renandock llega con el Dock: tu fondo de pantalla e iconos, con una opción para las esquinas redondeadas.
 - **Brillo para cada monitor.** Windows solo tiene un control deslizante para la pantalla propia de un portátil; el centro de control
   del Dock tiene uno para cada monitor. Los monitores externos se configuran por DDC/CI, que casi todos los monitores de escritorio
   de los últimos quince años hablan por DisplayPort, HDMI y DVI. Si un monitor no tiene control deslizante, comprueba que DDC/CI
@@ -349,15 +349,15 @@ Apple silicon e Intel, con macOS 26 (Tahoe). Se actualiza sola, igual que la app
 
 ## Instalación
 
-**Windows.** [Descargar rustyfiles-win-Setup.exe](https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-win-Setup.exe)
+**Windows.** [Descargar renandock-win-Setup.exe](https://github.com/renanrmsantos14/renandock/releases/latest/download/renandock-win-Setup.exe)
 (unos 50 MB) y ábrelo. Si Windows dice «Windows protegió su PC», haz clic en **Más información** y luego en
 **Ejecutar de todas formas**: el instalador todavía no tiene firma de código, y cada versión se analiza en
 [VirusTotal](https://www.virustotal.com) (los informes están enlazados al final de sus notas de versión).
-rustyfiles se abre solo y aparece en tu menú Inicio. No hace falta contraseña de administrador; las actualizaciones
+renandock se abre solo y aparece en tu menú Inicio. No hace falta contraseña de administrador; las actualizaciones
 se instalan en silencio en segundo plano.
 
-**macOS (beta).** [Descargar rustyfiles-mac.dmg](https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-mac.dmg),
-ábrelo y arrastra rustyfiles a Aplicaciones. Apple lo ha firmado y notarizado, así que se abre como cualquier otra app de Mac.
+**macOS (beta).** [Descargar renandock-mac.dmg](https://github.com/renanrmsantos14/renandock/releases/latest/download/renandock-mac.dmg),
+ábrelo y arrastra renandock a Aplicaciones. Apple lo ha firmado y notarizado, así que se abre como cualquier otra app de Mac.
 
 <details>
 <summary><b>Scoop, portátil, ARM64, gestor de archivos predeterminado, desinstalación</b></summary>
@@ -365,22 +365,22 @@ se instalan en silencio en segundo plano.
 **Con [Scoop](https://scoop.sh):**
 
 ```powershell
-scoop bucket add rustyfiles https://github.com/gelenmedya/scoop-rustyfiles
-scoop install rustyfiles/rustyfiles
+scoop bucket add renandock https://github.com/gelenmedya/scoop-renandock
+scoop install renandock/renandock
 ```
 
-**Portátil o ARM64:** un zip portátil y un instalador ARM64 (`rustyfiles-win-arm64-Setup.exe`) están
-en la página de [Versiones](https://github.com/gelenmedya/rustyfiles/releases). Se requiere Windows 11
+**Portátil o ARM64:** un zip portátil y un instalador ARM64 (`renandock-win-arm64-Setup.exe`) están
+en la página de [Versiones](https://github.com/renanrmsantos14/renandock/releases). Se requiere Windows 11
 (Windows 10 no está probado). Linux está previsto.
 
-**Carpetas y <kbd>Win</kbd>+<kbd>E</kbd> en rustyfiles:** activa Configuración › Avanzado › Establecer como
+**Carpetas y <kbd>Win</kbd>+<kbd>E</kbd> en renandock:** activa Configuración › Avanzado › Establecer como
 gestor de archivos predeterminado. Puedes desactivarlo en cualquier momento.
 
-**Desinstala** como cualquier app, desde Configuración de Windows › Aplicaciones. Todo lo que rustyfiles cambió vuelve al
+**Desinstala** como cualquier app, desde Configuración de Windows › Aplicaciones. Todo lo que renandock cambió vuelve al
 Explorador de archivos.
 
-**¿Fallan o se cierran los cuadros Abrir/Guardar de otras apps** después de que se eliminaran los archivos de rustyfiles sin
-desinstalar (un antivirus, una actualización rota)? Volver a iniciar rustyfiles lo arregla. Si ya no se inicia, este comando de
+**¿Fallan o se cierran los cuadros Abrir/Guardar de otras apps** después de que se eliminaran los archivos de renandock sin
+desinstalar (un antivirus, una actualización rota)? Volver a iniciar renandock lo arregla. Si ya no se inicia, este comando de
 PowerShell devuelve a todas las apps el cuadro de diálogo propio de Windows:
 
 ```powershell
@@ -396,14 +396,14 @@ Necesitas [Rust](https://rustup.rs) 1.95 o posterior y las Build Tools de Visual
 carga de trabajo «Desarrollo para el escritorio con C++» (una dependencia, zstd, compila código C).
 
 ```powershell
-git clone https://github.com/gelenmedya/rustyfiles
-cd rustyfiles
+git clone https://github.com/renanrmsantos14/renandock
+cd renandock
 .\scripts\install.ps1            # builds, then installs for your user
 .\scripts\install.ps1 -Default   # also makes it the default file manager
 .\scripts\install.ps1 -Uninstall
 ```
 
-`cargo run --release -p rf-app --bin rustyfiles` la inicia sin instalarla. La app de macOS vive en `macos/` y
+`cargo run --release -p rf-app --bin renandock` la inicia sin instalarla. La app de macOS vive en `macos/` y
 `crates/rf-mac`, fuera del espacio de trabajo de Windows.
 
 </details>
@@ -442,7 +442,7 @@ Cada atajo se puede cambiar en Configuración › Acciones: haz clic en un coman
 
 | Crate | Qué contiene |
 |---|---|
-| `crates/rf-app` | La interfaz de Windows, y sus dos programas: `rustyfiles` y `directlook` (`src/look/`) |
+| `crates/rf-app` | La interfaz de Windows, y sus dos programas: `renandock` y `directlook` (`src/look/`) |
 | `crates/rf-win` | Integración con Windows y con el shell, el motor de operaciones de archivos |
 | `crates/rf-core` | El modelo compartido por ambas plataformas: ubicaciones, historial, entradas, formatos |
 | `crates/rf-archive` | Operaciones de archivos comprimidos: explorar, extraer, crear, editar |
@@ -462,14 +462,14 @@ capa de Windows es una bifurcación que añade el cambio GPU/CPU:
 
 | Variable | Efecto |
 |---|---|
-| `RUSTYFILES_RENDERER` = `gpu`, `cpu` o `auto` | Forzar dónde se dibuja la ventana |
-| `RUSTYFILES_CONFIG_DIR` = carpeta | Guardar la configuración en otra carpeta (uso portátil) |
-| `RUSTYFILES_MULTI_INSTANCE=1` | Permitir varias copias a la vez (pruebas) |
-| `RUSTYFILES_FRAME_LOG=1` | Registrar los tiempos de fotograma |
-| `RUSTYFILES_LOOK_TRACE=1` | Registrar los tiempos de DirectLook en stderr |
-| `RUSTYFILES_MUTE=1` | DirectLook reproduce sin sonido (pruebas) |
+| `RENANDOCK_RENDERER` = `gpu`, `cpu` o `auto` | Forzar dónde se dibuja la ventana |
+| `RENANDOCK_CONFIG_DIR` = carpeta | Guardar la configuración en otra carpeta (uso portátil) |
+| `RENANDOCK_MULTI_INSTANCE=1` | Permitir varias copias a la vez (pruebas) |
+| `RENANDOCK_FRAME_LOG=1` | Registrar los tiempos de fotograma |
+| `RENANDOCK_LOOK_TRACE=1` | Registrar los tiempos de DirectLook en stderr |
+| `RENANDOCK_MUTE=1` | DirectLook reproduce sin sonido (pruebas) |
 
-La configuración se guarda en `%APPDATA%\rustyfiles\settings.toml`, y la de DirectLook en `directlook.toml`,
+La configuración se guarda en `%APPDATA%\renandock\settings.toml`, y la de DirectLook en `directlook.toml`,
 junto a él.
 
 </details>
@@ -477,7 +477,7 @@ junto a él.
 <details>
 <summary><b>Cómo se hace</b></summary>
 
-rustyfiles está escrito con herramientas de programación con IA, y no es ningún secreto. Una persona decide qué se construye
+renandock está escrito con herramientas de programación con IA, y no es ningún secreto. Una persona decide qué se construye
 y cómo debe comportarse, prueba cada cambio en un PC real (dos monitores, trabajo diario) y descarta lo que no se sostiene.
 La IA escribe gran parte del código; no decide qué se publica.
 
@@ -492,39 +492,39 @@ Lo que mantiene esto honesto:
 
 Por qué Rust: un gestor de archivos tiene que seguir siendo rápido con 100,000 archivos en una carpeta y nunca puede perder
 los datos de nadie. Rust da velocidad sin recolector de basura y descarta familias enteras de fallos antes de publicarse.
-rustyfiles es una app nueva escrita desde cero, no una reescritura del Explorador; funciona junto al Explorador
+renandock es una app nueva escrita desde cero, no una reescritura del Explorador; funciona junto al Explorador
 y no cambia nada de Windows en el disco.
 
 </details>
 
 ## Estado
 
-rustyfiles es joven, y su autor lo usa cada día en lugar del Explorador. La app de macOS es una primera beta sobre el mismo
+renandock es joven, y su autor lo usa cada día en lugar del Explorador. La app de macOS es una primera beta sobre el mismo
 núcleo, y Linux llegará después. Los informes de errores y las pull requests son bienvenidos.
 
 ## Publicado en
 
-- [AlternativeTo](https://alternativeto.net/software/rustyfiles/about/), como alternativa al Explorador de archivos
+- [AlternativeTo](https://alternativeto.net/software/renandock/about/), como alternativa al Explorador de archivos
 - [Awesome GPUI](https://github.com/zed-industries/awesome-gpui#productivity), en la sección Productivity
 - [Awesome Rust](https://github.com/rust-unofficial/awesome-rust#file-manager), en la sección de gestores de archivos
 - [Scoop](https://scoop.sh), desde su propio bucket (ver [Instalación](#instalación))
 
 ## Patrocinadores
 
-rustyfiles es gratuito y lo seguirá siendo. Estas personas apoyan su desarrollo en [GitHub Sponsors](https://github.com/sponsors/gelenmedya) y [Buy Me a Coffee](https://buymeacoffee.com/ozerguzel). ¡Gracias!
+renandock es gratuito y lo seguirá siendo. Estas personas apoyan su desarrollo en [GitHub Sponsors](https://github.com/sponsors/gelenmedya) y [Buy Me a Coffee](https://buymeacoffee.com/ozerguzel). ¡Gracias!
 
 - [mul0095](https://github.com/mul0095)
 
 ## Agradecimientos
 
-rustyfiles se apoya en el trabajo de otras personas, y tomó prestadas muchas ideas en el camino.
+renandock se apoya en el trabajo de otras personas, y tomó prestadas muchas ideas en el camino.
 
 [Files](https://github.com/files-community/Files) mostró cómo puede ser un gestor de archivos moderno para Windows. Su
 conjunto de funciones fue nuestra lista de verificación, su configuración y su disposición dieron forma a las nuestras, y su
 enfoque para reemplazar al Explorador como gestor de archivos predeterminado guio el nuestro. Gracias a la comunidad de Files.
 
 [GPUI](https://gpui.rs), el framework de interfaz del editor [Zed](https://github.com/zed-industries/zed), dibuja cada píxel
-de rustyfiles en Windows en la GPU y hace posible una ventana tan rápida. Gracias al equipo de Zed por crearlo y compartirlo,
+de renandock en Windows en la GPU y hace posible una ventana tan rápida. Gracias al equipo de Zed por crearlo y compartirlo,
 y a [Longbridge](https://github.com/longbridge/gpui-kit) por gpui-kit, los componentes sobre los que construimos.
 
 DirectLook sigue la idea de Quick Look de macOS, y [QuickLook](https://github.com/QL-Win/QuickLook) de Paddy Xu, que lo llevó

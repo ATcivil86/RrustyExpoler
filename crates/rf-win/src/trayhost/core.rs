@@ -47,7 +47,7 @@ pub struct CoreConfig {
     /// are passed on to Explorer like everything else. The packing is UNVERIFIED (two sources disagree, probe P6 settles it), and a
     /// wrong answer would put a program's flyout in the wrong place, which is worse than Explorer's answer.
     pub rect_packing: Option<RectPacking>,
-    /// For a comparison run only (`RUSTYFILES_TRAY_ANSWER_AS_EXPLORER=1`): pass Explorer's NO to a first add back to the program,
+    /// For a comparison run only (`RENANDOCK_TRAY_ANSWER_AS_EXPLORER=1`): pass Explorer's NO to a first add back to the program,
     /// as the host did until 0.8.0. See `on_copydata` for why the host answers yes; the counter `set_versions` of two runs, one
     /// with this and one without, shows how many running programs set their icon's version only after an add that worked.
     pub answer_first_add_as_explorer: bool,

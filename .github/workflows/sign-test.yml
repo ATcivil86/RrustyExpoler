@@ -21,7 +21,7 @@ jobs:
     runs-on: windows-latest
     env:
       SIGNPATH_ORGANIZATION_ID: 20e56ca1-e084-442d-95a5-748dbdfdc22c
-      SIGNPATH_PROJECT: rustyfiles
+      SIGNPATH_PROJECT: renandock
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -37,15 +37,15 @@ jobs:
         shell: pwsh
         # (the version the files carry: the workspace's, as the release tag would say it)
         run: |
-          $v = (Get-Item target/release/rustyfiles.exe).VersionInfo.ProductVersion
+          $v = (Get-Item target/release/renandock.exe).VersionInfo.ProductVersion
           "version=$v" | Out-File -Append $env:GITHUB_OUTPUT
       - name: Stage binaries for signing
         shell: pwsh
         run: |
           New-Item -ItemType Directory unsigned-binaries/x64, unsigned-binaries/arm64 -Force | Out-Null
           $a = 'target/aarch64-pc-windows-msvc/release'
-          Copy-Item target/release/rustyfiles.exe, target/release/directlook.exe, target/release/rustyfiles-shellguard.exe, target/release/rustyfiles_dialog.dll unsigned-binaries/x64
-          Copy-Item "$a/rustyfiles.exe", "$a/directlook.exe", "$a/rustyfiles-shellguard.exe", "$a/rustyfiles_dialog.dll" unsigned-binaries/arm64
+          Copy-Item target/release/renandock.exe, target/release/directlook.exe, target/release/renandock-shellguard.exe, target/release/renandock_dialog.dll unsigned-binaries/x64
+          Copy-Item "$a/renandock.exe", "$a/directlook.exe", "$a/renandock-shellguard.exe", "$a/renandock_dialog.dll" unsigned-binaries/arm64
       - name: Upload binaries for signing
         id: unsigned-binaries
         # v7.0.2, pinned to its commit

@@ -142,7 +142,7 @@ pub fn watch(poll: Duration, callback: impl Fn(&Snapshot) + Send + 'static) -> W
     }
 }
 
-/// The made-up reading of `RUSTYFILES_TOASTS_FAKE`.
+/// The made-up reading of `RENANDOCK_TOASTS_FAKE`.
 fn fake_snapshot(f: Fake, list: &[Toast]) -> Snapshot {
     match f {
         Fake::Many | Fake::Arriving => Snapshot { access: Access::Granted, toasts: list.to_vec(), remove_refused: false },

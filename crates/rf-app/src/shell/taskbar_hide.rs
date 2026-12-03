@@ -154,7 +154,7 @@ fn stale_check() {
     let Some(dir) = state_dir() else { return };
     let spawned = std::thread::Builder::new().name("taskbar-stale-check".into()).spawn(move || {
         // Explorer's auto-hide, turned on while the hide was wanted, goes back to the user's value (the hide was turned off while
-        // rustyfiles was not running)
+        // renandock was not running)
         rf_win::taskbar_autohide::release(&dir);
         if !taskbar_hide::stale_record_present(&dir) {
             return;
@@ -180,7 +180,7 @@ fn start(cx: &mut App) {
     // The bottom edge waits for the dock's word: a hider that starts before the dock has said what its band is would give the whole
     // monitor to maximised windows over the dock and set the work area a second time when the band arrives.
     let band = current_band();
-    // Explorer's own auto-hide too, so that at the next sign-in its taskbar is out of sight before rustyfiles has started
+    // Explorer's own auto-hide too, so that at the next sign-in its taskbar is out of sight before renandock has started
     // (`rf_win::taskbar_autohide`; a message to Explorer, so off the interface thread)
     let dir = state_dir.clone();
     let _ = std::thread::Builder::new().name("taskbar-autohide".into()).spawn(move || rf_win::taskbar_autohide::engage(&dir));
@@ -316,7 +316,7 @@ mod tests {
         let code: String = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
         let before_tests = &code[..code.find("#[cfg(test)]").unwrap()];
         assert!(!before_tests.contains("env::var"), "the switch is the switch: no variable decides the work area any more");
-        assert!(!before_tests.contains("RUSTYFILES_TASKBAR_WORKAREA"));
+        assert!(!before_tests.contains("RENANDOCK_TASKBAR_WORKAREA"));
     }
 
     #[test]

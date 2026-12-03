@@ -406,7 +406,7 @@ pub fn list_inside(archive: &Path, inner: &Path) -> anyhow::Result<Vec<Entry>> {
 
 /// Where items opened or copied out of archives are extracted.
 pub(crate) fn temp_root() -> PathBuf {
-    std::env::temp_dir().join("rustyfiles-arsiv")
+    std::env::temp_dir().join("renandock-arsiv")
 }
 
 /// Extracts the given items (paths inside archives) into a new temp folder per archive and
@@ -615,7 +615,7 @@ pub enum PaneCopy {
 
 /// The rule for a member of `size` bytes.
 ///
-/// WHY (rustyfiles Discord, 2026-11-24: "large image files (>64MB) inside archives" showed in DirectLook and not in the pane): the
+/// WHY (renandock Discord, 2026-11-24: "large image files (>64MB) inside archives" showed in DirectLook and not in the pane): the
 /// pane took nothing over 64 MB, so that arrow-keying through an archive did not decode every big member on the way. Resting on
 /// one is not passing over it. A very big one is still left alone: its copy would fill the temp folder for a glance.
 pub fn pane_copy(size: u64) -> PaneCopy {

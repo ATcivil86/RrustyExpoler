@@ -226,9 +226,9 @@ mod tests {
     /// Issue 955: a README's centred header (several HTML blocks) closed the app; it reaches the view as Markdown.
     #[test]
     fn html_blocks_become_markdown_and_the_rest_stays_as_it_is() {
-        let md = "<p align=\"center\">\n  <a href=\"README.md\">English</a> ·\n  <b>Русский</b> ·\n</p>\n\n<h1 align=\"center\">rustyfiles</h1>\n\n<img alt=\"Cover\" src=\"c.png\" width=\"100%\">\n\n# Title\n\nText with <sub>inline</sub> HTML.\n";
+        let md = "<p align=\"center\">\n  <a href=\"README.md\">English</a> ·\n  <b>Русский</b> ·\n</p>\n\n<h1 align=\"center\">renandock</h1>\n\n<img alt=\"Cover\" src=\"c.png\" width=\"100%\">\n\n# Title\n\nText with <sub>inline</sub> HTML.\n";
         let got = tame(md);
-        assert_eq!(got, "[English](README.md) ·\n**Русский** ·\n\n# rustyfiles\n\nCover\n\n# Title\n\nText with <sub>inline</sub> HTML.\n");
+        assert_eq!(got, "[English](README.md) ·\n**Русский** ·\n\n# renandock\n\nCover\n\n# Title\n\nText with <sub>inline</sub> HTML.\n");
         assert!(!got.lines().any(|l| l.trim_start().starts_with('<')), "no HTML block is left");
     }
 

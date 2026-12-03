@@ -300,10 +300,10 @@ impl SwitcherView {
 
     /// A card went out of the session: its window is asked to close the way its own close button asks (the program may still ask
     /// about unsaved work, behind the switcher), and the cards that are left are laid out anew in the same window, which takes the
-    /// new layout's place and size. With no card left the switcher goes. `RUSTYFILES_SWITCHER_DRY_CLOSE` (any value) leaves the
+    /// new layout's place and size. With no card left the switcher goes. `RENANDOCK_SWITCHER_DRY_CLOSE` (any value) leaves the
     /// window alone: for a look at the new layout without closing anybody's window.
     fn after_close(&mut self, hwnd: isize, pid: u32, cx: &mut Context<Self>) {
-        if std::env::var_os("RUSTYFILES_SWITCHER_DRY_CLOSE").is_none() {
+        if std::env::var_os("RENANDOCK_SWITCHER_DRY_CLOSE").is_none() {
             rf_win::dock::winops::close_window(rf_win::dock::winops::WinRef { hwnd, pid });
         }
         if self.session.is_empty() {

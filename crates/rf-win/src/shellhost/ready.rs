@@ -1,7 +1,7 @@
 //! The shell host tells the guard that started it that the desktop is usable.
 //!
-//! The guard (`rustyfiles-shellguard`, rustyfiles as the Windows shell) makes a named event, starts the host with its name in
-//! `RUSTYFILES_SHELL_READY_EVENT`, and waits for it: a host that has not signalled within its deadline counts as crashed, and a few
+//! The guard (`renandock-shellguard`, renandock as the Windows shell) makes a named event, starts the host with its name in
+//! `RENANDOCK_SHELL_READY_EVENT`, and waits for it: a host that has not signalled within its deadline counts as crashed, and a few
 //! of those in a row give the session back to Explorer.
 //!
 //! WHY THIS IS HERE (issue 757, 1.0.7): the host half of that handshake was missing. Nothing in the app read the variable or set the
@@ -15,7 +15,7 @@ use windows::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent
 use windows::core::PCWSTR;
 
 /// The variable the guard puts the event's name in.
-pub const VAR: &str = "RUSTYFILES_SHELL_READY_EVENT";
+pub const VAR: &str = "RENANDOCK_SHELL_READY_EVENT";
 
 /// Signals the guard's event when this process was started by the guard. `Ok(false)`: not started so, nothing to do.
 pub fn signal_if_asked() -> Result<bool, String> {
@@ -46,7 +46,7 @@ mod tests {
     /// As the guard makes it (manual reset, not signalled): after `signal` it is signalled.
     #[test]
     fn the_guards_event_is_signalled() {
-        let name = format!("Local\\rustyfiles-shell-ready-test-{}", std::process::id());
+        let name = format!("Local\\renandock-shell-ready-test-{}", std::process::id());
         let w: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
         unsafe {
             let ev = CreateEventW(None, true, false, PCWSTR(w.as_ptr())).unwrap();
@@ -60,6 +60,6 @@ mod tests {
     /// An event that does not exist is an error, not a panic.
     #[test]
     fn a_missing_event_is_an_error() {
-        assert!(super::signal(std::ffi::OsStr::new("Local\\rustyfiles-no-such-event-for-a-test")).is_err());
+        assert!(super::signal(std::ffi::OsStr::new("Local\\renandock-no-such-event-for-a-test")).is_err());
     }
 }

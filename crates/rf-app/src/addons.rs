@@ -1,16 +1,16 @@
-//! Add-ons: separate programs rustyfiles can install on the user's click and talk to (the first: HyperDownload, the download
-//! manager, `gelenmedya/hyperdownload`). An add-on is never code loaded into rustyfiles: it is a program of its own in its own
+//! Add-ons: separate programs renandock can install on the user's click and talk to (the first: HyperDownload, the download
+//! manager, `gelenmedya/hyperdownload`). An add-on is never code loaded into renandock: it is a program of its own in its own
 //! folder, so its licence and its crashes stay apart.
 //!
-//! WHERE THEY COME FROM. The list is `addons.json` in rustyfiles' own repository: each add-on's version and, for each processor,
+//! WHERE THEY COME FROM. The list is `addons.json` in renandock' own repository: each add-on's version and, for each processor,
 //! the URL of its zip (a GitHub release of the add-on's repository) and that zip's SHA-256. A zip whose SHA-256 is not the listed one
 //! is not installed. Nothing is downloaded until the user clicks Install or Update.
 //!
-//! WHERE THEY GO. `<local data>\addons\<id>\<version>\` (local data: `%LOCALAPPDATA%\rustyfiles`, or the portable copy's own
+//! WHERE THEY GO. `<local data>\addons\<id>\<version>\` (local data: `%LOCALAPPDATA%\renandock`, or the portable copy's own
 //! `data` folder), with `<local data>\addons\<id>\installed.json` naming the version that is in use. An update unpacks the new
 //! version beside the old one and then switches `installed.json`, so a failed update leaves the old one working.
 //!
-//! `RUSTYFILES_ADDONS_MANIFEST` names another list (a URL, or a file path) for testing.
+//! `RENANDOCK_ADDONS_MANIFEST` names another list (a URL, or a file path) for testing.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub const MANIFEST_URL: &str = "https://raw.githubusercontent.com/gelenmedya/rustyfiles/main/addons.json";
+pub const MANIFEST_URL: &str = "https://raw.githubusercontent.com/renanrmsantos14/renandock/main/addons.json";
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Manifest {
@@ -107,7 +107,7 @@ fn agent() -> ureq::Agent {
 
 /// Reads the list (blocking: call it off the UI thread).
 pub fn fetch_manifest() -> Result<Manifest, String> {
-    let from = std::env::var("RUSTYFILES_ADDONS_MANIFEST").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| MANIFEST_URL.to_string());
+    let from = std::env::var("RENANDOCK_ADDONS_MANIFEST").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| MANIFEST_URL.to_string());
     let bytes = if from.starts_with("http://") || from.starts_with("https://") {
         let resp = agent().get(&from).call().map_err(|e| e.to_string())?;
         if resp.status().as_u16() != 200 {
@@ -248,8 +248,8 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("rf-addons-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
-        // SAFETY of the env change: this test is the only one that reads RUSTYFILES_CONFIG_DIR in this module's tests
-        unsafe { std::env::set_var("RUSTYFILES_CONFIG_DIR", tmp.join("cfg")) };
+        // SAFETY of the env change: this test is the only one that reads RENANDOCK_CONFIG_DIR in this module's tests
+        unsafe { std::env::set_var("RENANDOCK_CONFIG_DIR", tmp.join("cfg")) };
         // a zip with the program in it
         let src = tmp.join("src");
         std::fs::create_dir_all(&src).unwrap();
@@ -273,7 +273,7 @@ mod tests {
         assert!(!root().unwrap().join("demo").join("0.1.0").exists());
         remove("demo").unwrap();
         assert!(installed("demo").is_none());
-        unsafe { std::env::remove_var("RUSTYFILES_CONFIG_DIR") };
+        unsafe { std::env::remove_var("RENANDOCK_CONFIG_DIR") };
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

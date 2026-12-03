@@ -43,7 +43,7 @@ pub const SIZE: (i32, i32) = (1200, 800);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum AppKind {
-    Rustyfiles,
+    RenanDock,
     Explorer,
     Files,
     FilePilot,
@@ -61,7 +61,7 @@ pub enum AppKind {
 impl AppKind {
     pub fn name(self) -> &'static str {
         match self {
-            AppKind::Rustyfiles => "rustyfiles",
+            AppKind::RenanDock => "renandock",
             AppKind::Explorer => "File Explorer",
             AppKind::Files => "Files",
             AppKind::FilePilot => "File Pilot",
@@ -471,12 +471,12 @@ pub fn measure_launch(app: &App, arg: &std::ffi::OsStr, title: &str, quiet: Dura
             anyhow::bail!("{}: no window within {:?}", app.kind.name(), timeout);
         }
         let found = windows().into_iter().find(|w| {
-            // rustyfiles started as its own instance must show its own window, never one of the
+            // renandock started as its own instance must show its own window, never one of the
             // user's copy; started as a single instance, it hands the folder to the running one
             // (the test's own, with the test's settings)
             !before.contains(&w.hwnd)
                 && if app.kind.titles_its_folder() { w.title.contains(&leaf) } else { (w.pid == child_pid || runs_exe(w.pid, &app.exe)) && big_window(w.hwnd) }
-                && (app.kind != AppKind::Rustyfiles || !app.env.iter().any(|(k, _)| k == "RUSTYFILES_MULTI_INSTANCE") || w.pid == child_pid)
+                && (app.kind != AppKind::RenanDock || !app.env.iter().any(|(k, _)| k == "RENANDOCK_MULTI_INSTANCE") || w.pid == child_pid)
         });
         if let Some(w) = found {
             break w;
@@ -557,12 +557,12 @@ pub fn measure_launch(app: &App, arg: &std::ffi::OsStr, title: &str, quiet: Dura
     })
 }
 
-/// Closes the window this run opened; waits up to 5 s. Our own child (rustyfiles started as its own instance) is ended if it is
-/// still there; other apps' processes never are, and neither is a rustyfiles that runs on in the background by its settings (the
+/// Closes the window this run opened; waits up to 5 s. Our own child (renandock started as its own instance) is ended if it is
+/// still there; other apps' processes never are, and neither is a renandock that runs on in the background by its settings (the
 /// "already running" measurement: ending it made every start a cold one).
 fn close(win: isize, child: &mut std::process::Child, app: &App) {
     let kind = app.kind;
-    let own_instance = app.env.iter().any(|(k, _)| k == "RUSTYFILES_MULTI_INSTANCE");
+    let own_instance = app.env.iter().any(|(k, _)| k == "RENANDOCK_MULTI_INSTANCE");
     let h = hwnd(win);
     unsafe {
         let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
@@ -571,7 +571,7 @@ fn close(win: isize, child: &mut std::process::Child, app: &App) {
     while unsafe { IsWindow(Some(h)) }.as_bool() && t.elapsed() < Duration::from_secs(5) {
         std::thread::sleep(Duration::from_millis(30));
     }
-    if kind == AppKind::Rustyfiles && own_instance {
+    if kind == AppKind::RenanDock && own_instance {
         if t.elapsed() >= Duration::from_secs(5) || matches!(child.try_wait(), Ok(None)) {
             let deadline = Instant::now() + Duration::from_secs(3);
             while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {

@@ -1,6 +1,6 @@
-//! Starting and stopping the dock process from the main rustyfiles, and the dock's side of that conversation.
+//! Starting and stopping the dock process from the main renandock, and the dock's side of that conversation.
 //!
-//! The dock is its own process (`rustyfiles.exe --dock`), a single instance of its own group ("rustyfiles-dock": a named mutex and a
+//! The dock is its own process (`renandock.exe --dock`), a single instance of its own group ("renandock-dock": a named mutex and a
 //! named pipe, the same plumbing the main app uses, with the settings-folder suffix so a test copy has a dock of its own). The pipe is
 //! also how it is found and told things: a one-word message per line.
 //!
@@ -10,7 +10,7 @@
 //! * `size <stamp> <permille> <0|1>` - the Dock page's slider moved (1: it was let go): follow it now, without waiting for the file
 //!   (`rf_win::dock::size_live`)
 //!
-//! The dock KEEPS RUNNING when rustyfiles' window closes or rustyfiles quits: it is the user's taskbar. It stops only when the
+//! The dock KEEPS RUNNING when renandock' window closes or renandock quits: it is the user's taskbar. It stops only when the
 //! switch in Settings goes off (a `stop` message), when it is asked to from outside the same way, or when Windows ends the session.
 
 use std::sync::Mutex;
@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use crate::settings::Settings;
 
 /// The single-instance group of the dock.
-pub const APP: &str = "rustyfiles-dock";
+pub const APP: &str = "renandock-dock";
 
 /// What a message on the dock's pipe asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,7 +28,7 @@ pub enum Command {
     Reload,
     /// The size slider moved or was let go.
     Size(rf_win::dock::size_live::Msg),
-    /// A test run only (a dock started with `RUSTYFILES_TOASTS_FAKE`, whose notifications are made up): open or close the bell's
+    /// A test run only (a dock started with `RENANDOCK_TOASTS_FAKE`, whose notifications are made up): open or close the bell's
     /// panel. The bell itself follows the real pointer and buttons, so a script cannot press it.
     ToggleNotifications,
     /// "ping", the hello of a second `--dock` launch, or anything unknown: nothing to do.
@@ -44,7 +44,7 @@ pub fn parse_command(line: &str) -> Command {
     }
 }
 
-/// What the main rustyfiles does about the dock for a given setting and a given state of the world.
+/// What the main renandock does about the dock for a given setting and a given state of the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Start,
@@ -63,17 +63,17 @@ pub fn plan(wanted: bool, running: bool) -> Step {
     }
 }
 
-/// `RUSTYFILES_NO_DOCK=1`: this rustyfiles never starts or stops a dock (automated runs, a second copy for testing).
+/// `RENANDOCK_NO_DOCK=1`: this renandock never starts or stops a dock (automated runs, a second copy for testing).
 fn disabled_by_environment() -> bool {
-    std::env::var_os("RUSTYFILES_NO_DOCK").is_some_and(|v| !v.is_empty() && v != "0")
+    std::env::var_os("RENANDOCK_NO_DOCK").is_some_and(|v| !v.is_empty() && v != "0")
 }
 
-/// Whether this process may send the size slider's numbers to a dock: not a side process, not when `RUSTYFILES_NO_DOCK` is set, and not
-/// when `RUSTYFILES_CONFIG_DIR` is (a test copy). WHY THE LAST: the pipe's name is the same for every copy, so a test copy would resize
+/// Whether this process may send the size slider's numbers to a dock: not a side process, not when `RENANDOCK_NO_DOCK` is set, and not
+/// when `RENANDOCK_CONFIG_DIR` is (a test copy). WHY THE LAST: the pipe's name is the same for every copy, so a test copy would resize
 /// the user's own dock with a number from its own test settings, and the user's dock, reading its real file, would keep that number for
 /// a while. `sync_process` only asks the dock to read the file again, which can do no such harm.
 pub fn may_send_size() -> bool {
-    may_send_size_in(crate::background::side_process(), disabled_by_environment(), std::env::var_os("RUSTYFILES_CONFIG_DIR").is_some_and(|d| !d.is_empty()))
+    may_send_size_in(crate::background::side_process(), disabled_by_environment(), std::env::var_os("RENANDOCK_CONFIG_DIR").is_some_and(|d| !d.is_empty()))
 }
 
 fn may_send_size_in(side_process: bool, no_dock: bool, config_dir_override: bool) -> bool {
@@ -244,7 +244,7 @@ fn wait_until_running(started: Option<Instant>) -> bool {
 /// Brings the dock process in line with the settings: starts it when it is wanted and not there, stops it when it is there and not
 /// wanted, tells it to read the file again when it stays and a setting it acts on changed. Blocks briefly (a pipe write, a process
 /// spawn, at most a few seconds when a dock that was just started has to be stopped again): call it off the UI thread.
-/// Does nothing in a side process (DirectLook, the dock itself) or when `RUSTYFILES_NO_DOCK` is set.
+/// Does nothing in a side process (DirectLook, the dock itself) or when `RENANDOCK_NO_DOCK` is set.
 pub fn sync_process(s: &Settings) {
     if crate::background::side_process() || disabled_by_environment() {
         return;
@@ -252,7 +252,7 @@ pub fn sync_process(s: &Settings) {
     let _one_at_a_time = BUSY.lock().unwrap_or_else(|p| p.into_inner());
     let mut running = is_running();
     if !running && !s.dock_enabled {
-        // switched off while the process this rustyfiles started is still coming up: wait for its pipe, then stop it
+        // switched off while the process this renandock started is still coming up: wait for its pipe, then stop it
         let started = TOLD.lock().unwrap_or_else(|p| p.into_inner()).started;
         if may_still_be_starting(started, Instant::now()) {
             running = wait_until_running(started);
@@ -307,7 +307,7 @@ fn tell_to_stop() -> bool {
     false
 }
 
-/// Before an update or an uninstall replaces the program files: a running dock holds `rustyfiles.exe` open (it outlives the
+/// Before an update or an uninstall replaces the program files: a running dock holds `renandock.exe` open (it outlives the
 /// window), so it is asked to stop and given a moment to let go. The settings switch stays as it is: the new version's start brings
 /// the dock back. Blocks up to a few seconds: call it where waiting is fine (the update's restart, the uninstall hook).
 pub fn stop_for_update() {
@@ -330,7 +330,7 @@ pub fn stop_for_update() {
 }
 
 /// "Çıkış" (`background::quit_all`): the running dock is told to end, at once and without waiting for it (the process that asks is
-/// ending). The settings switch stays as it is, so the next start of rustyfiles brings the dock back. False when no dock answered.
+/// ending). The settings switch stays as it is, so the next start of renandock brings the dock back. False when no dock answered.
 pub fn stop_now() -> bool {
     if disabled_by_environment() || !is_running() {
         return false;
@@ -338,7 +338,7 @@ pub fn stop_now() -> bool {
     rf_win::single_instance::send_to(APP, "stop")
 }
 
-/// At the start of the main rustyfiles: starts the dock when the setting is on (off the UI thread).
+/// At the start of the main renandock: starts the dock when the setting is on (off the UI thread).
 pub fn start_if_wanted(s: &Settings) {
     if !s.dock_enabled || crate::background::side_process() || disabled_by_environment() {
         return;
@@ -366,7 +366,7 @@ mod tests {
     fn only_the_real_settings_may_resize_the_real_dock() {
         assert!(may_send_size_in(false, false, false));
         assert!(!may_send_size_in(true, false, false), "a side process");
-        assert!(!may_send_size_in(false, true, false), "RUSTYFILES_NO_DOCK");
+        assert!(!may_send_size_in(false, true, false), "RENANDOCK_NO_DOCK");
         assert!(!may_send_size_in(false, false, true), "a test copy with its own settings folder");
     }
 

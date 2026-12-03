@@ -1,22 +1,22 @@
-//! The command line of `rustyfiles --desktop-preview`. Pure.
+//! The command line of `renandock --desktop-preview`. Pure.
 //!
 //! ```text
-//! rustyfiles --desktop-preview                       the real Desktop, READ-ONLY (selecting, opening and menus work; no file of the
+//! renandock --desktop-preview                       the real Desktop, READ-ONLY (selecting, opening and menus work; no file of the
 //!                                                    Desktop changes. The only thing written is our own layout file, and only after
 //!                                                    an icon was moved or the size / sort / alignment was changed)
-//! rustyfiles --desktop-preview --writable            the real Desktop, operations enabled (NOT when a --folder was given and could
+//! renandock --desktop-preview --writable            the real Desktop, operations enabled (NOT when a --folder was given and could
 //!                                                    not be used: then the real Desktop is shown and stays read-only)
-//! rustyfiles --desktop-preview --folder <path>       SCRATCH: that folder pretends to be the Desktop (only its contents, no Public
+//! renandock --desktop-preview --folder <path>       SCRATCH: that folder pretends to be the Desktop (only its contents, no Public
 //!                                                    Desktop, no system icons unless Settings -> Masaüstü says "Göster" for them), its own
 //!                                                    layout file, every operation acts on it
-//! RUSTYFILES_DESKTOP_DIR=<path>                      the same as --folder (the argument wins)
-//! rustyfiles --desktop-preview ... --monitor <n>     show the n-th monitor (1 = primary, the default)
+//! RENANDOCK_DESKTOP_DIR=<path>                      the same as --folder (the argument wins)
+//! renandock --desktop-preview ... --monitor <n>     show the n-th monitor (1 = primary, the default)
 //! ```
 
 use std::path::PathBuf;
 
 pub const ARG: &str = "--desktop-preview";
-pub const ENV_DIR: &str = "RUSTYFILES_DESKTOP_DIR";
+pub const ENV_DIR: &str = "RENANDOCK_DESKTOP_DIR";
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PreviewArgs {
@@ -41,7 +41,7 @@ impl PreviewArgs {
     }
 }
 
-/// `args`: the command line after the program name; `env_dir`: the value of `RUSTYFILES_DESKTOP_DIR`.
+/// `args`: the command line after the program name; `env_dir`: the value of `RENANDOCK_DESKTOP_DIR`.
 pub fn parse(args: &[String], env_dir: Option<&str>) -> PreviewArgs {
     let mut out = PreviewArgs::default();
     let mut it = args.iter().peekable();

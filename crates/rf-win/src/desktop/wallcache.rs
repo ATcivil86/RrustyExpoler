@@ -1,4 +1,4 @@
-//! The on-disk cache of rendered wallpaper bitmaps: `%LOCALAPPDATA%\rustyfiles\wallcache\` (shell plan 4.5). A file is named by the
+//! The on-disk cache of rendered wallpaper bitmaps: `%LOCALAPPDATA%\renandock\wallcache\` (shell plan 4.5). A file is named by the
 //! SHA-256 of the cache key's canonical text (`rf_core::desktop::wallpaper::CacheKey`: path, modified time, size, target size, mode,
 //! colour, arrangement), so a changed picture, mode or monitor size simply finds no file, and stale files are pruned by age.
 //!

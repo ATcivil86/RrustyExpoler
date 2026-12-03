@@ -1,4 +1,4 @@
-//! Inside the calling app: hand the request to rustyfiles and wait for the answer without
+//! Inside the calling app: hand the request to renandock and wait for the answer without
 //! freezing the app (its messages keep being pumped while the user picks).
 
 use std::ffi::c_void;
@@ -20,10 +20,10 @@ use windows::core::{HSTRING, PCWSTR};
 
 use crate::proto::{Request, Response};
 
-/// How long rustyfiles may take to pick up the request (a cold start is well under a second).
+/// How long renandock may take to pick up the request (a cold start is well under a second).
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// The folder this DLL was loaded from (rustyfiles.exe sits next to it).
+/// The folder this DLL was loaded from (renandock.exe sits next to it).
 fn own_dir() -> Option<PathBuf> {
     unsafe {
         let mut m = HMODULE::default();
@@ -146,18 +146,18 @@ fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
     a.to_string_lossy().trim_start_matches(r"\\?\").eq_ignore_ascii_case(b.to_string_lossy().trim_start_matches(r"\\?\"))
 }
 
-/// Asks rustyfiles. `None`: it couldn't be reached or broke off (the caller shows Windows'
+/// Asks renandock. `None`: it couldn't be reached or broke off (the caller shows Windows'
 /// own dialog instead).
 pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
     static N: AtomicU32 = AtomicU32::new(0);
-    let name = format!(r"\\.\pipe\rustyfiles-pick-{}-{}-{}", unsafe { GetCurrentProcessId() }, N.fetch_add(1, Ordering::Relaxed), unguessable());
+    let name = format!(r"\\.\pipe\renandock-pick-{}-{}-{}", unsafe { GetCurrentProcessId() }, N.fetch_add(1, Ordering::Relaxed), unguessable());
     // next to the DLL (a dev build), or where the sidecar file says (the registered copy)
     let dir = own_dir()?;
-    let exe = Some(dir.join("rustyfiles.exe"))
+    let exe = Some(dir.join("renandock.exe"))
         .filter(|p| p.exists())
-        .or_else(|| std::fs::read_to_string(dir.join("rustyfiles-exe.txt")).ok().map(|s| PathBuf::from(s.trim())).filter(|p| p.exists()));
+        .or_else(|| std::fs::read_to_string(dir.join("renandock-exe.txt")).ok().map(|s| PathBuf::from(s.trim())).filter(|p| p.exists()));
     let Some(exe) = exe else {
-        crate::log(&format!("pick: no rustyfiles.exe found from {}", dir.display()));
+        crate::log(&format!("pick: no renandock.exe found from {}", dir.display()));
         return None;
     };
     unsafe {
@@ -178,7 +178,7 @@ pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
             return None;
         }
         let event = Handle(CreateEventW(None, true, false, None).ok()?);
-        // rustyfiles' window has to come to the front over this app
+        // renandock' window has to come to the front over this app
         let _ = AllowSetForegroundWindow(ASFW_ANY);
         if let Err(e) = std::process::Command::new(&exe).args(["--pick", &name]).spawn() {
             crate::log(&format!("pick: can't start {}: {e}", exe.display()));
@@ -191,19 +191,19 @@ pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
             Err(e) if e.code() == ERROR_PIPE_CONNECTED.to_hresult() => {}
             Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
                 if !pump_until(event.0, Some(CONNECT_TIMEOUT)) {
-                    crate::log("pick: rustyfiles didn't connect");
+                    crate::log("pick: renandock didn't connect");
                     return None;
                 }
             }
             Err(_) => return None,
         }
         let _ = owner;
-        // only rustyfiles itself may answer (a private security report: another program that connected first could hand the app a
+        // only renandock itself may answer (a private security report: another program that connected first could hand the app a
         // forged answer)
         match client_image(pipe.0) {
             Some(img) if same_file(&img, &exe) => {}
             other => {
-                crate::log(&format!("pick: the pipe's other end is not rustyfiles ({:?}); Windows' dialog instead", other));
+                crate::log(&format!("pick: the pipe's other end is not renandock ({:?}); Windows' dialog instead", other));
                 return None;
             }
         }

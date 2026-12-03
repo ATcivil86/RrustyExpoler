@@ -1,4 +1,4 @@
-//! The left island: the Windows logo (opens the Start menu), the search field (opens rustyfiles' quick search) and, at its right end,
+//! The left island: the Windows logo (opens the Start menu), the search field (opens renandock' quick search) and, at its right end,
 //! the weather: for the PC's position when "Konumumu kullan" is on and Windows gives it, else for the city the user typed in Settings
 //! (the order is in `rf_win::weather_location`).
 //!
@@ -372,7 +372,7 @@ pub(super) fn press_start(mon: MonId, cx: &mut App) {
     }
 }
 
-/// Whether the logo and the search field open our own Start panel (the setting "rustyfiles Başlat menüsünü kullan"; on by default).
+/// Whether the logo and the search field open our own Start panel (the setting "RenanDock Başlat menüsünü kullan"; on by default).
 fn own_start(cx: &App) -> bool {
     cx.try_global::<crate::settings::Settings>().is_none_or(|s| s.dock_own_start)
 }

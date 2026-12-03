@@ -1,11 +1,11 @@
-//! A read-only answer to "what is rustyfiles showing?" for the user's own scripts and launchers: a named pipe that answers every
+//! A read-only answer to "what is renandock showing?" for the user's own scripts and launchers: a named pipe that answers every
 //! connection with one text (JSON, made by the app) and closes.
 //!
 //! WHY (issue 690: "automation tools currently cannot observe what it is showing ... A small state API would let it hand off
 //! cleanly"). Opening folders works through the command line already; reading the open folders and the selection back did not.
 //!
 //! SAFETY OF IT. Off unless the user turns it on (the app decides). The pipe's security descriptor lets in only the user who runs
-//! rustyfiles, SYSTEM and administrators: a named pipe's default one gives every account read access, and other users of the same PC
+//! renandock, SYSTEM and administrators: a named pipe's default one gives every account read access, and other users of the same PC
 //! must not read one's open folders. Nothing is ever read FROM the pipe: whatever a client writes is ignored, so it cannot ask for
 //! anything else. Each answer is made afresh for the connection.
 
@@ -27,7 +27,7 @@ use crate::wide::wide;
 /// The pipe's name: per user and session, so two users (or one user's two sessions) never meet.
 pub fn pipe_name() -> String {
     let user = std::env::var("USERNAME").unwrap_or_default().to_lowercase();
-    format!(r"\\.\pipe\rustyfiles-state-{user}-{}", crate::single_instance::session_id())
+    format!(r"\\.\pipe\renandock-state-{user}-{}", crate::single_instance::session_id())
 }
 
 /// The security descriptor: full access for the user (by SID), SYSTEM and administrators; nobody else.
@@ -83,7 +83,7 @@ pub fn serve(answer: impl Fn() -> String + Send + 'static) -> bool {
         .is_ok()
 }
 
-/// Asks the running rustyfiles for its state (`None`: none answers, or the state API is off).
+/// Asks the running renandock for its state (`None`: none answers, or the state API is off).
 pub fn ask(wait: Duration) -> Option<String> {
     let w = wide(pipe_name());
     unsafe {

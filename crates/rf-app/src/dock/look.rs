@@ -149,7 +149,7 @@ pub fn set_plain(on: bool) {
 /// The island's own fill, painted only while the glass is not running (starting, failed): dark 0x1C1C1E at 72 %, light 0xF5F5F7 at
 /// 78 %, so the dock is never invisible.
 pub fn fallback_fill(dark: bool) -> Tint {
-    // (when glass is turned off via `RUSTYFILES_NO_BACKDROP` or the "solid background" switch this fill is the island's look for good,
+    // (when glass is turned off via `RENANDOCK_NO_BACKDROP` or the "solid background" switch this fill is the island's look for good,
     // so make it opaque)
     let plain = !crate::settings::glass_available() || plain();
     if dark { Tint::new(0x1C1C1E, if plain { 1.0 } else { 0.72 }) } else { Tint::new(0xF5F5F7, if plain { 1.0 } else { 0.78 }) }

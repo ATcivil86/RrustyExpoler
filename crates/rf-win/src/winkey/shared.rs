@@ -5,7 +5,7 @@
 //!
 //! FAIL OPEN. The interface thread stamps the heartbeat every [`HEARTBEAT_EVERY_MS`]. When the stamp is older than
 //! [`STALE_AFTER_MS`] (four missed beats: the interface is stuck, busy or gone) - or has never been made - the layer passes EVERY
-//! key and swallows nothing, so a stuck rustyfiles can never take Alt+Tab or the Windows key away. The same happens while a
+//! key and swallows nothing, so a stuck renandock can never take Alt+Tab or the Windows key away. The same happens while a
 //! full-screen program is in front (the dock's own full-screen test, stamped with the heartbeat): our panels do not open above one,
 //! so a swallowed key would do nothing at all.
 
@@ -88,7 +88,7 @@ pub struct Shared {
     alt_on: AtomicBool,
     /// Win+E and Win+D are ours (set by the interface: only while no Explorer is the shell).
     combos_on: AtomicBool,
-    /// Win+E alone is ours, beside Explorer too: rustyfiles is the default file manager, and Windows' newer Win+E starts Explorer
+    /// Win+E alone is ours, beside Explorer too: renandock is the default file manager, and Windows' newer Win+E starts Explorer
     /// directly without asking the registry (issue 44). The Windows key itself is left to Windows.
     win_e_on: AtomicBool,
     /// Win+1 .. Win+9 are ours: the dock runs and stands in for Windows' taskbar, beside Explorer too (issue 91).

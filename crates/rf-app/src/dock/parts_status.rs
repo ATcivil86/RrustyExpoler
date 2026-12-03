@@ -1,6 +1,6 @@
 //! What the Dock page can say about a part that could not start.
 //!
-//! The parts run in the dock's process and the Settings page lives in the main rustyfiles, so the news has to cross a process border.
+//! The parts run in the dock's process and the Settings page lives in the main renandock, so the news has to cross a process border.
 //! It crosses as a small text file in the settings folder, `dock-parts.txt`, one `part reason` pair per line (words, never a path or a
 //! name). THE DOCK'S SIDE ([`start`]): once every few seconds the host works out which parts are not running although they should
 //! (the taskbar's own status, and the faults the other parts noted when they were started, see [`note`]) and writes the file when the

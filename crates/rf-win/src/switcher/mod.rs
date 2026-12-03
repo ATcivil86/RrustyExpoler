@@ -1,6 +1,6 @@
 //! Our own window switcher (shell plan increment G1): what Alt+Tab shows, in the order it shows it, and the pieces that choose a
 //! window. Windows' own switcher lives in `explorer.exe` and goes with it, so the shell has to bring one; beside Explorer this one
-//! can be tried on a command (`rustyfiles --switcher-preview`) while the real Alt+Tab stays Windows'.
+//! can be tried on a command (`renandock --switcher-preview`) while the real Alt+Tab stays Windows'.
 //!
 //! | file | what it is | pure core |
 //! |---|---|---|

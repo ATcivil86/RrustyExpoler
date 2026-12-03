@@ -7,7 +7,7 @@
 //!
 //! While the panel is open the folder's changes are not read at all ([`panel_open`]): the panel polls the list itself.
 //!
-//! Everything starts only with the setting "rustyfiles bildirim panelini kullan" (`dock_own_notifications`, on by default); switched
+//! Everything starts only with the setting "RenanDock bildirim panelini kullan" (`dock_own_notifications`, on by default); switched
 //! off, the worker and the folder watch end and the bell shows no dot (it opens Windows' own centre as before).
 
 use futures::StreamExt;

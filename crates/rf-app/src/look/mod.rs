@@ -45,7 +45,7 @@ fn rect(r: [f32; 4]) -> Rect {
 }
 
 fn backdrop(s: &LookSettings) -> WindowBackgroundAppearance {
-    // (opaque with "ClearType text" while rustyfiles' material is Solid)
+    // (opaque with "ClearType text" while renandock' material is Solid)
     crate::theme::cleartype_material(match s.look_backdrop {
         LookBackdrop::Mica => WindowBackgroundAppearance::MicaBackdrop,
         LookBackdrop::Acrylic => WindowBackgroundAppearance::Blurred,

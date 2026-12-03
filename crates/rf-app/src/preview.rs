@@ -97,7 +97,7 @@ pub struct Preview {
     /// The pane sits at the bottom of the window: the size of its box (width, height), set by the window every frame.
     /// None = at the right (the tall and narrow layout, which is all that was there before).
     wide: Option<(f32, f32)>,
-    /// Time marks (a test copy with RUSTYFILES_PREVIEW_TRACE only).
+    /// Time marks (a test copy with RENANDOCK_PREVIEW_TRACE only).
     trace: crate::preview_trace::PaneTrace,
 }
 
@@ -405,7 +405,7 @@ impl Preview {
 
     /// The file on disk for the target `path`: itself, or for an item inside an archive its extracted copy (None until it is there).
     ///
-    /// WHY (rustyfiles Discord, 2026-11-24: "MP3 & MP4 files inside archives" showed in DirectLook and not in the pane): a Windows
+    /// WHY (renandock Discord, 2026-11-24: "MP3 & MP4 files inside archives" showed in DirectLook and not in the pane): a Windows
     /// preview handler and our player were both handed the path inside the archive, which no program can open.
     fn real_of(&self, path: &Path) -> Option<PathBuf> {
         if !self.in_archive {
@@ -1084,7 +1084,7 @@ impl Render for Preview {
         let video = matches!(cat, Category::Video);
         let video_on = playable && video && !self.occluded && self.player.as_ref().is_some_and(|pl| pl.path == path && pl.started);
         // Without the file details under it the picture takes the pane's whole height, as Explorer's preview pane does (asked on the
-        // rustyfiles Discord: "full half of the screen view would make it work like Windows"); a text or an archive's list below
+        // renandock Discord: "full half of the screen view would make it work like Windows"); a text or an archive's list below
         // keeps the fixed sizes.
         let fill = !cx.global::<crate::settings::Settings>().preview_details
             && !self.text.as_ref().is_some_and(|(tp, _)| *tp == path)

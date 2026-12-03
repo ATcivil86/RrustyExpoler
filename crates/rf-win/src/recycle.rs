@@ -352,7 +352,7 @@ pub fn delete_by_keys(keys: &[String]) -> anyhow::Result<()> {
     anyhow::ensure!(found.len() <= keys.len(), "more items matched than were asked for");
     // Through the shell's file engine, told not to ask: our own dialog has asked already. The bin's "delete" verb asked again in a
     // window of its own whatever the flags said (seen 2026-12-03: SEE_MASK_FLAG_NO_UI did not keep it away), with no owner, so it
-    // could open behind rustyfiles and look like an empty, frozen dialog (issue 870). The engine's progress belongs to our window.
+    // could open behind renandock and look like an empty, frozen dialog (issue 870). The engine's progress belongs to our window.
     unsafe {
         let root = Pidl(SHGetKnownFolderIDList(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT.0 as u32, None)?);
         let children: Vec<*const ITEMIDLIST> = found.iter().map(|p| p.0 as *const _).collect();

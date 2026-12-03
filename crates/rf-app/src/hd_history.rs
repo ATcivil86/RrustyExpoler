@@ -1,5 +1,5 @@
-//! What HyperDownload has finished: the "Finished" list of the Downloads page (`downloads_view.rs`). rustyfiles keeps it itself (the
-//! add-on forgets a download once rustyfiles has taken its result), in `<local data>\hyperdownload-history.json`, newest first, at
+//! What HyperDownload has finished: the "Finished" list of the Downloads page (`downloads_view.rs`). renandock keeps it itself (the
+//! add-on forgets a download once renandock has taken its result), in `<local data>\hyperdownload-history.json`, newest first, at
 //! most [`MAX`] entries. A download's card writes its entry when the file is complete (`hyperdownload::download_source`).
 
 use std::path::{Path, PathBuf};

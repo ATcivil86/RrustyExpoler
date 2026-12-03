@@ -1,4 +1,4 @@
-//! What the DLL asks rustyfiles and what it gets back, over a named pipe: a little-endian u32
+//! What the DLL asks renandock and what it gets back, over a named pipe: a little-endian u32
 //! length, then that many bytes of JSON.
 
 use std::io::{Read, Write};
@@ -67,20 +67,20 @@ pub struct Response {
     pub paths: Vec<String>,
     pub filter_index: u32,
     /// The user chose Windows' own dialog for this app ("Use Windows' dialog for this app", issue 371): the DLL shows it now, set
-    /// up as the app asked. (A rustyfiles older than this field does not send it.)
+    /// up as the app asked. (A renandock older than this field does not send it.)
     #[serde(default)]
     pub windows: bool,
 }
 
 /// The programs whose Open / Save windows stay Windows' own (issue 371: "a per-app blacklist ... One incompatible app wouldn't
-/// force the feature off for everyone"): one program name per line ("myapp.exe"), in `%LOCALAPPDATA%\rustyfiles`. rustyfiles
+/// force the feature off for everyone"): one program name per line ("myapp.exe"), in `%LOCALAPPDATA%\renandock`. renandock
 /// writes it from its settings (`Settings::dialog_windows_apps`); the DLL, loaded in the app that asks, only reads it. A test
-/// copy (`RUSTYFILES_CONFIG_DIR`) keeps its own.
+/// copy (`RENANDOCK_CONFIG_DIR`) keeps its own.
 pub fn windows_apps_path() -> Option<std::path::PathBuf> {
-    if let Some(dir) = std::env::var_os("RUSTYFILES_CONFIG_DIR") {
+    if let Some(dir) = std::env::var_os("RENANDOCK_CONFIG_DIR") {
         return Some(std::path::PathBuf::from(dir).join(WINDOWS_APPS_FILE));
     }
-    std::env::var_os("LOCALAPPDATA").map(|base| std::path::PathBuf::from(base).join("rustyfiles").join(WINDOWS_APPS_FILE))
+    std::env::var_os("LOCALAPPDATA").map(|base| std::path::PathBuf::from(base).join("renandock").join(WINDOWS_APPS_FILE))
 }
 
 pub const WINDOWS_APPS_FILE: &str = "dialog-windows-apps.txt";
@@ -93,7 +93,7 @@ pub fn windows_app_listed(text: &str, exe: &str) -> bool {
 
 /// The list file's text for these programs.
 pub fn windows_apps_text(apps: &[String]) -> String {
-    let mut out = String::from("# Programs whose Open / Save windows stay Windows' own. Written by rustyfiles from Settings > Advanced.\n");
+    let mut out = String::from("# Programs whose Open / Save windows stay Windows' own. Written by renandock from Settings > Advanced.\n");
     for a in apps {
         out.push_str(a.trim());
         out.push('\n');

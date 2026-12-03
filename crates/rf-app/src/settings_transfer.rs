@@ -1,7 +1,7 @@
 //! Settings › Advanced › Export / Import settings: the settings file made to travel to another PC (issue 432).
 //!
 //! Two things a plain copy of `settings.toml` got wrong there:
-//! - "rustyfiles in Open / Save dialogs" lives in Windows' registry, not in the file, so an export left it out and the other PC kept
+//! - "RenanDock in Open / Save dialogs" lives in Windows' registry, not in the file, so an export left it out and the other PC kept
 //!   its own (on). The export writes it as `open_save_dialogs`, the import sets it.
 //! - Paths of the user's own profile (`C:\Users\me\Downloads`, the pinned folders above all) named a folder only this PC has. The
 //!   export writes them as `%USERPROFILE%\Downloads`, and the import puts the profile of the PC it runs on back in.
@@ -9,7 +9,7 @@
 /// The key the Open / Save dialog choice is written under in an exported file.
 pub const DIALOGS_KEY: &str = "open_save_dialogs";
 
-/// Settings that name a program rustyfiles starts, or a file or folder it loads from wherever the value points: a settings file from
+/// Settings that name a program renandock starts, or a file or folder it loads from wherever the value points: a settings file from
 /// someone else must not change them without the user saying so (a private security report: an imported file set the Git program,
 /// which runs as soon as a Git folder is browsed). [`changed_programs`] finds them in a file; the import asks first.
 pub const PROGRAM_KEYS: &[&str] = &["git_path", "ide_path", "terminal_path", "text_editor_path", "open_rules", "toolbar_commands", "app_icon", "theme_folder"];

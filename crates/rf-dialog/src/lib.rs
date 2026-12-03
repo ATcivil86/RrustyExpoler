@@ -1,10 +1,10 @@
-//! rustyfiles as the Open / Save dialog. This DLL is registered (per user, HKCU) as the COM
+//! renandock as the Open / Save dialog. This DLL is registered (per user, HKCU) as the COM
 //! server of Windows' FileOpenDialog and FileSaveDialog classes, so apps that ask Windows for
 //! the common file dialog load it.
 //!
 //! Each object wraps Windows' real dialog (taken straight from comdlg32.dll, whatever the
 //! registry says): every call the app makes is recorded and passed on to it. `Show` asks
-//! rustyfiles (see `ipc`); if the app added its own controls to the dialog, or rustyfiles
+//! renandock (see `ipc`); if the app added its own controls to the dialog, or renandock
 //! can't be reached, the real dialog is shown instead, already set up exactly as the app asked.
 
 #![allow(non_snake_case)]
@@ -15,12 +15,12 @@ pub mod proto;
 #[cfg_attr(test, allow(dead_code))]
 mod ipc;
 
-/// One line to `%LOCALAPPDATA%/rustyfiles/dialog.log` (kept under 256 KB): which app asked,
-/// whether rustyfiles answered, and how the app read the result. For diagnosing apps.
+/// One line to `%LOCALAPPDATA%/renandock/dialog.log` (kept under 256 KB): which app asked,
+/// whether renandock answered, and how the app read the result. For diagnosing apps.
 pub(crate) fn log(line: &str) {
     use std::io::Write;
     let Some(base) = std::env::var_os("LOCALAPPDATA") else { return };
-    let dir = std::path::PathBuf::from(base).join("rustyfiles");
+    let dir = std::path::PathBuf::from(base).join("renandock");
     let path = dir.join("dialog.log");
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 256 << 10) {
         let _ = std::fs::remove_file(&path);
@@ -29,7 +29,7 @@ pub(crate) fn log(line: &str) {
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let app = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
-        let _ = writeln!(f, "{secs} {app}[{}] dll {}-{} {line}", std::process::id(), env!("CARGO_PKG_VERSION"), env!("RUSTYFILES_COMMIT"));
+        let _ = writeln!(f, "{secs} {app}[{}] dll {}-{} {line}", std::process::id(), env!("CARGO_PKG_VERSION"), env!("RENANDOCK_COMMIT"));
     }
 }
 
@@ -184,7 +184,7 @@ mod com {
         sinks: Vec<(u32, IFileDialogEvents)>,
         /// The properties the app gave with SetProperties (a save dialog hands them back).
         properties: Option<IPropertyStore>,
-        /// Picked in rustyfiles (None: not shown by us, the real dialog has the answer).
+        /// Picked in renandock (None: not shown by us, the real dialog has the answer).
         result: Option<Vec<String>>,
         /// While the app's event sinks are asked what they do with a selection (`folder_label`): the path that is "selected".
         probe: Option<String>,
@@ -372,7 +372,7 @@ mod com {
                 }
             }
             let _shown = Shown(&self.st);
-            let off = std::env::var_os("RUSTYFILES_DIALOG_OFF").is_some();
+            let off = std::env::var_os("RENANDOCK_DIALOG_OFF").is_some();
             if off || self.st.borrow().customized {
                 crate::log(&format!("show: Windows' dialog (customized={})", self.st.borrow().customized));
                 return unsafe { self.real.Show(Some(owner)) };
@@ -422,8 +422,8 @@ mod com {
                 }
             }
             let Some(resp) = answer else {
-                // rustyfiles couldn't help: Windows' dialog, set up as the app asked
-                crate::log(&format!("show: no answer from rustyfiles ({:?}), Windows' dialog", req.mode));
+                // renandock couldn't help: Windows' dialog, set up as the app asked
+                crate::log(&format!("show: no answer from renandock ({:?}), Windows' dialog", req.mode));
                 return unsafe { self.real.Show(Some(owner)) };
             };
             if resp.windows {
@@ -474,7 +474,7 @@ mod com {
     // of the app"). WPF's dialog code asks for the dialog's window in OnFileOk (`(IOleWindow)dialog`, the parent of its overwrite
     // question) before it reads the result. Our object had no IOleWindow: the cast threw, OnFileOk failed, the failure was taken as
     // "accepted" (Chrome answers E_NOTIMPL), and WPF, which had read nothing, gave the app the name the app had put in itself, with
-    // no folder. Windows' dialog object has the interface. While rustyfiles is picking, the "dialog window" is the app's own window
+    // no folder. Windows' dialog object has the interface. While renandock is picking, the "dialog window" is the app's own window
     // that owns it; otherwise Windows' dialog answers.
     impl windows::Win32::System::Ole::IOleWindow_Impl for Dialog_Impl {
         fn GetWindow(&self) -> Result<HWND> {
@@ -707,7 +707,7 @@ mod com {
         }
         fn GetProperties(&self) -> Result<IPropertyStore> {
             trace("GetProperties");
-            // Picked in rustyfiles: the real dialog was never shown and has none to give (it
+            // Picked in renandock: the real dialog was never shown and has none to give (it
             // fails, and "Microsoft Print to PDF", which asks for them, then gave up on the file
             // and fell back to its "Print to file" prompt). The app's own properties, else an
             // empty store: nothing was edited.
@@ -729,7 +729,7 @@ mod com {
 
     /// What Windows' dialog tells the app's event sink, passed on with the dialog the app holds (this wrapper) in place of Windows' own
     /// object. An app that keeps its state per dialog (or compares the dialog it is told about with its own) did not recognise
-    /// Windows' object: issue 163, SolidWorks' "Save as PDF" (its own controls, so Windows' dialog was shown) failed with rustyfiles
+    /// Windows' object: issue 163, SolidWorks' "Save as PDF" (its own controls, so Windows' dialog was shown) failed with renandock
     /// installed. The custom controls' events (`IFileDialogControlEvents`) go the same way when the app's sink takes them.
     ///
     /// `me` and `me_custom` are not counted references: the wrapper owns Windows' dialog, which owns this relay, so the wrapper outlives
@@ -972,7 +972,7 @@ mod com {
         }
 
         thread_local! {
-            /// What "rustyfiles" answers the next Show with.
+            /// What "renandock" answers the next Show with.
             pub static CANNED: RefCell<Option<crate::proto::Response>> = const { RefCell::new(None) };
         }
 
@@ -1088,7 +1088,7 @@ mod com {
             // (no owner window: the "dialog window" is then the null window, as the app's own would be)
             unsafe { dialog.Show(None).unwrap() };
             let (_, path) = got.borrow().clone().expect("OnFileOk ran and read the result");
-            assert_eq!(path, picked, "the app gets the path picked in rustyfiles, not its own default name");
+            assert_eq!(path, picked, "the app gets the path picked in renandock, not its own default name");
             // outside Show, Windows' dialog answers (it has no window: an error, not a stale owner)
             let _ = unsafe { dialog.cast::<IOleWindow>().unwrap().GetWindow() };
         }
@@ -1145,12 +1145,12 @@ mod com {
             let listed = || {
                 crate::proto::windows_apps_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| crate::proto::windows_app_listed(&t, &exe))
             };
-            let env_bypass = || crate::env_bypass_enabled(std::env::var("RUSTYFILES_WINDOWS_DIALOG").ok().as_deref());
+            let env_bypass = || crate::env_bypass_enabled(std::env::var("RENANDOCK_WINDOWS_DIALOG").ok().as_deref());
             if let Some(app) = UNTOUCHED
                 .iter()
                 .copied()
                 .find(|a| exe.eq_ignore_ascii_case(a))
-                .or_else(|| env_bypass().then_some("RUSTYFILES_WINDOWS_DIALOG"))
+                .or_else(|| env_bypass().then_some("RENANDOCK_WINDOWS_DIALOG"))
                 .or_else(|| listed().then_some("listed by the user"))
             {
                 crate::log(&format!("create: {app}, Windows' dialog"));
@@ -1201,7 +1201,7 @@ mod com {
     const _: (HRESULT, HRESULT) = (S_OK, E_NOINTERFACE);
 }
 
-/// Whether `RUSTYFILES_WINDOWS_DIALOG` enables native Windows dialogs for this process and its children.
+/// Whether `RENANDOCK_WINDOWS_DIALOG` enables native Windows dialogs for this process and its children.
 pub(crate) fn env_bypass_enabled(val: Option<&str>) -> bool {
     val.map(str::trim).is_some_and(|v| v.eq_ignore_ascii_case("1") || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("yes") || v.eq_ignore_ascii_case("on"))
 }

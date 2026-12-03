@@ -115,7 +115,7 @@ pub const SHADOW_MARGIN: f32 = 28.0;
 /// `magnify::the_widest_the_glass_ever_gets_fits_the_reserve` keeps it honest.
 pub const MIDDLE_RESERVE: f32 = 40.0;
 
-/// Whether the dock draws its soft shadow (`RUSTYFILES_DOCK_SHADOW=1`; off otherwise). WHY AN EXPERIMENT AND NOT A SETTING: the
+/// Whether the dock draws its soft shadow (`RENANDOCK_DOCK_SHADOW=1`; off otherwise). WHY AN EXPERIMENT AND NOT A SETTING: the
 /// islands' windows have a window region so that the pointer passes through what is not the island's, and Windows' documentation
 /// says the region is where the system permits drawing; the shadow lies outside the region by design (a shadow that took clicks
 /// would be a dead band over the taskbar and over the windows above the dock). So the shadow is expected to be clipped away, and this
@@ -123,7 +123,7 @@ pub const MIDDLE_RESERVE: f32 = 40.0;
 pub fn shadow_on() -> bool {
     use std::sync::OnceLock;
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("RUSTYFILES_DOCK_SHADOW").is_ok_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var("RENANDOCK_DOCK_SHADOW").is_ok_and(|v| v == "1"))
 }
 
 /// Logical px to device px.

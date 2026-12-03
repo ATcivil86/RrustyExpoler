@@ -12,7 +12,7 @@
 //!    does nothing unless nobody owns it ([`Shell::Nobody`]). Explorer owning it, or another shell, is a no-op for every input.
 //! 2. [`SystemSetter::set`] looks again before the call to Windows and refuses unless nobody owns the shell window.
 //!
-//! The caller (`rf-app` `shell/live.rs`) keeps one keeper per monitor and starts nothing beside Explorer; `RUSTYFILES_SET_WORKAREA=0`
+//! The caller (`rf-app` `shell/live.rs`) keeps one keeper per monitor and starts nothing beside Explorer; `RENANDOCK_SET_WORKAREA=0`
 //! forbids it (until 0.9.8 it was the other way round: only with `=1`).
 //!
 //! The value is NOT written to the profile (`SPIF_UPDATEINIFILE` is not used): it lasts until the session ends or something sets it

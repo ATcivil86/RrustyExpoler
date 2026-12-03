@@ -1,4 +1,4 @@
-//! Copy engines side by side: rustyfiles' (`fastcopy`), Windows' own (what File Explorer and Files use), robocopy (one thread and
+//! Copy engines side by side: renandock' (`fastcopy`), Windows' own (what File Explorer and Files use), robocopy (one thread and
 //! 16), and FastCopy and TeraCopy when they are named, on sets of files from the C: drive to folders on other drives.
 //!
 //!     cargo run --release -p rf-win --example copy_bench -- [--runs 3] [--sets small,mixed,big] [--to C:,E:,F:] [--tools ...]
@@ -123,7 +123,7 @@ fn run(cmd: &mut Command) -> anyhow::Result<std::process::ExitStatus> {
 fn copy(tool: &str, src: &Path, dst: &Path) -> anyhow::Result<()> {
     let name = src.file_name().unwrap();
     match tool {
-        "rustyfiles" => {
+        "renandock" => {
             let tracker = Arc::new(rf_win::fileops::Tracker::new(Box::new(|_, _, _| {}), Arc::new(AtomicBool::new(false))));
             anyhow::ensure!(rf_win::fastcopy::transfer(rf_win::fileops::Transfer::Copy, &[src.to_path_buf()], dst, tracker)?, "stopped");
         }
@@ -170,7 +170,7 @@ fn main() {
     let sets: Vec<String> = arg("--sets").unwrap_or("small,mixed,big".into()).split(',').filter(|s| !s.is_empty()).map(String::from).collect();
     let drives: Vec<String> = arg("--to").unwrap_or("C:,E:,F:".into()).split(',').filter(|s| !s.is_empty()).map(String::from).collect();
     let mut tools: Vec<String> = arg("--tools").map(|s| s.split(',').map(String::from).collect()).unwrap_or_else(|| {
-        vec!["rustyfiles".into(), "windows".into(), "robocopy".into(), "robocopy-mt16".into()]
+        vec!["renandock".into(), "windows".into(), "robocopy".into(), "robocopy-mt16".into()]
     });
     if arg("--tools").is_none() {
         for (t, var) in [("fastcopy", "RF_BENCH_FASTCOPY"), ("teracopy", "RF_BENCH_TERACOPY")] {

@@ -2,7 +2,7 @@
 //! through DWM on each card, opened by a command or by a function the shell host calls. The model, the rules, the chord, the layout
 //! and the activation sequence are `rf_win::switcher` (pure where they can be, tested there); this module makes the window.
 //!
-//! HOW IT IS OPENED IN THIS TRACK. Only `rustyfiles --switcher-preview` (see [`open_preview`]): the switcher is shown once, as if
+//! HOW IT IS OPENED IN THIS TRACK. Only `renandock --switcher-preview` (see [`open_preview`]): the switcher is shown once, as if
 //! the chord had been pressed, and stays until a window is chosen (Enter, a click), Escape, Alt+F4, or the window loses the
 //! foreground (a click outside it, or a foreground that stays somebody else's, also put it away: `rf_win::switcher::watch`).
 //! Tab / Shift+Tab step, the arrows move over the grid. NO global hotkey and NO keyboard hook is registered by anything

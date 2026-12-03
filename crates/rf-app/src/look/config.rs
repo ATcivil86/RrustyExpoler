@@ -1,4 +1,4 @@
-//! DirectLook ayarları: kendi dosyası `directlook.toml` (rustyfiles'ın `settings.toml`'u ile iki
+//! DirectLook ayarları: kendi dosyası `directlook.toml` (renandock'ın `settings.toml`'u ile iki
 //! süreç birbirinin değişikliğini ezmesin diye ayrı). Her değişiklik diskten taze okunur, üzerine
 //! yazılır, kaydedilir.
 
@@ -89,8 +89,8 @@ pub fn path() -> Option<PathBuf> {
 }
 
 impl LookSettings {
-    /// DirectLook has work of its own without rustyfiles: the Space key in Explorer and on the desktop. Without it, it leaves when
-    /// rustyfiles does (issue 440: it stayed, idle, holding 200 MB). Its tray icon is no reason to stay: it is on by default, and
+    /// DirectLook has work of its own without renandock: the Space key in Explorer and on the desktop. Without it, it leaves when
+    /// renandock does (issue 440: it stayed, idle, holding 200 MB). Its tray icon is no reason to stay: it is on by default, and
     /// only shows while DirectLook runs anyway.
     pub fn stays_alone(&self) -> bool {
         self.look_system_wide
