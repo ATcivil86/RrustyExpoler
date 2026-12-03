@@ -18,9 +18,50 @@ permissions:
   actions: read
 
 jobs:
+  build:
+    # x64 and ARM64 build side by side on two runners (they ran one after the other on one runner: ~20 min each). The job below
+    # signs, packs and publishes them. A run on a tag cannot save a cache that a later tag reads (a tag only reads its own caches
+    # and main's), so it only restores the one release-build.yml keeps on main every night under the same shared key.
+    if: startsWith(github.ref, 'refs/tags/v')
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            # Windows on ARM, cross-compiled on the x64 runner (ring needs clang for it; the runner image has LLVM on its PATH)
+            target: aarch64-pc-windows-msvc
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ matrix.arch }}
+          save-if: false
+      - name: Fetch
+        # (offline when the cache brought every crate back: cargo otherwise revalidates the crates.io index, ~30 s)
+        shell: bash
+        run: cargo fetch --locked --offline || cargo fetch --locked
+      - name: Build
+        # (rf-shellguard: the small program that puts Explorer's taskbar back if the dock dies; without it the dock leaves the taskbar alone)
+        run: cargo build --release --locked --offline --target ${{ matrix.target }} -p rf-app -p rf-dialog -p rf-shellguard
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.arch }}
+          path: |
+            target/${{ matrix.target }}/release/renandock.exe
+            target/${{ matrix.target }}/release/directlook.exe
+            target/${{ matrix.target }}/release/renandock-shellguard.exe
+            target/${{ matrix.target }}/release/renandock_dialog.dll
+          if-no-files-found: error
+
   release:
     # (disparado à mão, só numa tag: de um branch publicaria um release com o nome do branch)
     if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
     runs-on: windows-latest
     env:
       # Code signing through SignPath Foundation (see .signpath/ and the README's "Code signing policy"). It runs when the secret
@@ -33,16 +74,14 @@ jobs:
       SIGNPATH_POLICY: ${{ vars.SIGNPATH_POLICY }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
         with:
-          targets: aarch64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
-      - name: Build
-        # (rf-shellguard: the small program that puts Explorer's taskbar back if the dock dies; without it the dock leaves the taskbar alone)
-        run: cargo build --release -p rf-app -p rf-dialog -p rf-shellguard
-      - name: Build (ARM64)
-        # Windows on ARM, cross-compiled on this x64 runner (ring needs clang for it; the runner image has LLVM on its PATH)
-        run: cargo build --release --target aarch64-pc-windows-msvc -p rf-app -p rf-dialog -p rf-shellguard
+          name: build-x64
+          path: publish
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-arm64
+          path: publish-arm64
       - name: Version
         id: v
         shell: pwsh
@@ -53,11 +92,8 @@ jobs:
       - name: Collect files
         shell: pwsh
         run: |
-          New-Item -ItemType Directory publish | Out-Null
-          Copy-Item target/release/renandock.exe, target/release/directlook.exe, target/release/renandock-shellguard.exe, target/release/renandock_dialog.dll, LICENSE publish
-          New-Item -ItemType Directory publish-arm64 | Out-Null
-          $a = 'target/aarch64-pc-windows-msvc/release'
-          Copy-Item "$a/renandock.exe", "$a/directlook.exe", "$a/renandock-shellguard.exe", "$a/renandock_dialog.dll", LICENSE publish-arm64
+          Copy-Item LICENSE publish
+          Copy-Item LICENSE publish-arm64
       # The program files are signed BEFORE packing: Velopack puts them into Setup.exe, the portable zip and the update packages, so
       # what gets installed is signed. One request for both architectures (.signpath/binaries.xml).
       - name: Stage binaries for signing

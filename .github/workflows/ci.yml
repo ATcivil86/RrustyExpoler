@@ -9,6 +9,8 @@ name: CI
 # "build-release". Here ARM64 is only type-checked, which still runs the build scripts and the C code (ring) for that target.
 on:
   pull_request:
+    # Docs-only changes compile nothing (rf-mac and macos/ are not in this workspace).
+    paths-ignore: ["**.md", "docs/**", "macos/**", "crates/rf-mac/**", ".signpath/**", "LICENSE"]
   workflow_dispatch:
   schedule:
     - cron: "23 6 * * *"
@@ -30,14 +32,25 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Only main writes caches (the nightly run): a pull request reads main's, and its own 0.6-0.9 GB copies only pushed main's
+          # out of the repository's 10 GB.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Fetch
+        # Even with --locked, cargo revalidated the crates.io index on every run (~30 s). When the cache came back with every crate
+        # it needs, this succeeds offline; otherwise it downloads what is missing. The build below then runs offline.
+        shell: bash
+        run: cargo fetch --locked --offline || cargo fetch --locked
       - name: Test
         shell: bash
-        run: cargo test --workspace --locked --timings --config 'profile.dev.package."*".opt-level=1'
+        run: cargo test --workspace --locked --offline --timings --config 'profile.dev.package."*".opt-level=1'
       - uses: actions/upload-artifact@v4
+        # where the compile time goes, crate by crate (Actions > the run > Artifacts)
         if: always()
         with:
-          name: cargo-timings-test
+          name: cargo-timings
           path: target/cargo-timings/cargo-timing.html
+          retention-days: 14
 
   check-arm64:
     # Windows on ARM: cross-compiled on the x64 runner, so it is checked but not tested (the tests above cover the shared code).
@@ -49,5 +62,14 @@ jobs:
         with:
           targets: aarch64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Only main writes caches (the nightly run): a pull request reads main's, and its own 0.6-0.9 GB copies only pushed main's
+          # out of the repository's 10 GB.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Fetch
+        # Even with --locked, cargo revalidated the crates.io index on every run (~30 s). When the cache came back with every crate
+        # it needs, this succeeds offline; otherwise it downloads what is missing. The build below then runs offline.
+        shell: bash
+        run: cargo fetch --locked --offline || cargo fetch --locked
       - name: Check (ARM64)
-        run: cargo check --locked --target aarch64-pc-windows-msvc -p rf-app -p rf-dialog -p rf-shellguard
+        run: cargo check --locked --offline --target aarch64-pc-windows-msvc -p rf-app -p rf-dialog -p rf-shellguard

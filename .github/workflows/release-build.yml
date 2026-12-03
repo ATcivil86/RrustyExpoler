@@ -1,40 +1,53 @@
 name: Release build
 
-# The optimized builds that used to run on every pull request (21 min each, LTO). Run them by hand (Actions > Release build >
+# The optimized builds that used to run on every pull request (~20 min each cold, LTO). Run them by hand (Actions > Release build >
 # Run workflow) or label a pull request "build-release" (they then follow every push to it). Tags are built by release.yml.
+#
+# Every night on main they also keep the release cache: release.yml runs on a tag, and a tag can only read its own caches and
+# main's, so without this one every release compiled all dependencies from scratch. Same command and shared key as release.yml
+# (build-x64 / build-arm64 there), so the cache fits it exactly. It is also a nightly check that the LTO build still links.
 on:
   workflow_dispatch:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: "41 6 * * *"
 
 concurrency:
   group: release-build-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build-x64:
+  build:
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'build-release')
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Release build
-        run: cargo build --release --locked -p rf-app -p rf-dialog
-
-  build-arm64:
-    # ring needs clang for this target; the runner image has LLVM on its PATH.
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'build-release')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            # ring needs clang for this target; the runner image has LLVM on its PATH.
+            target: aarch64-pc-windows-msvc
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-pc-windows-msvc
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
-      - name: Release build (ARM64)
-        run: cargo build --release --locked --target aarch64-pc-windows-msvc -p rf-app -p rf-dialog -p rf-shellguard
+        with:
+          shared-key: release-${{ matrix.arch }}
+          # only main's cache is readable by the tags that release.yml builds (and by every pull request)
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Fetch
+        # (offline when the cache brought every crate back: cargo otherwise revalidates the crates.io index, ~30 s)
+        shell: bash
+        run: cargo fetch --locked --offline || cargo fetch --locked
+      - name: Release build
+        run: cargo build --release --locked --offline --target ${{ matrix.target }} -p rf-app -p rf-dialog -p rf-shellguard
       - uses: actions/upload-artifact@v4
+        if: matrix.arch == 'arm64'
         with:
           name: renandock-arm64
           path: |
