@@ -167,8 +167,16 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static, on_full: impl Fn(Full
                     if full {
                         last_read = Some(Instant::now());
                         if let Some(s) = super::listener::read_now() {
-                            let fresh = super::fresh(&mut seen, &s.toasts, first_read, super::now_unix());
-                            first_read = false;
+                            // (an unreadable list is empty, not gone: it must not empty `seen`, or the notifications still there would
+                            // count as new, and pop up again, when the access comes back)
+                            let fresh = if s.access.may_read() {
+                                let f = super::fresh(&mut seen, &s.toasts, first_read, super::now_unix());
+                                first_read = false;
+                                f
+                            } else {
+                                first_read = true;
+                                Vec::new()
+                            };
                             let apps = s.toasts.iter().map(|t| t.app_id.clone()).collect();
                             on_full(FullRead { access: s.access, apps, fresh });
                         }
