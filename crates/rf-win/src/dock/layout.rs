@@ -81,10 +81,30 @@ pub fn radius() -> f32 {
 pub fn set_radius(r: f32) {
     RADIUS_BITS.store(r.clamp(0.0, 32.0).to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
-/// An icon at rest, the padding inside the middle island and the gap between two items of it, logical px.
+/// An icon at rest and the padding inside the middle island, logical px.
 pub const ICON_REST: f32 = 44.0;
 pub const DOCK_PADDING: f32 = 12.0;
-pub const ICON_GAP: f32 = 10.0;
+/// The gap between two items of the middle island when nobody chose another one, logical px.
+pub const DEFAULT_ICON_GAP: f32 = 10.0;
+/// The least and the most gap the setting may give (logical px): never so close that the icons touch, never so far that a row of
+/// them stops reading as one.
+pub const ICON_GAP_RANGE: (f32, f32) = (4.0, 24.0);
+static ICON_GAP_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x4120_0000); // 10.0
+
+/// The gap between two items of the middle island (logical px), as the "distance between icons" setting has it.
+pub fn icon_gap() -> f32 {
+    f32::from_bits(ICON_GAP_BITS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Sets the gap between two items of the middle island (logical px, cut to [`ICON_GAP_RANGE`]; nonsense is the default).
+pub fn set_icon_gap(gap: f32) {
+    ICON_GAP_BITS.store(sane_icon_gap(gap).to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A gap as the setting may give it: cut to [`ICON_GAP_RANGE`], and anything that is not a number is the default.
+pub fn sane_icon_gap(gap: f32) -> f32 {
+    if gap.is_finite() { gap.clamp(ICON_GAP_RANGE.0, ICON_GAP_RANGE.1) } else { DEFAULT_ICON_GAP }
+}
 /// Width of the thin separator in the middle island.
 pub const SEPARATOR_WIDTH: f32 = 1.0;
 /// What the application desktop toolbar reserves above the bottom of the work area: the middle island's height and a margin above
@@ -287,7 +307,7 @@ pub fn middle_width(icon_sizes: &[f32], separators: usize) -> f32 {
     if items == 0 {
         return 2.0 * DOCK_PADDING;
     }
-    2.0 * DOCK_PADDING + icon_sizes.iter().sum::<f32>() + separators as f32 * SEPARATOR_WIDTH + (items - 1) as f32 * ICON_GAP
+    2.0 * DOCK_PADDING + icon_sizes.iter().sum::<f32>() + separators as f32 * SEPARATOR_WIDTH + (items - 1) as f32 * icon_gap()
 }
 
 /// The band the application desktop toolbar asks for, device px thick.
@@ -312,6 +332,15 @@ pub fn placement_area_on_edge(work: Rect, band: Option<Rect>, monitor: Rect, edg
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_icon_gap_starts_at_the_default_and_the_setting_is_kept_in_its_range() {
+        assert_eq!(f32::from_bits(0x4120_0000), DEFAULT_ICON_GAP, "the static's first value is the default");
+        assert_eq!(sane_icon_gap(14.0), 14.0);
+        assert_eq!(sane_icon_gap(0.0), ICON_GAP_RANGE.0);
+        assert_eq!(sane_icon_gap(255.0), ICON_GAP_RANGE.1);
+        assert_eq!(sane_icon_gap(f32::NAN), DEFAULT_ICON_GAP);
+    }
 
     const W: Widths = Widths { left: 330.0, middle: 600.0, right: 280.0 };
 

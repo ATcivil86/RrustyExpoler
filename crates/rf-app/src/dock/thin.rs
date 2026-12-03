@@ -586,7 +586,7 @@ mod tests {
             assert!((w - expected).abs() < 1e-4);
         }
         for pair in thin.items.windows(2) {
-            assert!((pair[1].0 - (pair[0].0 + pair[0].1) - layout::ICON_GAP).abs() < 1e-4);
+            assert!((pair[1].0 - (pair[0].0 + pair[0].1) - layout::DEFAULT_ICON_GAP).abs() < 1e-4);
         }
         assert!((thin.items[0].0 - thin.glass[0] - layout::DOCK_PADDING).abs() < 1e-4);
         let (last_x, last_w) = *thin.items.last().unwrap();
@@ -607,7 +607,7 @@ mod tests {
             assert!((p.glass[0] + p.glass[2] / 2.0 - (margins[0] + width / 2.0)).abs() < 1e-4);
             assert!((p.glass[1] + p.glass[3] - (margins[1] + layout::MIDDLE_HEIGHT)).abs() < 1e-4);
             for pair in p.items.windows(2) {
-                assert!((pair[1].0 - pair[0].0 - pair[0].1 - layout::ICON_GAP).abs() < 1e-3);
+                assert!((pair[1].0 - pair[0].0 - pair[0].1 - layout::DEFAULT_ICON_GAP).abs() < 1e-3);
             }
             last_width = p.glass[2];
         }

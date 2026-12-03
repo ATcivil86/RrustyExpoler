@@ -15291,5 +15291,41 @@
   "key": "Yeni bildirimler dock'un üstünde RenanDock'ın kendi kartlarıyla görünür; Windows'un pop-up'ları bu uygulamalar için kapatılır ve RenanDock kapanınca geri verilir. Teams, WhatsApp ve Alarmlar Windows'un kendi pop-up'ında kalır; diğer uygulamaları aşağıdaki listeden değiştirin.",
   "tr": "Yeni bildirimler dock'un üstünde RenanDock'ın kendi kartlarıyla görünür; Windows'un pop-up'ları bu uygulamalar için kapatılır ve RenanDock kapanınca geri verilir. Teams, WhatsApp ve Alarmlar Windows'un kendi pop-up'ında kalır; diğer uygulamaları aşağıdaki listeden değiştirin.",
   "en": "New notifications appear above the dock as RenanDock's own cards; Windows' pop-ups are turned off for those apps and given back when RenanDock closes. Teams, WhatsApp and Alarms keep Windows' own pop-up; change other apps in the list below."
+ },
+ {
+  "id": "b83258a4",
+  "key": "Simgeler arası mesafe",
+  "tr": "Simgeler arası mesafe",
+  "en": "Distance between icons"
+ },
+ {
+  "id": "f6b091dc",
+  "key": "Dock'un ortasındaki simgelerin birbirine uzaklığı.",
+  "tr": "Dock'un ortasındaki simgelerin birbirine uzaklığı.",
+  "en": "How far apart the icons in the middle of the Dock are."
+ },
+ {
+  "id": "34a6d2d5",
+  "key": "Çok yakın",
+  "tr": "Çok yakın",
+  "en": "Very close"
+ },
+ {
+  "id": "c13ba5f3",
+  "key": "Ferah",
+  "tr": "Ferah",
+  "en": "Roomy"
+ },
+ {
+  "id": "01b80a54",
+  "key": "Geniş",
+  "tr": "Geniş",
+  "en": "Wide"
+ },
+ {
+  "id": "1615cfae",
+  "key": "Çok geniş",
+  "tr": "Çok geniş",
+  "en": "Very wide"
  }
 ]

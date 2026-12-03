@@ -108,6 +108,8 @@ pub struct Prefs {
     pub opaque: bool,
     /// The islands' corner radius (logical px).
     pub radius: u8,
+    /// The distance between two icons of the middle island (logical px).
+    pub icon_gap: u8,
 }
 
 impl Prefs {
@@ -127,6 +129,7 @@ impl Prefs {
             autohide: s.dock_autohide,
             opaque: s.dock_opaque || s.dock_performance,
             radius: s.dock_corner_radius,
+            icon_gap: s.dock_icon_gap,
         }
     }
 
@@ -163,7 +166,8 @@ pub fn changes(old: &Prefs, new: &Prefs) -> Changes {
         city: old.city != new.city || old.location != new.location,
         size: old.size != new.size || old.position != new.position,
         monitors: old.all_monitors != new.all_monitors,
-        apps: old.apps_where != new.apps_where || old.pins_left != new.pins_left,
+        // (a new distance between the icons: the middle island works out its width again, as when its apps change)
+        apps: old.apps_where != new.apps_where || old.pins_left != new.pins_left || old.icon_gap != new.icon_gap,
         // (a new corner radius: the islands' windows take new regions and their glass new corners, as when their height changes)
         side: old.side_tall != new.side_tall || old.radius != new.radius || old.position != new.position,
         status: old.status != new.status || old.position != new.position,
@@ -1717,6 +1721,7 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
     host.settings_stamp = stamp;
     let ch = changes(&host.prefs, &new);
     rf_win::dock::layout::set_radius(new.radius as f32);
+    rf_win::dock::layout::set_icon_gap(new.icon_gap as f32);
     host.prefs = new.clone();
     let left = host.home().left.clone();
     if ch.size {
@@ -2283,7 +2288,7 @@ mod tests {
     }
 
     fn prefs(reserve: bool, city: &str) -> Prefs {
-        Prefs { reserve, position: rf_win::dock::layout::DockEdge::Bottom, city: city.into(), location: false, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, pins_left: false, side_tall: false, status: Default::default(), search: Default::default(), autohide: false, opaque: false, radius: 24 }
+        Prefs { reserve, position: rf_win::dock::layout::DockEdge::Bottom, city: city.into(), location: false, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, pins_left: false, side_tall: false, status: Default::default(), search: Default::default(), autohide: false, opaque: false, radius: 24, icon_gap: 10 }
     }
 
     #[test]

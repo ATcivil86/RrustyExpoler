@@ -54,7 +54,7 @@ pub fn unit(dpi_scale: f32, factor: f32) -> f32 {
 mod tests {
     use super::*;
     use crate::dock::hover::{Slot, slot_spans};
-    use crate::dock::layout::{self, ICON_GAP, ICON_REST, MIDDLE_HEIGHT, MIN_GAP, Rect, SIDE_HEIGHT, Widths, px};
+    use crate::dock::layout::{self, DEFAULT_ICON_GAP, ICON_REST, MIDDLE_HEIGHT, MIN_GAP, Rect, SIDE_HEIGHT, Widths, px};
     use crate::dock::{magnify, tray_strip};
 
     const SIZES: [(DockSize, f32); 4] = [(DockSize::Small, 0.85), (DockSize::Medium, 1.0), (DockSize::Large, 1.2), (DockSize::XLarge, 1.4)];
@@ -137,7 +137,7 @@ mod tests {
             let glass_left = 500;
             // the pitch between two neighbouring icons is the icon and the gap (54 units), times the unit
             let pitch = (spans[1].0 - spans[0].0) * u;
-            assert!((pitch - (ICON_REST + ICON_GAP) * factor).abs() < 1e-3, "{size:?}: {pitch}");
+            assert!((pitch - (ICON_REST + DEFAULT_ICON_GAP) * factor).abs() < 1e-3, "{size:?}: {pitch}");
             // the centre of icon i on the screen, device px, as the app works it out (`middle::screen_center_x`, which has its own test at
             // these units): written out here as numbers, for the first icon and the one after the separator
             let centres: Vec<f32> = spans.iter().map(|&(x, w)| glass_left as f32 + (x + w / 2.0) * u).collect();

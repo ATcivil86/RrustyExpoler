@@ -12,12 +12,12 @@
 //! presence is 1 and the sizes follow the pointer directly.
 
 use super::hover::Slot;
-use super::layout::{DOCK_PADDING, ICON_GAP, ICON_REST, SEPARATOR_WIDTH};
+use super::layout::{DEFAULT_ICON_GAP, DOCK_PADDING, ICON_REST, SEPARATOR_WIDTH, icon_gap};
 
 /// How far the bell reaches to each side, in icon slots (an icon and the gap after it).
 pub const REACH_SLOTS: f32 = 2.5;
-/// The same in logical px.
-pub const REACH: f32 = REACH_SLOTS * (ICON_REST + ICON_GAP);
+/// The same in logical px (with the default gap: the bell's reach does not follow the gap setting).
+pub const REACH: f32 = REACH_SLOTS * (ICON_REST + DEFAULT_ICON_GAP);
 /// How long coming in and going out take.
 pub const FADE_MS: u32 = 160;
 /// The least gap two items are squeezed to when the dock has no more room to widen.
@@ -63,7 +63,7 @@ pub fn natural_width(slots: &[Slot], icon_sizes: &[f32]) -> f32 {
         return 2.0 * DOCK_PADDING;
     }
     let seps = slots.iter().filter(|s| **s == Slot::Separator).count();
-    2.0 * DOCK_PADDING + icon_sizes.iter().sum::<f32>() + seps as f32 * SEPARATOR_WIDTH + (slots.len() - 1) as f32 * ICON_GAP
+    2.0 * DOCK_PADDING + icon_sizes.iter().sum::<f32>() + seps as f32 * SEPARATOR_WIDTH + (slots.len() - 1) as f32 * icon_gap()
 }
 
 /// Where each item lies (`(x, width)`, logical px from the row's left edge, the padding included) while the icons have `icon_sizes`
@@ -82,7 +82,7 @@ pub fn fit(slots: &[Slot], icon_sizes: &[f32], width: f32) -> Vec<(f32, f32)> {
     let (gap, k) = if gaps == 0 {
         (0.0, if icon_total > inner && icon_total > 0.0 { inner / icon_total } else { 1.0 })
     } else {
-        let gap = ((inner - fixed) / gaps as f32).min(ICON_GAP);
+        let gap = ((inner - fixed) / gaps as f32).min(icon_gap());
         if gap >= MIN_GAP {
             (gap, 1.0)
         } else {
@@ -319,7 +319,7 @@ mod tests {
             last = b;
         }
         // about 2.5 slots: the icon one slot away is clearly smaller than the one under the pointer, two slots away barely grown
-        let slot = ICON_REST + ICON_GAP;
+        let slot = ICON_REST + DEFAULT_ICON_GAP;
         assert!((0.5..0.8).contains(&bell(slot)), "{}", bell(slot));
         assert!(bell(2.0 * slot) < 0.15, "{}", bell(2.0 * slot));
     }
