@@ -15,9 +15,9 @@ jobs:
     timeout-minutes: 75
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
-      RENANDOCK_CONFIG_DIR: ${{ runner.temp }}\rdcfg
+      RENANDOCK_CONFIG_DIR: D:\rdcfg
       RENANDOCK_NO_DOCK: "1"
-      OUT: ${{ runner.temp }}\proof
+      OUT: D:\proof
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -158,4 +158,4 @@ jobs:
         if: always()
         with:
           name: ui-proof
-          path: ${{ runner.temp }}\proof
+          path: D:\proof
