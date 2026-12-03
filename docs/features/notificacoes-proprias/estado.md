@@ -2,8 +2,8 @@
 
 - Nível: 2 (mexe no registro do Windows e cria uma janela nova de pop-up; não cabe numa sessão)
 - Etapa: 6 de 7 Revisar e verificar
-- Próximo passo: CI verde, depois PR e prova no notebook · sozinho
-- Branch e PR: t3/controle-notificacoes-windows (base `main` 467fb2f2) · ainda não
+- Próximo passo: prova no notebook Betinhos-Renan pelo roteiro de verificar-notificacoes · com você
+- Branch e PR: t3/controle-notificacoes-windows (base `main` 467fb2f2) · PR #6 (rascunho até a prova no Windows)
 - Protótipo: A (cartões no centro, acima do dock, barrinha de 5 s) + botões "Só sino"/"Ignorar app" do C no hover
 - Go: 03/12/2026 16:17 por Renan (clique no card)
 - PROD: não se aplica (app desktop; release automático no merge da `main`)
