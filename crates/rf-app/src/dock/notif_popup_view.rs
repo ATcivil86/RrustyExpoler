@@ -524,9 +524,11 @@ impl Render for PopupView {
                     (p, (1.0 - p) * SHIFT)
                 }
             };
-            let opacity = opacity * if old { OLD_OPACITY } else { 1.0 };
-            let width = if old { CARD_W * OLD_SCALE } else { CARD_W };
             let hot = self.hover == Some(id) && leaving.is_none();
+            // (an older card under the pointer comes forward: its buttons must be readable, and with no glass behind it, as on a
+            // Windows without transparency, 0.55 left them half see-through)
+            let opacity = opacity * if old && !hot { OLD_OPACITY } else { 1.0 };
+            let width = if old && !hot { CARD_W * OLD_SCALE } else { CARD_W };
             let top = i as f32 * (CARD_H + GAP) + shift;
             let fraction = (left.as_secs_f32() / LIFETIME.as_secs_f32()).clamp(0.0, 1.0);
             let picture = self.picture(&toast.app_id, &toast.app, placeholder, scale, cx);

@@ -74,7 +74,7 @@ jobs:
           }
           # (não "Reg": a função esconderia o reg.exe e chamaria a si mesma)
           function Snap($name) { reg.exe query $key /s > "$env:OUT\reg-$name.txt" 2>&1; "reg $name" }
-          # (o PowerShell 5.1 lê este script como ANSI: os textos em UTF-8 chegam como "ReuniÃ£o"; aqui voltam ao que são)
+          # (o PowerShell 5.1 lê este script como ANSI (sem BOM): os textos em UTF-8 chegam como "ReuniÃ£o"; aqui voltam ao que são)
           function Fix($s) { [Text.Encoding]::UTF8.GetString([Text.Encoding]::GetEncoding(1252).GetBytes($s)) }
           function Toast($title, $body) {
             $title = Fix $title; $body = Fix $body
