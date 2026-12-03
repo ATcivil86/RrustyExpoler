@@ -2,7 +2,7 @@ name: UI proof (notificações)
 
 # Prova visual das notificações próprias do dock num Windows de verdade (runner do GitHub): compila, manda notificações reais pelo
 # PowerShell, tira prints da tela e grava o `reg query` dos pop-ups do Windows antes, com o dock ligado, depois de sair e depois de um
-# processo morto. Só por botão (Actions > UI proof > Run workflow). Os arquivos saem no artefato "ui-proof".
+# processo morto (o cartão sai pela leitura de segurança de 2 s: neste Windows a pasta não avisa). Só por botão (Actions > UI proof > Run workflow). Os arquivos saem no artefato "ui-proof".
 on:
   workflow_dispatch:
   # (um workflow novo só aceita o botão depois de chegar na main: até lá, roda quando este arquivo muda)
