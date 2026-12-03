@@ -646,6 +646,9 @@ impl Render for PopupView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Named, so it wins over the glob: `gpui_kit::*` (through `super::*`) brings GPUI's own `test` attribute, which would take the
+    // place of the built-in one (see the note in `cal_view.rs`).
+    use std::prelude::v1::test;
 
     fn at(base: Instant, ms: u64) -> Instant {
         base + Duration::from_millis(ms)

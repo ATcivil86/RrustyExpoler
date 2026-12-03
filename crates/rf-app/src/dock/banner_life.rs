@@ -236,6 +236,9 @@ pub fn stop(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Named, so it wins over the glob: `gpui_kit::*` (through `super::*`) brings GPUI's own `test` attribute, which would take the
+    // place of the built-in one (see the note in `cal_view.rs`).
+    use std::prelude::v1::test;
 
     #[test]
     fn it_silences_only_with_the_bell_the_popups_and_the_permission() {
