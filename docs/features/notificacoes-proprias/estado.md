@@ -1,13 +1,13 @@
 # Notificações próprias (silenciar o Windows + pop-up do RenanDock)
 
 - Nível: 2 (mexe no registro do Windows e cria uma janela nova de pop-up; não cabe numa sessão)
-- Etapa: 4 de 7 Go
-- Próximo passo: responder o card de Go · com você
+- Etapa: 5 de 7 Construir
+- Próximo passo: tarefa 1 (banners) · sozinho
 - Branch e PR: t3/controle-notificacoes-windows (base `main` 467fb2f2) · ainda não
 - Protótipo: A (cartões no centro, acima do dock, barrinha de 5 s) + botões "Só sino"/"Ignorar app" do C no hover
-- Go: pendente
+- Go: 03/12/2026 16:17 por Renan (clique no card)
 - PROD: não se aplica (app desktop; release automático no merge da `main`)
-- Atualizado: 03/12/2026 16:12
+- Atualizado: 03/12/2026 16:17
 
 ## Decisões
 | Data | Decisão | Por quê | Quem decidiu |
