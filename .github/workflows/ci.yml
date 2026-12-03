@@ -36,11 +36,24 @@ jobs:
           # Only main writes caches (the nightly run): a pull request reads main's, and its own 0.6-0.9 GB copies only pushed main's
           # out of the repository's 10 GB.
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Restore the crates.io index
+        # (rust-cache leaves the registry index out, so cargo revalidated it online on every run: ~30 s)
+        id: index
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cargo/registry/index
+          key: cargo-index-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-index-
       - name: Fetch
-        # Even with --locked, cargo revalidated the crates.io index on every run (~30 s). When the cache came back with every crate
-        # it needs, this succeeds offline; otherwise it downloads what is missing. The build below then runs offline.
+        # Offline when the index and every crate came back from the caches; otherwise online, and the build below stays offline.
         shell: bash
         run: cargo fetch --locked --offline || cargo fetch --locked
+      - name: Save the crates.io index
+        if: github.ref == 'refs/heads/main' && steps.index.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cargo/registry/index
+          key: cargo-index-${{ hashFiles('Cargo.lock') }}
       - name: Test
         shell: bash
         run: cargo test --workspace --locked --offline --timings --config 'profile.dev.package."*".opt-level=1'
@@ -66,10 +79,23 @@ jobs:
           # Only main writes caches (the nightly run): a pull request reads main's, and its own 0.6-0.9 GB copies only pushed main's
           # out of the repository's 10 GB.
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Restore the crates.io index
+        # (rust-cache leaves the registry index out, so cargo revalidated it online on every run: ~30 s)
+        id: index
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cargo/registry/index
+          key: cargo-index-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-index-
       - name: Fetch
-        # Even with --locked, cargo revalidated the crates.io index on every run (~30 s). When the cache came back with every crate
-        # it needs, this succeeds offline; otherwise it downloads what is missing. The build below then runs offline.
+        # Offline when the index and every crate came back from the caches; otherwise online, and the build below stays offline.
         shell: bash
         run: cargo fetch --locked --offline || cargo fetch --locked
+      - name: Save the crates.io index
+        if: github.ref == 'refs/heads/main' && steps.index.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cargo/registry/index
+          key: cargo-index-${{ hashFiles('Cargo.lock') }}
       - name: Check (ARM64)
         run: cargo check --locked --offline --target aarch64-pc-windows-msvc -p rf-app -p rf-dialog -p rf-shellguard

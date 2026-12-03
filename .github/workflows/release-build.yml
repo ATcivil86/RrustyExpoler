@@ -40,10 +40,24 @@ jobs:
           shared-key: release-${{ matrix.arch }}
           # only main's cache is readable by the tags that release.yml builds (and by every pull request)
           save-if: true  # TEMPORÁRIO: medir cache quente no branch
+      - name: Restore the crates.io index
+        # (rust-cache leaves the registry index out, so cargo revalidated it online on every run: ~30 s)
+        id: index
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cargo/registry/index
+          key: cargo-index-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-index-
       - name: Fetch
-        # (offline when the cache brought every crate back: cargo otherwise revalidates the crates.io index, ~30 s)
+        # Offline when the index and every crate came back from the caches; otherwise online, and the build below stays offline.
         shell: bash
         run: cargo fetch --locked --offline || cargo fetch --locked
+      - name: Save the crates.io index
+        if: github.ref == 'refs/heads/main' && steps.index.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cargo/registry/index
+          key: cargo-index-${{ hashFiles('Cargo.lock') }}
       - name: Release build
         run: cargo build --release --locked --offline --target ${{ matrix.target }} -p rf-app -p rf-dialog -p rf-shellguard
       - uses: actions/upload-artifact@v4
