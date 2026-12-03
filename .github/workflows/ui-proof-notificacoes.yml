@@ -17,7 +17,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       RENANDOCK_CONFIG_DIR: D:\rdcfg
       RENANDOCK_NO_DOCK: "1"
-      RUST_LOG: warn,rf_app::dock=debug,rf_win::toasts=debug
+      RUST_LOG: warn,rf_app::dock=debug,rf_win::toasts=trace
       OUT: D:\proof
     steps:
       - uses: actions/checkout@v4

@@ -143,7 +143,10 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static, on_full: impl Fn(Full
             match msg {
                 Some(Msg::Quit) => break,
                 Some(Msg::Set(c)) => tell(c, &mut last),
-                Some(Msg::Hint) => timer.hint(Instant::now()),
+                Some(Msg::Hint) => {
+                    log::trace!("notifications: the folder changed");
+                    timer.hint(Instant::now());
+                }
                 Some(Msg::Pause(p)) => {
                     timer.set_paused(p, Instant::now());
                     // (while the panel is open nothing is read: what arrives meanwhile is seen in the panel, not announced after)
@@ -177,6 +180,7 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static, on_full: impl Fn(Full
                                 first_read = true;
                                 Vec::new()
                             };
+                            log::debug!("notifications: full read, access {:?}, {} in the list, {} new", s.access, s.toasts.len(), fresh.len());
                             let apps = s.toasts.iter().map(|t| t.app_id.clone()).collect();
                             on_full(FullRead { access: s.access, apps, fresh });
                         }
