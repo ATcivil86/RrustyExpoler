@@ -213,7 +213,7 @@ impl Ops {
     }
 
     /// Takes away the finished operations that ended longer ago than Settings › Advanced › "Clear finished operations" allows
-    /// (discussion 700: a rustyfiles that stays open for days kept every card).
+    /// (discussion 700: a renandock that stays open for days kept every card).
     fn drop_old(&mut self, cx: &mut Context<Self>) {
         let hours = cx.global::<crate::settings::Settings>().status_clear_hours;
         if hours > 0 {
@@ -2459,8 +2459,8 @@ fn panel(ops: &Entity<Ops>, p: &Palette, cx: &App) -> Div {
 fn update_row(p: &Palette) -> Option<AnyElement> {
     use crate::installer::State;
     let (title, detail, pct, ready) = match crate::installer::state() {
-        State::Downloading(v, pct) => (t!("rustyfiles {v} indiriliyor").replace("{v}", &v), crate::i18n::pct(pct as f32), Some(pct), false),
-        State::Ready(v) => (t!("rustyfiles {v} hazır").replace("{v}", &v), t!("Yeniden başlatınca kurulur").to_string(), None, true),
+        State::Downloading(v, pct) => (t!("RenanDock {v} indiriliyor").replace("{v}", &v), crate::i18n::pct(pct as f32), Some(pct), false),
+        State::Ready(v) => (t!("RenanDock {v} hazır").replace("{v}", &v), t!("Yeniden başlatınca kurulur").to_string(), None, true),
         _ => return None,
     };
     Some(
@@ -2529,9 +2529,9 @@ pub fn update_toast(p: &Palette, picker: bool) -> Option<AnyElement> {
     let important = crate::installer::is_important(&v);
     let (edge, sign) = if important { (p.danger, L::TriangleAlert) } else { (p.accent, L::RefreshCw) };
     let (title, line) = if important {
-        (t!("Önemli güncelleme: rustyfiles {v}").replace("{v}", &v), t!("Önemli düzeltmeler içeriyor. Şimdi yeniden başlatın.").to_string())
+        (t!("Önemli güncelleme: RenanDock {v}").replace("{v}", &v), t!("Önemli düzeltmeler içeriyor. Şimdi yeniden başlatın.").to_string())
     } else {
-        (t!("rustyfiles {v} hazır").replace("{v}", &v), t!("Yeniden başlatınca kurulur").to_string())
+        (t!("RenanDock {v} hazır").replace("{v}", &v), t!("Yeniden başlatınca kurulur").to_string())
     };
     Some(
         div()

@@ -3,7 +3,7 @@
 git-fetch-with-cli = true
 
 # The C runtime goes into every program instead of being looked for on the PC (issue 448: on a Windows without the Visual C++
-# Redistributable, a fresh VM or an ARM64 PC, rustyfiles did not start: "vcruntime140.dll was not found", then 0xc000007b).
+# Redistributable, a fresh VM or an ARM64 PC, renandock did not start: "vcruntime140.dll was not found", then 0xc000007b).
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
 

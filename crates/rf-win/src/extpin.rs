@@ -5,7 +5,7 @@
 //! still held by the shell is unloaded by COM, and the next time Windows calls that object (`shcore.dll`, from a message on the shell
 //! thread) it reads code or a vtable that is no longer there and the whole process ends with an access violation. Two crash dumps
 //! from issue 605 show exactly that: the read address is inside `FolderColorShlExt.dll` (a folder colouring extension), at the same
-//! offset in both, and that DLL is in the dump's list of UNLOADED modules. The bug is the extension's, but it ends rustyfiles.
+//! offset in both, and that DLL is in the dump's list of UNLOADED modules. The bug is the extension's, but it ends renandock.
 //! Explorer is spared because it keeps such handlers loaded; we do the same by pinning (`GET_MODULE_HANDLE_EX_FLAG_PIN`): a pinned
 //! module stays until the process ends, whatever its reference count says. The cost is only that the memory of an extension that was
 //! used once stays mapped.

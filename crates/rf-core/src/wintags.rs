@@ -1,8 +1,8 @@
 //! The tags Windows keeps for a folder: Explorer's "Tags" of a folder are written into its `desktop.ini`, under the section of the
 //! summary information property set, as `Prop5=31,Games;Work` (31 is VT_LPWSTR, the tags are separated by semicolons).
 //!
-//! WHY (issue 655: "in explorer if i group by tags it separates properly in a "Games" section, but in rustyfiles it shows as "No
-//! tag"). rustyfiles' Group by Tag knew only its own tags. Pure: the caller reads the file.
+//! WHY (issue 655: "in explorer if i group by tags it separates properly in a "Games" section, but in renandock it shows as "No
+//! tag"). renandock' Group by Tag knew only its own tags. Pure: the caller reads the file.
 
 /// The section of the property set Windows keeps a folder's tags in.
 const SECTION: &str = "[{F29F85E0-4FF9-1068-AB91-08002B27B3D9}]";

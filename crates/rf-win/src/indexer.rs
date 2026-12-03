@@ -53,7 +53,7 @@ struct Slot {
 
 /// How long nobody has touched the keyboard or mouse before a walk that can wait starts: a walk reads the whole drive (minutes and
 /// audible on a hard drive, a burst on every core on an SSD). WHY (Discord, 2026-11-23: fans at full speed for days on an older PC
-/// with hard drives, gone once rustyfiles was uninstalled).
+/// with hard drives, gone once renandock was uninstalled).
 const IDLE_BEFORE_WALK: Duration = Duration::from_secs(60);
 
 /// How often a network root (SMB) is walked again whole: its change reports cannot be counted on

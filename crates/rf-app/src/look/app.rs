@@ -1,6 +1,6 @@
 //! DirectLook programının girişi: ayrı süreç, kendi tek örnek borusu, kendi bildirim alanı simgesi.
-//! rustyfiles'tan iletiler (`ipc::Msg`) ve isteğe bağlı sistem geneli klavye kancasıyla çalışır.
-//! rustyfiles'ın `settings.toml`'undan yalnız dil ve temayı okur, hiç yazmaz.
+//! renandock'tan iletiler (`ipc::Msg`) ve isteğe bağlı sistem geneli klavye kancasıyla çalışır.
+//! renandock'ın `settings.toml`'undan yalnız dil ve temayı okur, hiç yazmaz.
 
 use gpui_kit::*;
 
@@ -8,7 +8,7 @@ use super::config::LookSettings;
 use super::ipc::{Msg, ToApp, app_name};
 use super::{LookManager, ShowOpts};
 
-/// Açılış argümanları: `--msg <ileti>` (rustyfiles), `--look <yol> [top,pin]` (komut satırı),
+/// Açılış argümanları: `--msg <ileti>` (renandock), `--look <yol> [top,pin]` (komut satırı),
 /// `--background` (Windows'la başlama, ön ısıtma).
 pub fn parse_args(args: &[&str]) -> Msg {
     match args.first().copied() {
@@ -33,7 +33,7 @@ fn tray_labels() -> rf_win::tray::Labels {
     }
 }
 
-/// An arrow key: tells rustyfiles to move its selection by one (see `ToApp::Step`). Nothing happens when rustyfiles is not running
+/// An arrow key: tells renandock to move its selection by one (see `ToApp::Step`). Nothing happens when renandock is not running
 /// or the preview was not opened from it: it then has no list to step through.
 pub(crate) fn step(forward: bool) {
     std::thread::spawn(move || {
@@ -41,21 +41,21 @@ pub(crate) fn step(forward: bool) {
     });
 }
 
-/// Ayarlar sayfasını rustyfiles'ta açar (çalışmıyorsa başlatır).
+/// Ayarlar sayfasını renandock'ta açar (çalışmıyorsa başlatır).
 fn open_settings() {
     std::thread::spawn(|| {
         if rf_win::single_instance::send_to(&rf_win::single_instance::instance_name(), &ToApp::OpenSettings.encode()) {
             return;
         }
         if let Ok(me) = std::env::current_exe() {
-            let _ = std::process::Command::new(me.with_file_name("rustyfiles.exe")).arg("--settings=directlook").spawn();
+            let _ = std::process::Command::new(me.with_file_name("renandock.exe")).arg("--settings=directlook").spawn();
         }
     });
 }
 
-/// DirectLook's own icon: when its setting is on and rustyfiles has none (rustyfiles running in
-/// the background has one, with the settings in its menu): one icon, not two. `app_has_icon`: rustyfiles' icon is there now (its
-/// sign, `background::tray_sign`); the setting alone left no icon at all once rustyfiles had quit with background mode on.
+/// DirectLook's own icon: when its setting is on and renandock has none (renandock running in
+/// the background has one, with the settings in its menu): one icon, not two. `app_has_icon`: renandock' icon is there now (its
+/// sign, `background::tray_sign`); the setting alone left no icon at all once renandock had quit with background mode on.
 fn tray_wanted(own_setting: bool, app_has_icon: bool) -> bool {
     own_setting && !app_has_icon
 }
@@ -107,7 +107,7 @@ fn sync_tray(cx: &App) {
         rf_win::tray::hide();
     }
     if app_has_icon {
-        // one thread sleeps until rustyfiles' icon is gone (it quit, crashed, or background mode was turned off), then ours is
+        // one thread sleeps until renandock' icon is gone (it quit, crashed, or background mode was turned off), then ours is
         // looked at again; no polling
         static WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if !WAITING.swap(true, std::sync::atomic::Ordering::AcqRel) {
@@ -143,7 +143,7 @@ fn handle(msg: Msg, cx: &mut App) {
         Msg::Close => LookManager::close(cx),
         Msg::Reload => {
             cx.set_global(LookSettings::load());
-            // rustyfiles' settings too: language, theme, and whether it has a tray icon
+            // renandock' settings too: language, theme, and whether it has a tray icon
             let settings = crate::settings::Settings::load();
             let explorer_theme_changed = cx.global::<crate::settings::Settings>().windows_file_explorer_theme != settings.windows_file_explorer_theme;
             cx.set_global(settings);
@@ -153,7 +153,7 @@ fn handle(msg: Msg, cx: &mut App) {
             sync_tray(cx);
         }
         Msg::Quit => {
-            // A standalone rustyfiles picker can send Quit as it hands back the save path.
+            // A standalone renandock picker can send Quit as it hands back the save path.
             if cx.default_global::<PngSaves>().request_quit() {
                 quit(cx);
             } else {
@@ -201,7 +201,7 @@ pub fn main() {
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
         rf_win::shell::mark_ui_thread();
         gpui_kit::init(cx);
-        // rustyfiles'ın ayarları: yalnız dil, tema, tarih biçimi için okunur, asla yazılmaz
+        // renandock'ın ayarları: yalnız dil, tema, tarih biçimi için okunur, asla yazılmaz
         cx.set_global(crate::settings::Settings::load());
         if !rf_win::encoding::user_locale_is_turkish() {
             rf_core::textload::set_locale_hint(None);
@@ -216,7 +216,7 @@ pub fn main() {
                 let stays = cx.global::<LookSettings>().stays_alone();
                 std::thread::spawn(move || {
                     let told = rf_win::single_instance::send_to(&rf_win::single_instance::instance_name(), &ToApp::LookClosed.encode());
-                    // rustyfiles is gone and nothing else needs DirectLook (issue 440): it leaves too
+                    // renandock is gone and nothing else needs DirectLook (issue 440): it leaves too
                     if !told && !stays && let Some(tx) = AGAIN.get() {
                         let _ = tx.unbounded_send(Msg::Quit);
                     }
@@ -280,8 +280,8 @@ mod tests {
     #[test]
     fn one_icon_in_the_notification_area_and_never_none() {
         use super::tray_wanted;
-        assert!(tray_wanted(true, false), "rustyfiles has no icon (it quit, or background mode is off): ours is there");
-        assert!(!tray_wanted(true, true), "rustyfiles' icon is there: not two");
+        assert!(tray_wanted(true, false), "renandock has no icon (it quit, or background mode is off): ours is there");
+        assert!(!tray_wanted(true, true), "renandock' icon is there: not two");
         assert!(!tray_wanted(false, false) && !tray_wanted(false, true), "turned off in DirectLook's settings");
     }
 

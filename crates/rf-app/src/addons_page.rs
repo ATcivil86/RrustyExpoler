@@ -1,4 +1,4 @@
-//! Settings > Eklentiler: the add-ons rustyfiles can install (`addons.rs`), each with its version, licence and source, and Install,
+//! Settings > Eklentiler: the add-ons renandock can install (`addons.rs`), each with its version, licence and source, and Install,
 //! Update and Remove. The list is read when the page is first shown (and with "Yeniden dene" after a failure); an install runs on a
 //! thread of its own and says how far it is.
 
@@ -186,7 +186,7 @@ pub fn page(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
         div()
             .text_sm()
             .text_color(p.text_secondary)
-            .child(t!("Eklentiler rustyfiles'a ayrı programlar olarak eklenir: yalnızca siz kurunca indirilir, rustyfiles'ın listesindeki parmak iziyle (SHA-256) denetlenir ve istediğiniz zaman kaldırılır."))
+            .child(t!("Eklentiler RenanDock'a ayrı programlar olarak eklenir: yalnızca siz kurunca indirilir, RenanDock'ın listesindeki parmak iziyle (SHA-256) denetlenir ve istediğiniz zaman kaldırılır."))
             .into_any_element(),
     ];
     let st = state(cx);

@@ -13,7 +13,7 @@
 
 <p align="center"><sub>本文为译文，以英文版 <a href="README.md">README</a> 为准。</sub></p>
 
-<img alt="rustyfiles：一款永不卡在磁盘上的 Windows 和 macOS 文件管理器。使用 Rust 编写。图中为 rustyfiles 窗口显示一个含 100,000 个文件的文件夹，打开耗时 105 毫秒" src="docs/readme/cover.png" width="100%">
+<img alt="renandock：一款永不卡在磁盘上的 Windows 和 macOS 文件管理器。使用 Rust 编写。图中为 renandock 窗口显示一个含 100,000 个文件的文件夹，打开耗时 105 毫秒" src="docs/readme/cover.png" width="100%">
 
 <p align="center">
   <b>一款永不等待磁盘的文件管理器。</b><br>
@@ -22,24 +22,24 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/gelenmedya/rustyfiles/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/gelenmedya/rustyfiles?label=download&labelColor=232326&color=ff6a1a"></a>
-  <a href="https://github.com/gelenmedya/rustyfiles/releases"><img alt="下载次数" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgelenmedya%2Frustyfiles%2Fbadges%2Fdownloads.json"></a>
+  <a href="https://github.com/renanrmsantos14/renandock/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/renanrmsantos14/renandock?label=download&labelColor=232326&color=ff6a1a"></a>
+  <a href="https://github.com/renanrmsantos14/renandock/releases"><img alt="下载次数" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgelenmedya%2Frenandock%2Fbadges%2Fdownloads.json"></a>
   <img alt="Windows 11，x64 与 ARM64" src="https://img.shields.io/badge/Windows_11-x64_%7C_ARM64-3d3d44?labelColor=232326">
   <img alt="macOS 26，Apple 芯片与 Intel，测试版" src="https://img.shields.io/badge/macOS_26-Apple_silicon_and_Intel_(beta)-3d3d44?labelColor=232326">
-  <a href="https://github.com/gelenmedya/rustyfiles/releases/latest"><img alt="每个版本都会在 VirusTotal 上扫描：报告链接位于其发布说明末尾" src="https://img.shields.io/badge/VirusTotal-every_release_scanned-3d3d44?labelColor=232326"></a>
+  <a href="https://github.com/renanrmsantos14/renandock/releases/latest"><img alt="每个版本都会在 VirusTotal 上扫描：报告链接位于其发布说明末尾" src="https://img.shields.io/badge/VirusTotal-every_release_scanned-3d3d44?labelColor=232326"></a>
   <a href="LICENSE"><img alt="MIT 许可证" src="https://img.shields.io/badge/license-MIT-3d3d44?labelColor=232326"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-win-Setup.exe"><img alt="下载 Windows 版" src="https://img.shields.io/badge/Download_for_Windows-FF6A1A?style=for-the-badge&logo=windows11&logoColor=white"></a>
-  <a href="https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-mac.dmg"><img alt="下载 macOS 版（测试版）" src="https://img.shields.io/badge/Download_for_macOS_(beta)-232326?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/renanrmsantos14/renandock/releases/latest/download/renandock-win-Setup.exe"><img alt="下载 Windows 版" src="https://img.shields.io/badge/Download_for_Windows-FF6A1A?style=for-the-badge&logo=windows11&logoColor=white"></a>
+  <a href="https://github.com/renanrmsantos14/renandock/releases/latest/download/renandock-mac.dmg"><img alt="下载 macOS 版（测试版）" src="https://img.shields.io/badge/Download_for_macOS_(beta)-232326?style=for-the-badge&logo=apple&logoColor=white"></a>
   <br>
   <a href="https://rustyfiles.com"><img alt="官方网站" src="https://img.shields.io/badge/rustyfiles.com-232326?style=flat-square&logo=googlechrome&logoColor=white"></a>
   <a href="https://discord.gg/K2banZ36zJ"><img alt="加入 Discord" src="https://img.shields.io/badge/Discord-5865F2?style=flat-square&logo=discord&logoColor=white"></a>
   <a href="https://github.com/sponsors/gelenmedya"><img alt="在 GitHub 上赞助" src="https://img.shields.io/badge/Sponsor-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white"></a>
   <a href="https://www.buymeacoffee.com/ozerguzel"><img alt="请我喝杯咖啡" src="https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=black"></a>
   <br>
-  <sub>由一个人开发。如果 rustyfiles 成为你每天使用的文件管理器，请考虑支持它。</sub>
+  <sub>由一个人开发。如果 renandock 成为你每天使用的文件管理器，请考虑支持它。</sub>
 </p>
 
 <table>
@@ -64,16 +64,16 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/projects-dark.png">
-  <img alt="rustyfiles 以详细信息视图显示“项目”文件夹，带有标签页、面包屑导航栏，侧边栏中固定了若干文件夹；窗口是覆盖在桌面壁纸上的玻璃效果" src="docs/readme/projects-light.png" width="100%">
+  <img alt="renandock 以详细信息视图显示“项目”文件夹，带有标签页、面包屑导航栏，侧边栏中固定了若干文件夹；窗口是覆盖在桌面壁纸上的玻璃效果" src="docs/readme/projects-light.png" width="100%">
 </picture>
 
 <sub>Windows 版，启用实验性的 HyperGlass 背景（设置 › 外观）。默认是 Mica，与资源管理器相同。</sub>
 
 ## 速度有多快
 
-<img alt="打开文件夹：rustyfiles 与文件资源管理器、Files、Arke 和 Sigma 的对比" src="docs/readme/compare-speed.png" width="100%">
+<img alt="打开文件夹：renandock 与文件资源管理器、Files、Arke 和 Sigma 的对比" src="docs/readme/compare-speed.png" width="100%">
 
-打开含 100,000 个文件的文件夹，rustyfiles 在后台运行时（设置 › 高级）只需 105 毫秒，从应用冷启动开始也只需 211 毫秒；
+打开含 100,000 个文件的文件夹，renandock 在后台运行时（设置 › 高级）只需 105 毫秒，从应用冷启动开始也只需 211 毫秒；
 文件资源管理器需要 1.15 秒。这些数字来自应用内置的速度测试，即 设置 › 速度测试，你可以在自己的电脑上亲自验证。
 
 <details>
@@ -81,9 +81,9 @@
 
 #### 打开文件夹
 
-从启动应用到文件夹列表完全静止的时间，在新窗口中测得。预热后运行三次，取中位数；对每个应用来说，文件夹和程序都已位于 Windows 的文件缓存中。“后台运行”：应用的进程已经在运行，rustyfiles、Arke 和 Files 默认都会让进程常驻（rustyfiles：设置 › 高级 › 关闭窗口后在后台继续运行）。“从零启动”：测试时该应用没有任何进程在运行。
+从启动应用到文件夹列表完全静止的时间，在新窗口中测得。预热后运行三次，取中位数；对每个应用来说，文件夹和程序都已位于 Windows 的文件缓存中。“后台运行”：应用的进程已经在运行，renandock、Arke 和 Files 默认都会让进程常驻（renandock：设置 › 高级 › 关闭窗口后在后台继续运行）。“从零启动”：测试时该应用没有任何进程在运行。
 
-| 文件夹 | rustyfiles（后台运行） | rustyfiles（从零启动） | 文件资源管理器 | [Files](https://files.community)（后台运行） | [Arke](https://github.com/Koimsurai/Arke)（后台运行） | Arke（从零启动） | [Explorer++](https://explorerplusplus.com) | [Double Commander](https://doublecmd.sourceforge.io) |
+| 文件夹 | renandock（后台运行） | renandock（从零启动） | 文件资源管理器 | [Files](https://files.community)（后台运行） | [Arke](https://github.com/Koimsurai/Arke)（后台运行） | Arke（从零启动） | [Explorer++](https://explorerplusplus.com) | [Double Commander](https://doublecmd.sourceforge.io) |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|
 | 空文件夹 | **57 ms** | 198 ms | 973 ms | 471 ms | 95 ms | 348 ms | 494 ms | 544 ms |
 | 1,000 个文件 | 96 ms | 209 ms | 1,147 ms | 1,444 ms | **76 ms** | 334 ms | 824 ms | 590 ms |
@@ -92,7 +92,7 @@
 | 2,000 张图片 | 99 ms | 201 ms | 1,152 ms | 1,230 ms | **91 ms** | 352 ms | 839 ms | 548 ms |
 | 列出 100,000 个文件后的内存占用 | 52 MB | 62 MB | 87 MB | 301 MB | 51 MB | 64 MB | 226 MB | 140 MB |
 
-[Sigma File Manager](https://github.com/aleksey-hoffman/sigma-file-manager) 的启动用时为 346 毫秒；它无法指定要打开哪个文件夹，所以没有单独的一行。测量于同一台机器（Ryzen 7 9800X3D，32 GB，NVMe SSD，Windows 11），时间为 2026-12-02，所用版本为 rustyfiles 1.0.7、Files 4.3、Arke 0.11，Explorer++ 与 Double Commander 为当前发布版本。内存为窗口自身进程的私有工作集（任务管理器显示的数值）；对于有多个进程的应用，只统计这一个进程。
+[Sigma File Manager](https://github.com/aleksey-hoffman/sigma-file-manager) 的启动用时为 346 毫秒；它无法指定要打开哪个文件夹，所以没有单独的一行。测量于同一台机器（Ryzen 7 9800X3D，32 GB，NVMe SSD，Windows 11），时间为 2026-12-02，所用版本为 renandock 1.0.7、Files 4.3、Arke 0.11，Explorer++ 与 Double Commander 为当前发布版本。内存为窗口自身进程的私有工作集（任务管理器显示的数值）；对于有多个进程的应用，只统计这一个进程。
 
 #### 一个不断变化的 100,000 个文件的文件夹
 
@@ -114,7 +114,7 @@
 | UI 线程上的帧耗时 | 2.1 ms | 4.6 ms | 7.9 ms | 16.8 ms |
 | 帧与帧之间的时间 | 3.3 ms | 5.3 ms | 9.9 ms | 17.3 ms |
 
-7.7 秒内共 2,182 帧；仅有一次间隔超过 60 Hz 的一帧时长。你可以自行测量：使用 `RUSTYFILES_TRACE_LIVE=1` 与 `RUST_LOG=warn,rf_app=info`，
+7.7 秒内共 2,182 帧；仅有一次间隔超过 60 Hz 的一帧时长。你可以自行测量：使用 `RENANDOCK_TRACE_LIVE=1` 与 `RUST_LOG=warn,rf_app=info`，
 并通过 `GPUI_FRAME_LOG=frames.tsv` 记录帧数据。
 
 #### 在已打开的窗口中新建标签页
@@ -129,22 +129,22 @@
 
 #### 按文件名搜索
 
-rustyfiles 会为本地驱动器保存一份名称索引，并直接从索引中回答搜索请求。在一个用户文件夹的所有子文件夹中搜索“rapor”，
+renandock 会为本地驱动器保存一份名称索引，并直接从索引中回答搜索请求。在一个用户文件夹的所有子文件夹中搜索“rapor”，
 该文件夹含 360 万个文件和文件夹，计时直到屏幕上的结果不再变化为止：
 
 | | 时间 |
 |---|--:|
-| rustyfiles 0.4 | **0.38 s** |
+| renandock 0.4 | **0.38 s** |
 | 文件资源管理器 | 1.8 s（其 4 次运行中最快的一次；其余耗时 11–32 秒） |
 
 索引中每个不同的名称只保存一次：一个有 480 万条记录但只有 49 万个不同名称的驱动器，索引占用 61 MB。
-rustyfiles 运行期间，文件夹监视器会保持索引为最新；两次运行之间，NTFS 的更改日志（无需管理员权限即可读取）会指明哪些文件夹发生了变化，
+renandock 运行期间，文件夹监视器会保持索引为最新；两次运行之间，NTFS 的更改日志（无需管理员权限即可读取）会指明哪些文件夹发生了变化，
 因此启动时只需重新列出这些文件夹：在此测试中 C: 盘耗时 0.2 秒，而完整遍历需要 30 秒。应用数据、缓存、
 `node_modules` 与 `.git` 不包含在索引中；在其中发起的搜索会遍历磁盘：
 
 | 在 `C:\Windows` 下搜索 `*.dll`（342,492 项，116,851 个文件夹，缓存已预热） | 时间 |
 |---|--:|
-| rustyfiles | **7.8 s** |
+| renandock | **7.8 s** |
 | `dir /s /b` | 53 s |
 | PowerShell `Get-ChildItem -Recurse` | 105 s |
 
@@ -173,22 +173,22 @@ rustyfiles 运行期间，文件夹监视器会保持索引为最新；两次运
 
 #### 复制
 
-<img alt="复制：rustyfiles 与文件资源管理器、robocopy、FastCopy 和 TeraCopy 的对比" src="docs/readme/copy-speed.png" width="100%">
+<img alt="复制：renandock 与文件资源管理器、robocopy、FastCopy 和 TeraCopy 的对比" src="docs/readme/copy-speed.png" width="100%">
 
 从一块 NVMe SSD 复制到另一块（C: 到 E:），每个工具都计时到它显示完成为止，取三次的中位数：
 
-|  | rustyfiles | 文件资源管理器 / Files（Windows 自带引擎） | robocopy /MT:16 | FastCopy 5.12 | TeraCopy |
+|  | renandock | 文件资源管理器 / Files（Windows 自带引擎） | robocopy /MT:16 | FastCopy 5.12 | TeraCopy |
 |---|--:|--:|--:|--:|--:|
 | 10,000 个小文件（40 MB） | **1.0 s** | 17.0 s | **1.0 s** | 5.1 s | 5.3 s |
 | 150 张照片和视频片段（3.3 GB） | **0.70 s** | 1.32 s | 0.82 s | 0.98 s | 3.02 s |
 | 一个 4.3 GB 的文件 | 1.53 s | 1.92 s | 1.66 s | **1.35 s** | 3.41 s |
 | 10,000 个小文件，复制到无 DRAM 的 SSD（exFAT） | 3.9 s | 44.9 s | **2.0 s** | 32.5 s | 17.4 s |
 
-在机械硬盘上（包括 USB 硬盘盒中的），rustyfiles 与文件资源管理器一样，一次只复制一个文件。
+在机械硬盘上（包括 USB 硬盘盒中的），renandock 与文件资源管理器一样，一次只复制一个文件。
 
 #### 删除与解压
 
-|  | rustyfiles | Windows 自带引擎（文件资源管理器） |
+|  | renandock | Windows 自带引擎（文件资源管理器） |
 |---|--:|--:|
 | 将 20,000 个文件移到回收站 | **0.03 s** | 2.7 s |
 | 解压含 10,000 个文件的 ZIP | **3.2 s** | 26.2 s |
@@ -216,7 +216,7 @@ rustyfiles 运行期间，文件夹监视器会保持索引为最新；两次运
 类似资源管理器紧凑视图的紧凑项目，分组，预览窗格，搜索，颜色标签，Shelf，库，网络共享与 FTP。
 Git 状态列。按需计算文件夹大小：点击“计算大小”；结果会在重启后保留，并可显示占用的磁盘空间。
 在文件夹或驱动器上选择“显示磁盘占用”，会列出占用空间最多的项目，并附带一个可点击进入的树状图。
-库和图库等虚拟文件夹会在 rustyfiles 中打开；Windows 在“此电脑”下列出的设备（通过 USB 连接的手机或 Phone Link）会出现在主页的“设备”中。
+库和图库等虚拟文件夹会在 renandock 中打开；Windows 在“此电脑”下列出的设备（通过 USB 连接的手机或 Phone Link）会出现在主页的“设备”中。
 Windows 已识别的云盘文件夹（OneDrive、Proton Drive、Dropbox、MEGA 等）位于侧边栏中。
 
 **文件。** 对重命名、复制、移动、移到回收站的删除以及文件夹扁平化操作进行撤销与重做。批量重命名。复制或移动到另一个窗格，
@@ -228,8 +228,8 @@ Windows 已识别的云盘文件夹（OneDrive、Proton Drive、Dropbox、MEGA �
 可在所有内核上创建 ZIP、7z 和 tar.zst。读取由 [rarchive](https://github.com/gelenmedya/rarchive) 完成，这是我们自研的纯 Rust
 引擎（也[发布在 crates.io 上](https://crates.io/crates/rarchive)）：解码一个 1.3 GB 的 WinRAR 压缩包，速度是 UnRAR 的十倍。
 
-**Windows。** 可选择将其设为默认文件管理器：文件夹、<kbd>Win</kbd>+<kbd>E</kbd>、此电脑和回收站都会在 rustyfiles 中打开。
-也可以选择让其他应用的“打开”“保存”和“选择文件夹”对话框同样在 rustyfiles 中打开（设置 › 高级），
+**Windows。** 可选择将其设为默认文件管理器：文件夹、<kbd>Win</kbd>+<kbd>E</kbd>、此电脑和回收站都会在 renandock 中打开。
+也可以选择让其他应用的“打开”“保存”和“选择文件夹”对话框同样在 renandock 中打开（设置 › 高级），
 并且那里的图钉按钮可以为每个应用保留一个起始文件夹。在“照片”或其他 Store 应用中打开的图片和视频会带上其所在文件夹，因此“上一个”和“下一个”可以正常使用。
 资源管理器的 `/select,` 与 `shell:` 路径均可使用。支持 Mica、深色模式和系统强调色。当游戏或渲染任务占满 GPU 时，绘制会在 GPU 与 CPU 之间切换，且不会闪烁。
 
@@ -251,7 +251,7 @@ Windows 已识别的云盘文件夹（OneDrive、Proton Drive、Dropbox、MEGA �
 
 </details>
 
-<img alt="rustyfiles 以网格视图显示 Windows 壁纸文件夹，其中一张被选中，并在右侧的预览窗格中显示，背景为 HyperGlass" src="docs/readme/grid.png" width="100%">
+<img alt="renandock 以网格视图显示 Windows 壁纸文件夹，其中一张被选中，并在右侧的预览窗格中显示，背景为 HyperGlass" src="docs/readme/grid.png" width="100%">
 
 ## DirectLook
 
@@ -260,7 +260,7 @@ Windows 已识别的云盘文件夹（OneDrive、Proton Drive、Dropbox、MEGA �
 
 ## Ferry
 
-将文件和文件夹发送到同一网络中你其他电脑上的 rustyfiles，其方式类似 AirDrop：右键 › **用 Ferry 发送**。在 设置 › Ferry 中开启之前，此功能处于关闭状态。
+将文件和文件夹发送到同一网络中你其他电脑上的 renandock，其方式类似 AirDrop：右键 › **用 Ferry 发送**。在 设置 › Ferry 中开启之前，此功能处于关闭状态。
 
 <img alt="设置 › Ferry，显示两台附近的设备：一台已配对的 Windows 电脑及其实测速度，以及一台 MacBook 及其估算速度；Windows 通知询问是否接受来自 MacBook 的文件，状态栏显示某次传输进度为 61%" src="docs/readme/ferry.png" width="100%">
 
@@ -280,7 +280,7 @@ Windows 已识别的云盘文件夹（OneDrive、Proton Drive、Dropbox、MEGA �
 
 ## HyperDownload
 
-rustyfiles 自带的下载管理器，是一个附加组件：设置 › 附加组件 › HyperDownload › **安装**。支持多连接同时下载单个文件，暂停后可在中断处继续，
+renandock 自带的下载管理器，是一个附加组件：设置 › 附加组件 › HyperDownload › **安装**。支持多连接同时下载单个文件，暂停后可在中断处继续，
 支持种子文件和磁力链接，提供下载页面，并且视频可在视频未下载完成时就在 DirectLook 中播放。它是一个独立程序
 （[源代码](https://github.com/gelenmedya/hyperdownload)，MIT 许可证），仅在你点击“安装”时下载，下载后会先核对其 SHA-256，并可随时移除。
 
@@ -289,7 +289,7 @@ rustyfiles 自带的下载管理器，是一个附加组件：设置 › 附加�
 默认关闭，且仍处于早期阶段：仅在一台配有两台显示器的电脑上构建并试用过。可能存在粗糙之处，欢迎反馈你发现的问题。
 资源管理器会继续在后台运行；Windows 的任何内容都不会在磁盘上被删除或替换。
 
-<img alt="桌面上方的 rustyfiles Dock 位于底部（三个浮动岛：开始与搜索、固定和运行中的应用、托盘与时钟），左侧展开着 Dock 的开始面板，显示固定的应用和最近的文件；中间是 HyperSearch，显示搜索 adobe 找到的应用；右侧是控制中心，包含 Wi-Fi、蓝牙、以太网、正在播放的歌曲、音量和亮度" src="docs/readme/shell.png" width="100%">
+<img alt="桌面上方的 renandock Dock 位于底部（三个浮动岛：开始与搜索、固定和运行中的应用、托盘与时钟），左侧展开着 Dock 的开始面板，显示固定的应用和最近的文件；中间是 HyperSearch，显示搜索 adobe 找到的应用；右侧是控制中心，包含 Wi-Fi、蓝牙、以太网、正在播放的歌曲、音量和亮度" src="docs/readme/shell.png" width="100%">
 
 <sub>开始菜单、HyperSearch 与控制中心，由同一桌面的三张截图拼合而成（它们不会同时打开）。</sub>
 
@@ -300,7 +300,7 @@ rustyfiles 自带的下载管理器，是一个附加组件：设置 › 附加�
 - **Dock**（设置 › Dock，一个开关）在每台显示器底部放置三个玻璃岛，取代 Windows 的任务栏：拥有自己的开始面板和搜索，运行中和固定的应用（带窗口预览），
   托盘图标，控制中心以及通知面板。开启后，轻触 Windows 键会打开 Dock 的开始面板，<kbd>Alt</kbd>+<kbd>Tab</kbd> 会打开它的切换器。
   关闭 Dock 后，Windows 自带的任务栏和开始菜单会恢复。
-- **桌面**由 rustyfiles 绘制，随 Dock 一同提供：保留你的壁纸和图标，并提供圆角选项。
+- **桌面**由 renandock 绘制，随 Dock 一同提供：保留你的壁纸和图标，并提供圆角选项。
 - **每台显示器的亮度。** Windows 只为笔记本电脑自带的屏幕提供滑块；Dock 的控制中心则为每台显示器提供一个。外接显示器通过 DDC/CI 进行设置，过去十五年里几乎所有桌面显示器都支持通过 DisplayPort、HDMI 和 DVI 使用它。
   如果某台显示器没有滑块，请检查其自身菜单中是否已开启 DDC/CI；部分扩展坞、KVM 切换器和转接器不会传递该信号。
 
@@ -315,13 +315,13 @@ Dock、桌面、HyperSearch 和 DirectLook 目前仍仅在 Windows 上提供，H
 
 ## 安装
 
-**Windows。** [下载 rustyfiles-win-Setup.exe](https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-win-Setup.exe)
+**Windows。** [下载 renandock-win-Setup.exe](https://github.com/renanrmsantos14/renandock/releases/latest/download/renandock-win-Setup.exe)
 （约 50 MB），然后打开它。如果 Windows 提示“Windows 已保护你的电脑”，请点击 **更多信息**，再点击 **仍要运行**：安装程序尚未进行代码签名，
 且每个版本都会在 [VirusTotal](https://www.virustotal.com) 上扫描（报告链接位于其发布说明末尾）。
-rustyfiles 会自行打开，并出现在你的开始菜单中。无需管理员密码；更新会在后台悄悄安装。
+renandock 会自行打开，并出现在你的开始菜单中。无需管理员密码；更新会在后台悄悄安装。
 
-**macOS（测试版）。** [下载 rustyfiles-mac.dmg](https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-mac.dmg)，
-打开后将 rustyfiles 拖到“应用程序”中。它已由 Apple 签名并公证，因此和其他 Mac 应用一样可以直接打开。
+**macOS（测试版）。** [下载 renandock-mac.dmg](https://github.com/renanrmsantos14/renandock/releases/latest/download/renandock-mac.dmg)，
+打开后将 renandock 拖到“应用程序”中。它已由 Apple 签名并公证，因此和其他 Mac 应用一样可以直接打开。
 
 <details>
 <summary><b>Scoop、便携版、ARM64、默认文件管理器、卸载</b></summary>
@@ -329,18 +329,18 @@ rustyfiles 会自行打开，并出现在你的开始菜单中。无需管理员
 **使用 [Scoop](https://scoop.sh)：**
 
 ```powershell
-scoop bucket add rustyfiles https://github.com/gelenmedya/scoop-rustyfiles
-scoop install rustyfiles/rustyfiles
+scoop bucket add renandock https://github.com/gelenmedya/scoop-renandock
+scoop install renandock/renandock
 ```
 
-**便携版或 ARM64：** 便携版 zip 和 ARM64 安装程序（`rustyfiles-win-arm64-Setup.exe`）可在 [Releases](https://github.com/gelenmedya/rustyfiles/releases) 页面下载。
+**便携版或 ARM64：** 便携版 zip 和 ARM64 安装程序（`renandock-win-arm64-Setup.exe`）可在 [Releases](https://github.com/renanrmsantos14/renandock/releases) 页面下载。
 需要 Windows 11（Windows 10 未经测试）。Linux 版已在计划中。
 
-**在 rustyfiles 中打开文件夹和 <kbd>Win</kbd>+<kbd>E</kbd>：** 开启 设置 › 高级 › 设为默认文件管理器。你可以随时关闭它。
+**在 renandock 中打开文件夹和 <kbd>Win</kbd>+<kbd>E</kbd>：** 开启 设置 › 高级 › 设为默认文件管理器。你可以随时关闭它。
 
-**卸载**：与其他应用一样，在 Windows 设置 › 应用 中卸载。rustyfiles 所做的所有更改都会恢复为文件资源管理器。
+**卸载**：与其他应用一样，在 Windows 设置 › 应用 中卸载。renandock 所做的所有更改都会恢复为文件资源管理器。
 
-**卸载后，其他应用的“打开/保存”对话框失败或崩溃**（例如病毒扫描程序或更新失败导致 rustyfiles 的文件被删除而未经过卸载）？再次启动 rustyfiles 即可修复。
+**卸载后，其他应用的“打开/保存”对话框失败或崩溃**（例如病毒扫描程序或更新失败导致 renandock 的文件被删除而未经过卸载）？再次启动 renandock 即可修复。
 如果它已无法启动，可以运行以下 PowerShell 命令，将 Windows 自带的对话框还原给所有应用：
 
 ```powershell
@@ -356,14 +356,14 @@ Remove-Item -Recurse "HKCU:\Software\Classes\CLSID\{DC1C5A9C-E88A-4dde-A5A1-60F8
 （其中一个依赖项 zstd 需要编译 C 代码）。
 
 ```powershell
-git clone https://github.com/gelenmedya/rustyfiles
-cd rustyfiles
+git clone https://github.com/renanrmsantos14/renandock
+cd renandock
 .\scripts\install.ps1            # 构建，然后为当前用户安装
 .\scripts\install.ps1 -Default   # 同时将其设为默认文件管理器
 .\scripts\install.ps1 -Uninstall
 ```
 
-`cargo run --release -p rf-app --bin rustyfiles` 可在不安装的情况下直接启动。macOS 应用位于 `macos/` 与 `crates/rf-mac` 中，
+`cargo run --release -p rf-app --bin renandock` 可在不安装的情况下直接启动。macOS 应用位于 `macos/` 与 `crates/rf-mac` 中，
 不在 Windows 工作区内。
 
 </details>
@@ -401,7 +401,7 @@ cd rustyfiles
 
 | Crate | 内容 |
 |---|---|
-| `crates/rf-app` | Windows 界面及其两个程序：`rustyfiles` 与 `directlook`（`src/look/`） |
+| `crates/rf-app` | Windows 界面及其两个程序：`renandock` 与 `directlook`（`src/look/`） |
 | `crates/rf-win` | Windows 与 Shell 集成，文件操作引擎 |
 | `crates/rf-core` | 两个平台共享的模型：位置、历史记录、条目、格式 |
 | `crates/rf-archive` | 压缩包操作：浏览、解压、创建、编辑 |
@@ -420,21 +420,21 @@ Windows 界面使用 [GPUI](https://gpui.rs) 构建，这是 Zed 编辑器背后
 
 | 变量 | 作用 |
 |---|---|
-| `RUSTYFILES_RENDERER` = `gpu`、`cpu` 或 `auto` | 强制指定窗口在何处绘制 |
-| `RUSTYFILES_CONFIG_DIR` = 文件夹 | 将设置保存到其他文件夹（便携使用） |
-| `RUSTYFILES_MULTI_INSTANCE=1` | 允许同时运行多个副本（用于测试） |
-| `RUSTYFILES_FRAME_LOG=1` | 记录帧时间 |
-| `RUSTYFILES_LOOK_TRACE=1` | 将 DirectLook 的耗时记录到 stderr |
-| `RUSTYFILES_MUTE=1` | DirectLook 静音播放（用于测试） |
+| `RENANDOCK_RENDERER` = `gpu`、`cpu` 或 `auto` | 强制指定窗口在何处绘制 |
+| `RENANDOCK_CONFIG_DIR` = 文件夹 | 将设置保存到其他文件夹（便携使用） |
+| `RENANDOCK_MULTI_INSTANCE=1` | 允许同时运行多个副本（用于测试） |
+| `RENANDOCK_FRAME_LOG=1` | 记录帧时间 |
+| `RENANDOCK_LOOK_TRACE=1` | 将 DirectLook 的耗时记录到 stderr |
+| `RENANDOCK_MUTE=1` | DirectLook 静音播放（用于测试） |
 
-设置保存在 `%APPDATA%\rustyfiles\settings.toml` 中，DirectLook 的设置保存在其旁边的 `directlook.toml` 中。
+设置保存在 `%APPDATA%\renandock\settings.toml` 中，DirectLook 的设置保存在其旁边的 `directlook.toml` 中。
 
 </details>
 
 <details>
 <summary><b>制作过程</b></summary>
 
-rustyfiles 是使用 AI 编程工具编写的，这一点并不隐瞒。由一位开发者决定要构建什么以及应当如何运行，在真实的电脑上（两台显示器，日常工作）试用每一项更改，
+renandock 是使用 AI 编程工具编写的，这一点并不隐瞒。由一位开发者决定要构建什么以及应当如何运行，在真实的电脑上（两台显示器，日常工作）试用每一项更改，
 并放弃那些站不住脚的部分。AI 编写了大部分代码；但它并不决定什么会被发布。
 
 为此保持诚实的做法包括：
@@ -445,36 +445,36 @@ rustyfiles 是使用 AI 编程工具编写的，这一点并不隐瞒。由一�
 - **代码。** 全部代码都以 MIT 许可证公开在此，供阅读和评判。
 
 为什么选择 Rust：文件管理器必须在一个含 100,000 个文件的文件夹中依然快速，并且绝不能丢失任何人的数据。Rust 在没有垃圾回收器的情况下提供速度，
-并在程序发布之前就排除了整类崩溃问题。rustyfiles 是一个从零编写的新应用，而不是对资源管理器的重写；它与资源管理器并行运行，
+并在程序发布之前就排除了整类崩溃问题。renandock 是一个从零编写的新应用，而不是对资源管理器的重写；它与资源管理器并行运行，
 并且不会在磁盘上改动 Windows 的任何内容。
 
 </details>
 
 ## 状态
 
-rustyfiles 还很年轻，其作者每天都用它来代替资源管理器。macOS 应用是同一核心之上的首个测试版，Linux 版将排在其后。欢迎提交错误报告和 Pull Request。
+renandock 还很年轻，其作者每天都用它来代替资源管理器。macOS 应用是同一核心之上的首个测试版，Linux 版将排在其后。欢迎提交错误报告和 Pull Request。
 
 ## 收录情况
 
-- [AlternativeTo](https://alternativeto.net/software/rustyfiles/about/)，作为文件资源管理器的替代品
+- [AlternativeTo](https://alternativeto.net/software/renandock/about/)，作为文件资源管理器的替代品
 - [Awesome GPUI](https://github.com/zed-industries/awesome-gpui#productivity)，位于 Productivity 分类中
 - [Awesome Rust](https://github.com/rust-unofficial/awesome-rust#file-manager)，位于 File manager 分类中
 - [Scoop](https://scoop.sh)，来自其自有的 bucket（参见 [安装](#安装)）
 
 ## 支持者
 
-rustyfiles 免费，并将一直免费。以下用户通过 [GitHub Sponsors](https://github.com/sponsors/gelenmedya) 和 [Buy Me a Coffee](https://buymeacoffee.com/ozerguzel) 支持它的开发。谢谢！
+renandock 免费，并将一直免费。以下用户通过 [GitHub Sponsors](https://github.com/sponsors/gelenmedya) 和 [Buy Me a Coffee](https://buymeacoffee.com/ozerguzel) 支持它的开发。谢谢！
 
 - [mul0095](https://github.com/mul0095)
 
 ## 致谢
 
-rustyfiles 站在他人的成果之上，一路上借鉴了许多想法。
+renandock 站在他人的成果之上，一路上借鉴了许多想法。
 
 [Files](https://github.com/files-community/Files) 展示了一款现代 Windows 文件管理器可以是什么样子。它的功能清单成了我们的检查表，
 它的设置与布局塑造了我们的版本，而它将资源管理器替换为默认文件管理器的思路也指引了我们。感谢 Files 社区。
 
-[GPUI](https://gpui.rs) 是 [Zed](https://github.com/zed-industries/zed) 编辑器的 UI 框架，它在 Windows 上以 GPU 绘制 rustyfiles 的每一个像素，
+[GPUI](https://gpui.rs) 是 [Zed](https://github.com/zed-industries/zed) 编辑器的 UI 框架，它在 Windows 上以 GPU 绘制 renandock 的每一个像素，
 使这样快速的窗口成为可能。感谢 Zed 团队构建并分享了它，也感谢 [Longbridge](https://github.com/longbridge/gpui-kit) 提供的 gpui-kit，
 即我们所依赖的组件。
 

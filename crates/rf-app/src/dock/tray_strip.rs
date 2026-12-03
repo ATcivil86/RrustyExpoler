@@ -28,7 +28,7 @@
 //! foreground itself, and only if nobody has; the overflow panel opened from here is told which window that was, so its Escape gives the
 //! keyboard back to the user's program and not to the island). The ring is on an icon by its KEY, not by its place: an icon that comes or
 //! goes under it moves the ring along, and a click goes to the icon the ring is on. NOTHING CALLS `focus_strip` ON ITS OWN: the lead wires a key to it at the merge (the fake
-//! source can call it once after a delay, `RUSTYFILES_TRAY_FAKE_FOCUS_MS`).
+//! source can call it once after a delay, `RENANDOCK_TRAY_FAKE_FOCUS_MS`).
 
 use std::cell::RefCell;
 use std::collections::HashMap;

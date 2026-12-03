@@ -1,5 +1,5 @@
-//! Drag files out of rustyfiles (to Explorer, the desktop, other apps — or back into
-//! rustyfiles itself) with the standard shell data object and drag image.
+//! Drag files out of renandock (to Explorer, the desktop, other apps — or back into
+//! renandock itself) with the standard shell data object and drag image.
 
 use std::path::{Path, PathBuf};
 
@@ -152,7 +152,7 @@ pub fn our_drag_running() -> bool {
 
 /// Hides a drag picture left on the screen when no drag of ours runs: the app calls it on a click in its windows and when one comes to
 /// the front. Issue 80: switching windows with Alt+Tab in the middle of a drag (into a browser) could leave the picture after every
-/// clean-up at the drag's end, until rustyfiles was restarted; now the next click or the next time rustyfiles is in front puts it away.
+/// clean-up at the drag's end, until renandock was restarted; now the next click or the next time renandock is in front puts it away.
 pub fn sweep_drag_images() {
     if !DRAGGING.load(Ordering::SeqCst) {
         let n = hide_drag_images();
@@ -164,7 +164,7 @@ pub fn sweep_drag_images() {
 
 /// The picture that follows the pointer in a drag is a window of the shell's (class `SysDragImage`), made in the process that started
 /// the drag; the drop target under the pointer is the one that hides it when the drag leaves it or ends. When a target never does
-/// (a drag cancelled with Esc over some programs), the picture stays on the screen: here it stayed until rustyfiles was closed, since the
+/// (a drag cancelled with Esc over some programs), the picture stays on the screen: here it stayed until renandock was closed, since the
 /// thread that owns it lives as long as the program (a Discord report, 2026-11-22: a folder's picture "floats in and is irremovable").
 /// So once our drag has ended, any such window of this process still on the screen is hidden: now, and again a moment later (the shell
 /// may still be finishing its own animation), unless another drag has begun by then.
@@ -328,7 +328,7 @@ mod tests {
                 h
             };
             let picture = make(w!("SysDragImage"));
-            let other = make(w!("rustyfiles.NotADragImage"));
+            let other = make(w!("renandock.NotADragImage"));
             assert!(IsWindowVisible(picture).as_bool());
             assert!(hide_drag_images() >= 1);
             assert!(!IsWindowVisible(picture).as_bool(), "the drag picture is hidden");

@@ -12,7 +12,7 @@
 //! A network drive that is not an SMB share is never asked. Cloud drives mounted through WinFsp (Filen, rclone) are network drives
 //! of a server name that exists nowhere (`\\Filen\Filen`): no machine has that name, Windows spends 2 to 4 seconds finding that
 //! out (measured here: 2.3 s and 3.7 s), the limit passed meanwhile and the drive read as "the server does not answer" (0.9.9, a
-//! Discord report: "I can't open my network drive with rustyfiles"). Two things keep that from happening: a drive letter is asked
+//! Discord report: "I can't open my network drive with renandock"). Two things keep that from happening: a drive letter is asked
 //! only when the SMB redirector serves it ([`smb_device`]), and a lookup that is still running at the limit is not an answer of
 //! "silent" ([`ask`]).
 

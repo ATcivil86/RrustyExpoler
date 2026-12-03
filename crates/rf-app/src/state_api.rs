@@ -1,5 +1,5 @@
 //! Settings › Advanced › "Let scripts read the open folders" (issue 690): the open windows, their tabs, each tab's folder and selection,
-//! for the user's own scripts and launchers, read-only and off by default. The pipe is `rf_win::statepipe`; `rustyfiles --state` asks
+//! for the user's own scripts and launchers, read-only and off by default. The pipe is `rf_win::statepipe`; `renandock --state` asks
 //! it and prints the answer:
 //!
 //! ```json
@@ -37,9 +37,9 @@ pub fn apply(on: bool, cx: &mut App) {
         }
         let (back, answer) = std::sync::mpsc::channel();
         if tx.unbounded_send(back).is_err() {
-            return "{\"version\":1,\"error\":\"rustyfiles is closing\"}".to_string();
+            return "{\"version\":1,\"error\":\"renandock is closing\"}".to_string();
         }
-        answer.recv_timeout(Duration::from_secs(2)).unwrap_or_else(|_| "{\"version\":1,\"error\":\"rustyfiles did not answer\"}".to_string())
+        answer.recv_timeout(Duration::from_secs(2)).unwrap_or_else(|_| "{\"version\":1,\"error\":\"renandock did not answer\"}".to_string())
     });
     if !served {
         log::warn!("state API: the pipe could not be started");
@@ -109,7 +109,7 @@ pub fn json(cx: &mut App) -> String {
     json!({ "version": 1, "windows": windows }).to_string()
 }
 
-/// `rustyfiles --state`: prints the running rustyfiles' state and returns the exit code (0: printed; 1: none answered).
+/// `renandock --state`: prints the running renandock' state and returns the exit code (0: printed; 1: none answered).
 pub fn cli_main() -> i32 {
     match rf_win::statepipe::ask(Duration::from_secs(2)) {
         Some(text) => {
@@ -117,13 +117,13 @@ pub fn cli_main() -> i32 {
             0
         }
         None => {
-            write_out("{\"version\":1,\"error\":\"rustyfiles is not running, or Settings > Advanced > 'Let scripts read the open folders' is off\"}");
+            write_out("{\"version\":1,\"error\":\"renandock is not running, or Settings > Advanced > 'Let scripts read the open folders' is off\"}");
             1
         }
     }
 }
 
-/// Writes a line where the caller can read it: the redirected output when there is one (`rustyfiles --state > s.json`, a pipe into a
+/// Writes a line where the caller can read it: the redirected output when there is one (`renandock --state > s.json`, a pipe into a
 /// script), else the console of the terminal that started it (a windowed program has none of its own).
 fn write_out(text: &str) {
     use std::io::Write;

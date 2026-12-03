@@ -3,7 +3,7 @@
 //! A right click on our Start button gave nothing, where Windows' gives its list of system tools ("Win+X"), and
 //! ours should be at least that. So it is that list and a little more: the tools Windows' own menu has (installed apps, power
 //! options, system, Device Manager, network connections, Disk Management, Computer Management, Event Viewer, Terminal, Task
-//! Manager, Settings, Run), plus Services, the Control Panel and rustyfiles' own settings and file manager, and the power menu.
+//! Manager, Settings, Run), plus Services, the Control Panel and renandock' own settings and file manager, and the power menu.
 //!
 //! The menu is drawn INSIDE the Start panel (like its power menu and its app menu: a menu window of its own would take the
 //! activation and close the panel), at the bottom left, above the logo. This file is the list and what each row does; the panel
@@ -25,9 +25,9 @@ pub enum Act {
     /// Windows Terminal with administrator rights (Windows shows its consent prompt: the user asked with this click).
     TerminalAdmin,
     TaskManager,
-    /// rustyfiles' own Settings window.
+    /// renandock' own Settings window.
     OwnSettings,
-    /// A rustyfiles window.
+    /// A renandock window.
     Files,
     /// The panel's power menu (lock, sleep, sign out, restart, shut down).
     Power,
@@ -60,7 +60,7 @@ pub fn rows() -> Vec<Row> {
         r(t!("Görev Yöneticisi"), L::Activity, Act::TaskManager, 1),
         r(t!("Denetim Masası"), L::SlidersHorizontal, Act::Open("control.exe"), 1),
         r(t!("Windows Ayarları"), L::Settings, Act::Uri("ms-settings:"), 1),
-        r(t!("rustyfiles ayarları"), L::Settings2, Act::OwnSettings, 1),
+        r(t!("RenanDock ayarları"), L::Settings2, Act::OwnSettings, 1),
         r(t!("Dosya yöneticisi"), L::Folder, Act::Files, 2),
         // (the shell's own Run dialog)
         r(t!("Çalıştır"), L::Play, Act::Open("shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}"), 2),

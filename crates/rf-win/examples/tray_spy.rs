@@ -12,8 +12,8 @@
 //!     pixels on every monitor. `--show` makes the window visible as a faint tinted rectangle over the real taskbar; it is created
 //!     click-through (layered + transparent), so the taskbar underneath keeps working;
 //!   * every program that calls `Shell_NotifyIcon`, `Shell_NotifyIconGetRect` or `SHAppBarMessage` while it runs: its call goes through
-//!     this process (the sender waits for the spy, which waits for Explorer, with a 1.5 s limit). The rustyfiles dock's own appbar
-//!     registration and rustyfiles' tray icon go through it too;
+//!     this process (the sender waits for the spy, which waits for Explorer, with a 1.5 s limit). The renandock dock's own appbar
+//!     registration and renandock' tray icon go through it too;
 //!   * the log file given with `--out` (default: `rf-tray-spy.log` in the temp folder): it holds icon tips and balloon texts of
 //!     whatever programs sent, so it is the user's data. An existing file is appended to only if it is empty or one of the spy's own
 //!     logs (first line `# rf-win tray_spy log`); anything else is refused. Lines are buffered and written once per message, after

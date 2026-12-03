@@ -11,7 +11,7 @@
   <a href="README.tr.md">Türkçe</a>
 </p>
 
-<img alt="rustyfiles: a file manager for Windows and macOS that never freezes. Written in Rust. Drawn as a rustyfiles window on a folder of 100,000 files, opened in 105 ms" src="docs/readme/cover.png" width="100%">
+<img alt="renandock: a file manager for Windows and macOS that never freezes. Written in Rust. Drawn as a renandock window on a folder of 100,000 files, opened in 105 ms" src="docs/readme/cover.png" width="100%">
 
 <p align="center">
   <b>A file manager that never waits on the disk.</b><br>
@@ -20,24 +20,24 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/gelenmedya/rustyfiles/releases/latest"><img alt="Latest version" src="https://img.shields.io/github/v/release/gelenmedya/rustyfiles?label=download&labelColor=232326&color=ff6a1a"></a>
-  <a href="https://github.com/gelenmedya/rustyfiles/releases"><img alt="Downloads" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgelenmedya%2Frustyfiles%2Fbadges%2Fdownloads.json"></a>
+  <a href="https://github.com/renanrmsantos14/renandock/releases/latest"><img alt="Latest version" src="https://img.shields.io/github/v/release/renanrmsantos14/renandock?label=download&labelColor=232326&color=ff6a1a"></a>
+  <a href="https://github.com/renanrmsantos14/renandock/releases"><img alt="Downloads" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgelenmedya%2Frenandock%2Fbadges%2Fdownloads.json"></a>
   <img alt="Windows 11, x64 and ARM64" src="https://img.shields.io/badge/Windows_11-x64_%7C_ARM64-3d3d44?labelColor=232326">
   <img alt="macOS 26 on Apple silicon and Intel, beta" src="https://img.shields.io/badge/macOS_26-Apple_silicon_and_Intel_(beta)-3d3d44?labelColor=232326">
-  <a href="https://github.com/gelenmedya/rustyfiles/releases/latest"><img alt="Every release is scanned on VirusTotal: the reports are linked at the end of its notes" src="https://img.shields.io/badge/VirusTotal-every_release_scanned-3d3d44?labelColor=232326"></a>
+  <a href="https://github.com/renanrmsantos14/renandock/releases/latest"><img alt="Every release is scanned on VirusTotal: the reports are linked at the end of its notes" src="https://img.shields.io/badge/VirusTotal-every_release_scanned-3d3d44?labelColor=232326"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-3d3d44?labelColor=232326"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-win-Setup.exe"><img alt="Download for Windows" src="https://img.shields.io/badge/Download_for_Windows-FF6A1A?style=for-the-badge&logo=windows11&logoColor=white"></a>
-  <a href="https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-mac.dmg"><img alt="Download for macOS (beta)" src="https://img.shields.io/badge/Download_for_macOS_(beta)-232326?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/renanrmsantos14/renandock/releases/latest/download/renandock-win-Setup.exe"><img alt="Download for Windows" src="https://img.shields.io/badge/Download_for_Windows-FF6A1A?style=for-the-badge&logo=windows11&logoColor=white"></a>
+  <a href="https://github.com/renanrmsantos14/renandock/releases/latest/download/renandock-mac.dmg"><img alt="Download for macOS (beta)" src="https://img.shields.io/badge/Download_for_macOS_(beta)-232326?style=for-the-badge&logo=apple&logoColor=white"></a>
   <br>
   <a href="https://rustyfiles.com"><img alt="Website" src="https://img.shields.io/badge/rustyfiles.com-232326?style=flat-square&logo=googlechrome&logoColor=white"></a>
   <a href="https://discord.gg/K2banZ36zJ"><img alt="Join the Discord" src="https://img.shields.io/badge/Discord-5865F2?style=flat-square&logo=discord&logoColor=white"></a>
   <a href="https://github.com/sponsors/gelenmedya"><img alt="Sponsor on GitHub" src="https://img.shields.io/badge/Sponsor-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white"></a>
   <a href="https://www.buymeacoffee.com/ozerguzel"><img alt="Buy me a coffee" src="https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=black"></a>
   <br>
-  <sub>Made by one person. If rustyfiles becomes your everyday file manager, please consider supporting it.</sub>
+  <sub>Made by one person. If renandock becomes your everyday file manager, please consider supporting it.</sub>
 </p>
 
 <table>
@@ -62,16 +62,16 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/projects-dark.png">
-  <img alt="rustyfiles showing a Projects folder in details view, with tabs, a breadcrumb bar and pinned folders in the sidebar; the window is glass over the desktop's wallpaper" src="docs/readme/projects-light.png" width="100%">
+  <img alt="renandock showing a Projects folder in details view, with tabs, a breadcrumb bar and pinned folders in the sidebar; the window is glass over the desktop's wallpaper" src="docs/readme/projects-light.png" width="100%">
 </picture>
 
 <sub>Windows, with the experimental HyperGlass backdrop (Settings › Appearance). The default is Mica, as in Explorer.</sub>
 
 ## How fast
 
-<img alt="Opening folders: rustyfiles against File Explorer, Files, Arke and Sigma" src="docs/readme/compare-speed.png" width="100%">
+<img alt="Opening folders: renandock against File Explorer, Files, Arke and Sigma" src="docs/readme/compare-speed.png" width="100%">
 
-A folder of 100,000 files opens in 105 ms while rustyfiles runs in the background (Settings › Advanced), and in 211 ms from a
+A folder of 100,000 files opens in 105 ms while renandock runs in the background (Settings › Advanced), and in 211 ms from a
 cold start of the app;
 File Explorer takes 1.15 s. The numbers come from the speed test built into the app, Settings › Speed test, so you can check
 them on your own PC.
@@ -83,10 +83,10 @@ them on your own PC.
 
 Time from starting the app to the folder's list standing still, in a new window. Median of three runs after a warm-up; the folder
 and the programs are already in Windows' file cache for every app. "In the background": the app's process was already running, as
-rustyfiles, Arke and Files keep it by default (rustyfiles: Settings › Advanced › Keep running in the background when the window is closed). "From scratch":
+renandock, Arke and Files keep it by default (renandock: Settings › Advanced › Keep running in the background when the window is closed). "From scratch":
 no process of the app was running.
 
-| Folder | rustyfiles, in the background | rustyfiles, from scratch | File Explorer | [Files](https://files.community) (in the background) | [Arke](https://github.com/Koimsurai/Arke), in the background | Arke, from scratch | [Explorer++](https://explorerplusplus.com) | [Double Commander](https://doublecmd.sourceforge.io) |
+| Folder | renandock, in the background | renandock, from scratch | File Explorer | [Files](https://files.community) (in the background) | [Arke](https://github.com/Koimsurai/Arke), in the background | Arke, from scratch | [Explorer++](https://explorerplusplus.com) | [Double Commander](https://doublecmd.sourceforge.io) |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|
 | Empty folder | **57 ms** | 198 ms | 973 ms | 471 ms | 95 ms | 348 ms | 494 ms | 544 ms |
 | 1,000 files | 96 ms | 209 ms | 1,147 ms | 1,444 ms | **76 ms** | 334 ms | 824 ms | 590 ms |
@@ -96,7 +96,7 @@ no process of the app was running.
 | Memory with 100,000 files listed | 52 MB | 62 MB | 87 MB | 301 MB | 51 MB | 64 MB | 226 MB | 140 MB |
 
 [Sigma File Manager](https://github.com/aleksey-hoffman/sigma-file-manager) starts in 346 ms; it can't be told which folder to open,
-so it has no row of its own. Measured on one machine (Ryzen 7 9800X3D, 32 GB, NVMe SSD, Windows 11) on 2026-12-02 with rustyfiles
+so it has no row of its own. Measured on one machine (Ryzen 7 9800X3D, 32 GB, NVMe SSD, Windows 11) on 2026-12-02 with renandock
 1.0.7, Files 4.3, Arke 0.11, Explorer++ and Double Commander (current releases). Memory is the private working set of the window's
 own process (Task Manager's figure); for apps with several processes it counts only that one.
 
@@ -123,7 +123,7 @@ preview pane) moving every half second, about 680 files a second renamed in the 
 | Time between frames | 3.3 ms | 5.3 ms | 9.9 ms | 17.3 ms |
 
 2,182 frames in 7.7 s; one gap longer than a 60 Hz frame. Measure it yourself with
-`RUSTYFILES_TRACE_LIVE=1` and `RUST_LOG=warn,rf_app=info`, and log frames with
+`RENANDOCK_TRACE_LIVE=1` and `RUST_LOG=warn,rf_app=info`, and log frames with
 `GPUI_FRAME_LOG=frames.tsv`.
 
 #### New tab in an open window
@@ -138,24 +138,24 @@ Each extra tab costs about 3 MB of memory (1 tab: ~32 MB, 25 tabs: ~103 MB).
 
 #### Search by file name
 
-rustyfiles keeps a name index of the local drives and answers searches from it. Searching every
+renandock keeps a name index of the local drives and answers searches from it. Searching every
 subfolder of a user folder with 3.6 million files and folders for "rapor", timed until the results
 on screen stopped changing:
 
 | | Time |
 |---|--:|
-| rustyfiles 0.4 | **0.38 s** |
+| renandock 0.4 | **0.38 s** |
 | File Explorer | 1.8 s (its fastest of 4 runs; the others took 11–32 s) |
 
 The index stores each different name once: a drive with 4.8 million entries but 490 thousand
-different names takes 61 MB. A folder watcher keeps it current while rustyfiles runs; between runs,
+different names takes 61 MB. A folder watcher keeps it current while renandock runs; between runs,
 NTFS's change journal (read without administrator rights) says which folders changed, so a start
 lists only those again: 0.2 s for C: here, where a walk takes 30 s. App data, caches,
 `node_modules` and `.git` are left out; a search started inside one walks the disk:
 
 | `*.dll` under `C:\Windows` (342,492 items, 116,851 folders, cache warm) | Time |
 |---|--:|
-| rustyfiles | **7.8 s** |
+| renandock | **7.8 s** |
 | `dir /s /b` | 53 s |
 | PowerShell `Get-ChildItem -Recurse` | 105 s |
 
@@ -185,22 +185,22 @@ official UnRAR (decode and check every CRC, archives in the file cache):
 
 #### Copying
 
-<img alt="Copying: rustyfiles against File Explorer, robocopy, FastCopy and TeraCopy" src="docs/readme/copy-speed.png" width="100%">
+<img alt="Copying: renandock against File Explorer, robocopy, FastCopy and TeraCopy" src="docs/readme/copy-speed.png" width="100%">
 
 From one NVMe SSD to another (C: to E:), each tool until it says it is done, median of three:
 
-| | rustyfiles | File Explorer / Files (Windows' engine) | robocopy /MT:16 | FastCopy 5.12 | TeraCopy |
+| | renandock | File Explorer / Files (Windows' engine) | robocopy /MT:16 | FastCopy 5.12 | TeraCopy |
 |---|--:|--:|--:|--:|--:|
 | 10,000 small files (40 MB) | **1.0 s** | 17.0 s | **1.0 s** | 5.1 s | 5.3 s |
 | 150 photos and clips (3.3 GB) | **0.70 s** | 1.32 s | 0.82 s | 0.98 s | 3.02 s |
 | One 4.3 GB file | 1.53 s | 1.92 s | 1.66 s | **1.35 s** | 3.41 s |
 | 10,000 small files to a DRAM-less SSD (exFAT) | 3.9 s | 44.9 s | **2.0 s** | 32.5 s | 17.4 s |
 
-On a spinning disk (also in a USB enclosure) rustyfiles copies one file at a time, as File Explorer does.
+On a spinning disk (also in a USB enclosure) renandock copies one file at a time, as File Explorer does.
 
 #### Deleting and extracting
 
-| | rustyfiles | Windows' engine (File Explorer) |
+| | renandock | Windows' engine (File Explorer) |
 |---|--:|--:|
 | 20,000 files to the Recycle Bin | **0.03 s** | 2.7 s |
 | Extracting a ZIP of 10,000 files | **3.2 s** | 26.2 s |
@@ -237,7 +237,7 @@ preview pane, search, colour tags, the Shelf, libraries, network shares and FTP.
 column. Folder sizes on demand: click "Calculate size"; they are remembered across restarts and can
 show size on disk. "Show disk usage" on a folder or drive lists what takes the space, biggest first,
 next to a treemap you can click through. Virtual folders such as Libraries and Gallery open in
-rustyfiles, and devices Windows lists under This PC (phones over USB or Phone Link) appear under
+renandock, and devices Windows lists under This PC (phones over USB or Phone Link) appear under
 Devices on the Home page. Cloud folders Windows knows (OneDrive, Proton Drive, Dropbox, MEGA and
 others) are in the sidebar.
 
@@ -254,8 +254,8 @@ engine (also [on crates.io](https://crates.io/crates/rarchive)): it decodes a 1.
 ten times faster than UnRAR.
 
 **Windows.** Optionally the default file manager: folders, <kbd>Win</kbd>+<kbd>E</kbd>, This PC
-and the Recycle Bin open in rustyfiles. Optionally, other apps' Open, Save and Select folder dialogs
-open in rustyfiles too (Settings › Advanced), and a pin button there keeps a start folder for each
+and the Recycle Bin open in renandock. Optionally, other apps' Open, Save and Select folder dialogs
+open in renandock too (Settings › Advanced), and a pin button there keeps a start folder for each
 app. Pictures and videos opened in Photos or another Store app come with their folder, so its
 Previous and Next work. Explorer's `/select,` and `shell:` paths work. Mica, dark mode and the
 system accent colour. When a game or a render saturates the GPU, drawing moves to the CPU and back
@@ -285,7 +285,7 @@ each language is one JSON file in `crates/rf-app/locales/`.
 
 </details>
 
-<img alt="rustyfiles showing a folder of Windows' wallpapers in grid view, one of them selected and shown in the preview pane on the right, on the HyperGlass backdrop" src="docs/readme/grid.png" width="100%">
+<img alt="renandock showing a folder of Windows' wallpapers in grid view, one of them selected and shown in the preview pane on the right, on the HyperGlass backdrop" src="docs/readme/grid.png" width="100%">
 
 ## DirectLook
 
@@ -296,7 +296,7 @@ manager, and if you turn it on it works in Explorer and on the desktop too (Sett
 
 ## Ferry
 
-Send files and folders to rustyfiles on your other computers on the same network, the way AirDrop
+Send files and folders to renandock on your other computers on the same network, the way AirDrop
 does: right-click › **Send with Ferry**. Off until you turn it on in Settings › Ferry.
 
 <img alt="Settings › Ferry with two nearby devices, a paired Windows PC with its measured speed and a MacBook with an estimated one; a Windows notification asks whether to accept files from the MacBook, and the status bar shows a transfer at 61 percent" src="docs/readme/ferry.png" width="100%">
@@ -323,7 +323,7 @@ does: right-click › **Send with Ferry**. Off until you turn it on in Settings 
 
 ## HyperDownload
 
-rustyfiles' own download manager, an add-on: Settings › Add-ons › HyperDownload › **Install**. One
+renandock' own download manager, an add-on: Settings › Add-ons › HyperDownload › **Install**. One
 file over many connections at once, paused and resumed where it stopped, torrents and magnet links,
 a Downloads page, and videos that play in DirectLook before they have finished. It is a separate
 program ([source](https://github.com/gelenmedya/hyperdownload), MIT), downloaded only when you click
@@ -335,7 +335,7 @@ Off by default and early: built and tried on one PC with two monitors. Expect ro
 report what you find. Explorer keeps running underneath; nothing of Windows is removed or replaced on
 disk.
 
-<img alt="A desktop with the rustyfiles Dock at the bottom (three islands: Start and search, the pinned and running apps, the tray and the clock), the Dock's Start panel open on the left with pinned apps and recent files, HyperSearch in the middle with the apps found for adobe, and the control centre on the right with Wi-Fi, Bluetooth, Ethernet, the song playing, volume and brightness" src="docs/readme/shell.png" width="100%">
+<img alt="A desktop with the renandock Dock at the bottom (three islands: Start and search, the pinned and running apps, the tray and the clock), the Dock's Start panel open on the left with pinned apps and recent files, HyperSearch in the middle with the apps found for adobe, and the control centre on the right with Wi-Fi, Bluetooth, Ethernet, the song playing, volume and brightness" src="docs/readme/shell.png" width="100%">
 
 <sub>Start, HyperSearch and the control centre, put together from three screenshots of the same desktop (they don't open all at once).</sub>
 
@@ -349,7 +349,7 @@ disk.
   window previews, the tray icons, a control centre and a notification panel. While it is on, a tap
   of the Windows key opens the Dock's Start and <kbd>Alt</kbd>+<kbd>Tab</kbd> opens its switcher.
   Switch the Dock off and Windows' own are back.
-- **The desktop** drawn by rustyfiles comes with the Dock: your wallpaper and icons, with an option
+- **The desktop** drawn by renandock comes with the Dock: your wallpaper and icons, with an option
   for rounded corners.
 - **Brightness for every monitor.** Windows has a slider only for a laptop's own screen; the Dock's
   control centre has one for each monitor. External monitors are set over DDC/CI, which almost every
@@ -369,15 +369,15 @@ its own release. Apple silicon and Intel Macs with macOS 26 (Tahoe). It updates 
 
 ## Install
 
-**Windows.** [Download rustyfiles-win-Setup.exe](https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-win-Setup.exe)
+**Windows.** [Download renandock-win-Setup.exe](https://github.com/renanrmsantos14/renandock/releases/latest/download/renandock-win-Setup.exe)
 (about 50 MB) and open it. If Windows says "Windows protected your PC", click **More info**, then
 **Run anyway**: the installer isn't code-signed yet, and every release is scanned on
 [VirusTotal](https://www.virustotal.com) (the reports are linked at the end of its release notes).
-rustyfiles opens by itself and is in your Start menu. No administrator password; updates install
+renandock opens by itself and is in your Start menu. No administrator password; updates install
 quietly in the background.
 
-**macOS (beta).** [Download rustyfiles-mac.dmg](https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-mac.dmg),
-open it and drag rustyfiles to Applications. It is signed and notarized by Apple, so it opens like any
+**macOS (beta).** [Download renandock-mac.dmg](https://github.com/renanrmsantos14/renandock/releases/latest/download/renandock-mac.dmg),
+open it and drag renandock to Applications. It is signed and notarized by Apple, so it opens like any
 other Mac app.
 
 <details>
@@ -386,22 +386,22 @@ other Mac app.
 **With [Scoop](https://scoop.sh):**
 
 ```powershell
-scoop bucket add rustyfiles https://github.com/gelenmedya/scoop-rustyfiles
-scoop install rustyfiles/rustyfiles
+scoop bucket add renandock https://github.com/gelenmedya/scoop-renandock
+scoop install renandock/renandock
 ```
 
-**Portable or ARM64:** a portable zip and an ARM64 installer (`rustyfiles-win-arm64-Setup.exe`) are
-on the [Releases](https://github.com/gelenmedya/rustyfiles/releases) page. Windows 11 is required
+**Portable or ARM64:** a portable zip and an ARM64 installer (`renandock-win-arm64-Setup.exe`) are
+on the [Releases](https://github.com/renanrmsantos14/renandock/releases) page. Windows 11 is required
 (Windows 10 is untested). Linux is planned.
 
-**Folders and <kbd>Win</kbd>+<kbd>E</kbd> in rustyfiles:** turn on Settings › Advanced › Set as
+**Folders and <kbd>Win</kbd>+<kbd>E</kbd> in renandock:** turn on Settings › Advanced › Set as
 default file manager. You can turn it off any time.
 
-**Uninstall** like any app, from Windows Settings › Apps. Everything rustyfiles changed goes back to
+**Uninstall** like any app, from Windows Settings › Apps. Everything renandock changed goes back to
 File Explorer.
 
-**Open/Save dialogs in other apps fail or crash** after rustyfiles' files were removed without an
-uninstall (a virus scanner, a broken update)? Starting rustyfiles again fixes it. If it no longer
+**Open/Save dialogs in other apps fail or crash** after renandock' files were removed without an
+uninstall (a virus scanner, a broken update)? Starting renandock again fixes it. If it no longer
 starts, this PowerShell command gives every app Windows' own dialog back:
 
 ```powershell
@@ -417,14 +417,14 @@ You need [Rust](https://rustup.rs) 1.95 or newer and the Visual Studio Build Too
 "Desktop development with C++" workload (one dependency, zstd, compiles C code).
 
 ```powershell
-git clone https://github.com/gelenmedya/rustyfiles
-cd rustyfiles
+git clone https://github.com/renanrmsantos14/renandock
+cd renandock
 .\scripts\install.ps1            # builds, then installs for your user
 .\scripts\install.ps1 -Default   # also makes it the default file manager
 .\scripts\install.ps1 -Uninstall
 ```
 
-`cargo run --release -p rf-app --bin rustyfiles` starts it without installing. The macOS app lives in `macos/` and
+`cargo run --release -p rf-app --bin renandock` starts it without installing. The macOS app lives in `macos/` and
 `crates/rf-mac`, outside the Windows workspace.
 
 </details>
@@ -463,7 +463,7 @@ Every shortcut can be changed in Settings › Actions: click a command, then pre
 
 | Crate | What it holds |
 |---|---|
-| `crates/rf-app` | The Windows interface, and its two programs: `rustyfiles` and `directlook` (`src/look/`) |
+| `crates/rf-app` | The Windows interface, and its two programs: `renandock` and `directlook` (`src/look/`) |
 | `crates/rf-win` | Windows and shell integration, the file operation engine |
 | `crates/rf-core` | The model shared by both platforms: locations, history, entries, formats |
 | `crates/rf-archive` | Archive operations: browse, extract, create, edit |
@@ -483,14 +483,14 @@ Windows layer is a fork that adds the GPU/CPU switch:
 
 | Variable | Effect |
 |---|---|
-| `RUSTYFILES_RENDERER` = `gpu`, `cpu` or `auto` | Force where the window is drawn |
-| `RUSTYFILES_CONFIG_DIR` = folder | Keep settings in another folder (portable use) |
-| `RUSTYFILES_MULTI_INSTANCE=1` | Allow several copies at once (tests) |
-| `RUSTYFILES_FRAME_LOG=1` | Log frame times |
-| `RUSTYFILES_LOOK_TRACE=1` | Log DirectLook's timings to stderr |
-| `RUSTYFILES_MUTE=1` | DirectLook plays without sound (tests) |
+| `RENANDOCK_RENDERER` = `gpu`, `cpu` or `auto` | Force where the window is drawn |
+| `RENANDOCK_CONFIG_DIR` = folder | Keep settings in another folder (portable use) |
+| `RENANDOCK_MULTI_INSTANCE=1` | Allow several copies at once (tests) |
+| `RENANDOCK_FRAME_LOG=1` | Log frame times |
+| `RENANDOCK_LOOK_TRACE=1` | Log DirectLook's timings to stderr |
+| `RENANDOCK_MUTE=1` | DirectLook plays without sound (tests) |
 
-Settings are stored in `%APPDATA%\rustyfiles\settings.toml`, DirectLook's in `directlook.toml` next
+Settings are stored in `%APPDATA%\renandock\settings.toml`, DirectLook's in `directlook.toml` next
 to it.
 
 </details>
@@ -498,7 +498,7 @@ to it.
 <details>
 <summary><b>How it is made</b></summary>
 
-rustyfiles is written with AI coding tools, and that is no secret. One developer decides what gets
+renandock is written with AI coding tools, and that is no secret. One developer decides what gets
 built and how it should behave, tries each change on a real PC (two monitors, everyday work) and
 turns down what doesn't hold up. The AI writes much of the code; it doesn't decide what ships.
 
@@ -513,39 +513,39 @@ What keeps that honest:
 
 Why Rust: a file manager has to stay fast with 100,000 files in a folder and must never lose anyone's
 data. Rust gives speed without a garbage collector and rules out whole classes of crashes before they
-ship. rustyfiles is a new app written from scratch, not a rewrite of Explorer; it runs next to
+ship. renandock is a new app written from scratch, not a rewrite of Explorer; it runs next to
 Explorer and changes nothing of Windows on disk.
 
 </details>
 
 ## Status
 
-rustyfiles is young, and its author uses it every day in place of Explorer. The macOS app is a first
+renandock is young, and its author uses it every day in place of Explorer. The macOS app is a first
 beta on the same core, and Linux comes after it. Bug reports and pull requests are welcome.
 
 ## Listed on
 
-- [AlternativeTo](https://alternativeto.net/software/rustyfiles/about/), as an alternative to File Explorer
+- [AlternativeTo](https://alternativeto.net/software/renandock/about/), as an alternative to File Explorer
 - [Awesome GPUI](https://github.com/zed-industries/awesome-gpui#productivity), in the Productivity section
 - [Awesome Rust](https://github.com/rust-unofficial/awesome-rust#file-manager), in the File manager section
 - [Scoop](https://scoop.sh), from its own bucket (see [Install](#install))
 
 ## Supporters
 
-rustyfiles is free and stays free. These people support its work on [GitHub Sponsors](https://github.com/sponsors/gelenmedya) and [Buy Me a Coffee](https://buymeacoffee.com/ozerguzel). Thank you!
+renandock is free and stays free. These people support its work on [GitHub Sponsors](https://github.com/sponsors/gelenmedya) and [Buy Me a Coffee](https://buymeacoffee.com/ozerguzel). Thank you!
 
 - [mul0095](https://github.com/mul0095)
 
 ## Thanks
 
-rustyfiles stands on other people's work, and borrowed a lot of ideas along the way.
+renandock stands on other people's work, and borrowed a lot of ideas along the way.
 
 [Files](https://github.com/files-community/Files) showed what a modern file manager for Windows can
 be. Its feature set was our checklist, its settings and layout shaped ours, and its approach to
 replacing Explorer as the default file manager guided ours. Thank you to the Files community.
 
 [GPUI](https://gpui.rs), the UI framework of the [Zed](https://github.com/zed-industries/zed) editor,
-draws every pixel of rustyfiles on Windows on the GPU and makes a window this fast possible. Thank you
+draws every pixel of renandock on Windows on the GPU and makes a window this fast possible. Thank you
 to the Zed team for building it and sharing it, and to [Longbridge](https://github.com/longbridge/gpui-kit)
 for gpui-kit, the components we build on.
 
@@ -566,13 +566,13 @@ Built with [windows-rs](https://github.com/microsoft/windows-rs), [Velopack](htt
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
 Only files built from this repository by its GitHub Actions release workflow are signed, and every release is approved by hand before it
-is signed. Programs that come from other projects and ship alongside rustyfiles are not signed by us.
+is signed. Programs that come from other projects and ship alongside renandock are not signed by us.
 
 - Committers and reviewers: [gelenmedya](https://github.com/gelenmedya). Pull requests from other contributors are reviewed by them
   before they are merged.
 - Approvers: [gelenmedya](https://github.com/gelenmedya).
 
-Privacy: rustyfiles has no telemetry. This program will not transfer any information to other networked systems unless specifically
+Privacy: renandock has no telemetry. This program will not transfer any information to other networked systems unless specifically
 requested by the user or the person installing or operating it. The connections it can make, and how to turn each off, are listed in
 the [privacy policy](PRIVACY.md).
 

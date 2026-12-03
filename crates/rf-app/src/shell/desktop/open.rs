@@ -1,19 +1,19 @@
 //! Opening a folder from the desktop.
 //!
-//! In the preview (a main-app process) a folder opens in a rustyfiles window of the same process. In the shell host (the dock's
+//! In the preview (a main-app process) a folder opens in a renandock window of the same process. In the shell host (the dock's
 //! process, a SIDE process: no tray icon, no single-instance forwarding, it never saves the settings) it must not: a file window made
 //! there would be a second, half-wired copy of the app inside the thing that draws the user's taskbar and desktop, and it would
-//! die with it. There the place is handed to the main rustyfiles, in this order:
+//! die with it. There the place is handed to the main renandock, in this order:
 //!
-//! 1. THROUGH ITS PIPE. A running rustyfiles serves a named pipe (`rf_win::single_instance`) that every second launch writes its
+//! 1. THROUGH ITS PIPE. A running renandock serves a named pipe (`rf_win::single_instance`) that every second launch writes its
 //!    argument to; the host writes the same line itself, at once, without starting a process. Before, every open started a new
-//!    `rustyfiles.exe` (a large program: the loader, Velopack's start-up check, the panic log, GDI+ and the logger) that had to find
+//!    `renandock.exe` (a large program: the loader, Velopack's start-up check, the panic log, GDI+ and the logger) that had to find
 //!    the pipe and write the same line before the window could appear.
-//! 2. BY STARTING `rustyfiles.exe <argument>` when nothing answers on the pipe (no main app runs): the start is a cold one, as a
+//! 2. BY STARTING `renandock.exe <argument>` when nothing answers on the pipe (no main app runs): the start is a cold one, as a
 //!    shortcut's would be.
 //!
 //! Both happen on a thread of their own: a pipe write and a process start can each stall on a busy PC, and the UI thread of the host
-//! is the thread that draws the desktop. `RUSTYFILES_TRACE_OPEN=1` writes the time marks of an open to the log (at warn level, so that
+//! is the thread that draws the desktop. `RENANDOCK_TRACE_OPEN=1` writes the time marks of an open to the log (at warn level, so that
 //! they show with the default filter).
 
 use std::time::Instant;
@@ -22,9 +22,9 @@ use gpui_kit::App;
 use rf_core::Location;
 
 /// The environment variable that turns the time marks on.
-pub const ENV_TRACE: &str = "RUSTYFILES_TRACE_OPEN";
+pub const ENV_TRACE: &str = "RENANDOCK_TRACE_OPEN";
 
-/// The command-line word that makes the main rustyfiles open this place, if the place has one.
+/// The command-line word that makes the main renandock open this place, if the place has one.
 pub fn launch_arg(parsing_name: Option<&str>, loc: &Location) -> Option<String> {
     match loc {
         Location::Path(p) => Some(p.to_string_lossy().into_owned()),
@@ -33,7 +33,7 @@ pub fn launch_arg(parsing_name: Option<&str>, loc: &Location) -> Option<String> 
     }
 }
 
-/// The line that makes a RUNNING rustyfiles open the place: what its pipe takes (`workspace::parse_launch` reads it). A folder is its
+/// The line that makes a RUNNING renandock open the place: what its pipe takes (`workspace::parse_launch` reads it). A folder is its
 /// path, This PC is the empty line (Home), the Recycle Bin and the shell folders have their own words. Places the pipe has no word for
 /// give `None` and go by the command line, which resolves them itself.
 pub fn pipe_message(loc: &Location) -> Option<String> {
@@ -46,12 +46,12 @@ pub fn pipe_message(loc: &Location) -> Option<String> {
     }
 }
 
-/// How a place reached the main rustyfiles.
+/// How a place reached the main renandock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Delivery {
-    /// A running rustyfiles took it from its pipe.
+    /// A running renandock took it from its pipe.
     Pipe,
-    /// No running rustyfiles answered: a new one was started with the argument.
+    /// No running renandock answered: a new one was started with the argument.
     Started,
     /// Neither worked.
     Failed,
@@ -66,16 +66,16 @@ pub fn deliver(message: Option<&str>, pipe_allowed: bool, send: impl FnOnce(&str
     match start() {
         Ok(()) => Delivery::Started,
         Err(e) => {
-            log::warn!("desktop: could not hand a folder to rustyfiles: {e}");
+            log::warn!("desktop: could not hand a folder to renandock: {e}");
             Delivery::Failed
         }
     }
 }
 
-/// A copy started with `RUSTYFILES_MULTI_INSTANCE` is one of several that must not meet (a test copy): it never writes to the pipe of
-/// the user's own rustyfiles, exactly as its own launches do not forward.
+/// A copy started with `RENANDOCK_MULTI_INSTANCE` is one of several that must not meet (a test copy): it never writes to the pipe of
+/// the user's own renandock, exactly as its own launches do not forward.
 fn pipe_allowed() -> bool {
-    std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_none()
+    std::env::var_os("RENANDOCK_MULTI_INSTANCE").is_none()
 }
 
 pub(crate) fn tracing() -> bool {
@@ -83,8 +83,8 @@ pub(crate) fn tracing() -> bool {
 }
 
 /// A time mark with the WALL CLOCK (milliseconds since 1970), so that the marks of two processes (the shell host that was
-/// double-clicked and the main rustyfiles that shows the window) line up in their two logs: the difference of two marks is the time
-/// between them. Does nothing unless `RUSTYFILES_TRACE_OPEN` is set (in the environment of both processes). Names no place: only what
+/// double-clicked and the main renandock that shows the window) line up in their two logs: the difference of two marks is the time
+/// between them. Does nothing unless `RENANDOCK_TRACE_OPEN` is set (in the environment of both processes). Names no place: only what
 /// happened.
 pub(crate) fn mark(what: &str) {
     if tracing() {
@@ -98,7 +98,7 @@ pub fn hands_over() -> bool {
     crate::background::DOCK_PROCESS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Opens `loc` (`parsing_name`: its shell name, for places that are not folders on a disk) in a rustyfiles window.
+/// Opens `loc` (`parsing_name`: its shell name, for places that are not folders on a disk) in a renandock window.
 pub fn open_location(parsing_name: Option<&str>, loc: Location, cx: &mut App) {
     if !hands_over() {
         crate::open_main_window(Some(loc), None, None, cx);
@@ -121,7 +121,7 @@ pub fn open_location(parsing_name: Option<&str>, loc: Location, cx: &mut App) {
         );
         if tracing() {
             log::warn!("open-trace: {how:?}; thread up after {} us, handed over after {} us (from the double click being handled)", on_thread.as_micros(), asked.elapsed().as_micros());
-            mark(if how == Delivery::Started { "host: rustyfiles.exe was started (the window comes after its own start-up: RUSTYFILES_TRACE_START=1 in its environment shows it)" } else { "host: handed over" });
+            mark(if how == Delivery::Started { "host: renandock.exe was started (the window comes after its own start-up: RENANDOCK_TRACE_START=1 in its environment shows it)" } else { "host: handed over" });
         }
     });
     if let Err(e) = spawned {
@@ -159,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn a_running_rustyfiles_takes_the_place_from_its_pipe_and_nothing_is_started() {
+    fn a_running_renandock_takes_the_place_from_its_pipe_and_nothing_is_started() {
         let mut sent = Vec::new();
         let how = deliver(
             Some(r"C:\x"),

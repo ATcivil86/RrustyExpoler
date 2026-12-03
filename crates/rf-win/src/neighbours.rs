@@ -62,14 +62,14 @@ pub fn sort_property(key: rf_core::sort::SortKey) -> &'static str {
     }
 }
 
-/// The helper process's argument: `rustyfiles.exe --open-with-folder <file> <sort property> <1|0>`.
+/// The helper process's argument: `renandock.exe --open-with-folder <file> <sort property> <1|0>`.
 pub const ARG: &str = "--open-with-folder";
 
 /// Opens `path` with its default app, telling the app about the other files of its folder in this order. `Err` leaves the opening
 /// to the caller.
 ///
 /// IN A HELPER PROCESS THAT ENDS AT ONCE, found by trying (Photos' film strip read through UI Automation): the query handed to the
-/// app is an object of the process that made it, and Photos, which runs apart, could not read it from rustyfiles while rustyfiles
+/// app is an object of the process that made it, and Photos, which runs apart, could not read it from renandock while renandock
 /// was running (one picture in its strip, from the app and from a probe kept alive 25 s after the launch). When the process that
 /// made it is gone, Photos lists the folder itself, and all the pictures are there (three of three, from a probe that ended 0.1 s
 /// after the launch). Explorer's own process lets Photos in; ours does not, and opening COM's door for every packaged app in the
@@ -83,7 +83,7 @@ pub fn launch(path: &Path, property: &str, ascending: bool) -> anyhow::Result<()
     use std::os::windows::process::CommandExt;
     let exe = std::env::current_exe()?;
     // (only the file manager's exe answers the argument: DirectLook's would show a window)
-    if !exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("rustyfiles.exe")) {
+    if !exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("renandock.exe")) {
         anyhow::bail!("not the file manager's process");
     }
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;

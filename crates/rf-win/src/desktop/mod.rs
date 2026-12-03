@@ -1,4 +1,4 @@
-//! The system side of the desktop that rustyfiles draws itself (shell plan increments F1 and F2). The rules and the data live in
+//! The system side of the desktop that renandock draws itself (shell plan increments F1 and F2). The rules and the data live in
 //! `rf_core::desktop` and are tested there on plain data; this module reads what Windows holds and hands it over as that data.
 //! EVERYTHING HERE IS READ-ONLY: nothing writes the registry, the wallpaper setting, the Desktop folders or Explorer's state.
 //!

@@ -14,16 +14,16 @@
 //! for "what does a settings reload do", tested without starting anything: with the setting off the answer is "nothing" or "stop",
 //! never "start".
 //!
-//! LOG-ONLY MODE: `RUSTYFILES_TRAY_LOG_ONLY=1` (exactly "1"). The window exists and everything is passed on, but no picture is read,
+//! LOG-ONLY MODE: `RENANDOCK_TRAY_LOG_ONLY=1` (exactly "1"). The window exists and everything is passed on, but no picture is read,
 //! no tip, balloon text or program name is kept, the model stays empty, and the log gets counts. The dock shows nothing in any mode.
 //!
 //! LOGGING. Counts only: never a tip, a title, a text, a name or a path.
 //!
-//! Environment (for the first careful try, none of them needed): `RUSTYFILES_TRAY_LOG_ONLY=1`; `RUSTYFILES_TRAY_NO_START_BROADCAST=1`
+//! Environment (for the first careful try, none of them needed): `RENANDOCK_TRAY_LOG_ONLY=1`; `RENANDOCK_TRAY_NO_START_BROADCAST=1`
 //! (do not ask programs to add their icons again when the host starts: no message of ours reaches any program at start, the model
-//! fills only from what programs send by themselves); `RUSTYFILES_TRAY_RECT_PACKING=axes|corners` (answer `Shell_NotifyIconGetRect`
-//! from the interface's rectangles with that packing; unset, Explorer answers those queries); `RUSTYFILES_TRAY_VISIBLE=1` (make the
-//! window visible as a click-through, almost transparent rectangle); `RUSTYFILES_TRAY_ANSWER_AS_EXPLORER=1` (a comparison run: a
+//! fills only from what programs send by themselves); `RENANDOCK_TRAY_RECT_PACKING=axes|corners` (answer `Shell_NotifyIconGetRect`
+//! from the interface's rectangles with that packing; unset, Explorer answers those queries); `RENANDOCK_TRAY_VISIBLE=1` (make the
+//! window visible as a click-through, almost transparent rectangle); `RENANDOCK_TRAY_ANSWER_AS_EXPLORER=1` (a comparison run: a
 //! program's first add that Explorer refuses is answered no, as until 0.8.0; see `rf_win::trayhost::core::CoreConfig`).
 
 use std::time::{Duration, Instant};
@@ -36,10 +36,10 @@ use rf_win::tray_wire::rect::RectPacking;
 use crate::dock::tray_feed::{self, Attachment};
 use crate::settings::Settings;
 
-pub const ENV_LOG_ONLY: &str = "RUSTYFILES_TRAY_LOG_ONLY";
-pub const ENV_RECT_PACKING: &str = "RUSTYFILES_TRAY_RECT_PACKING";
-pub const ENV_VISIBLE: &str = "RUSTYFILES_TRAY_VISIBLE";
-pub const ENV_NO_START_BROADCAST: &str = "RUSTYFILES_TRAY_NO_START_BROADCAST";
+pub const ENV_LOG_ONLY: &str = "RENANDOCK_TRAY_LOG_ONLY";
+pub const ENV_RECT_PACKING: &str = "RENANDOCK_TRAY_RECT_PACKING";
+pub const ENV_VISIBLE: &str = "RENANDOCK_TRAY_VISIBLE";
+pub const ENV_NO_START_BROADCAST: &str = "RENANDOCK_TRAY_NO_START_BROADCAST";
 
 /// A status line is written at most this often, and only if messages came since the last one.
 const REPORT_EVERY: Duration = Duration::from_secs(30);

@@ -1,5 +1,5 @@
 //! The desktop view (shell plan increment F3): what the desktop will be, drawn in an ORDINARY resizable window that covers nothing.
-//! `rustyfiles --desktop-preview` opens it; see [`args`] for the command line, including the scratch rule that lets it be tried
+//! `renandock --desktop-preview` opens it; see [`args`] for the command line, including the scratch rule that lets it be tried
 //! without touching the user's real Desktop.
 //!
 //! The view draws the model of `rf_core::desktop` / `rf_win::desktop` (F1, F2): the user's wallpaper placed for the window, and the
@@ -65,7 +65,7 @@ use gpui_kit::*;
 /// `settings.toml`) works on the desktop too, plus the desktop's own.
 pub const CTX: &str = "FolderView DesktopView";
 
-gpui_kit::actions!(rustyfiles_desktop, [ExtendLeft, ExtendRight, ExtendHome, ExtendEnd, IconsLarge, IconsMedium, IconsSmall]);
+gpui_kit::actions!(renandock_desktop, [ExtendLeft, ExtendRight, ExtendHome, ExtendEnd, IconsLarge, IconsMedium, IconsSmall]);
 
 /// Keys of the desktop that the file list does not have: Shift+Left / Right extend the selection (the file list's Left and Right do
 /// something else in its views, so it has no Shift form of them), and so do Shift+Home / End (to the first / last item). Ctrl+Shift+2,
@@ -114,7 +114,7 @@ pub fn init(cx: &mut App) {
     ONCE.call_once(|| bind(cx));
 }
 
-/// The preview window. The process lives as long as it is open: the rustyfiles windows it opens (a double click on a folder) are
+/// The preview window. The process lives as long as it is open: the renandock windows it opens (a double click on a folder) are
 /// "main windows" and closing the last of them would otherwise end the whole process, preview included.
 struct PreviewWindow(AnyWindowHandle);
 impl Global for PreviewWindow {}
@@ -137,7 +137,7 @@ pub fn open_preview(args: PreviewArgs, cx: &mut App) {
         }
         None => Bounds::new(point(px(80.), px(80.)), size(px(1280.), px(800.))),
     };
-    let title = if args.scratch() { crate::t!("rustyfiles masaüstü (önizleme, deneme klasörü)") } else { crate::t!("rustyfiles masaüstü (önizleme)") };
+    let title = if args.scratch() { crate::t!("RenanDock masaüstü (önizleme, deneme klasörü)") } else { crate::t!("RenanDock masaüstü (önizleme)") };
     let opts = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions { title: Some(title.to_string().into()), ..Default::default() }),

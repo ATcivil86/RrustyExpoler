@@ -167,7 +167,7 @@ pub enum BgCmd {
     NextBackground,
     OpenTerminal,
     /// Ours, but NOT at the top level: the first entry inside "more options" (see [`more_prefix`]).
-    OpenInRustyfiles,
+    OpenInRenanDock,
 }
 
 /// The menu of the empty desktop, as Windows 11's own is (a picture of it was the model):
@@ -189,7 +189,7 @@ pub enum BgCmd {
 /// Daha fazla seçenek göster >
 /// ```
 ///
-/// Nothing else is at the top level: size, arrangement and the icons' switch are in Görünüm, "open in rustyfiles" is the first entry of
+/// Nothing else is at the top level: size, arrangement and the icons' switch are in Görünüm, "open in renandock" is the first entry of
 /// "more options".
 pub fn background_menu(ctx: &BgCtx) -> Vec<Row<BgCmd>> {
     use BgCmd::*;
@@ -220,7 +220,7 @@ pub fn background_menu(ctx: &BgCtx) -> Vec<Row<BgCmd>> {
 
 /// Ours, put at the head of "more options" so that the top level stays Windows 11's: empty without a folder to open.
 pub fn more_prefix(ctx: &BgCtx) -> Vec<BgCmd> {
-    if ctx.has_folder { vec![BgCmd::OpenInRustyfiles] } else { Vec::new() }
+    if ctx.has_folder { vec![BgCmd::OpenInRenanDock] } else { Vec::new() }
 }
 
 /// Whether the paste rows are offered (Windows 11's desktop menu has no paste button above it; ours are rows, [`BgCmd::Paste`]).
@@ -538,12 +538,12 @@ mod tests {
     }
 
     #[test]
-    fn open_in_rustyfiles_is_the_first_of_more_options_and_only_with_a_folder() {
+    fn open_in_renandock_is_the_first_of_more_options_and_only_with_a_folder() {
         let with = BgCtx { has_folder: true, ..Default::default() };
         let without = BgCtx { has_folder: false, ..Default::default() };
-        assert_eq!(more_prefix(&with), [BgCmd::OpenInRustyfiles]);
+        assert_eq!(more_prefix(&with), [BgCmd::OpenInRenanDock]);
         assert!(more_prefix(&without).is_empty());
-        assert!(!bg_cmds(&background_menu(&with)).iter().any(|(c, _)| *c == BgCmd::OpenInRustyfiles));
+        assert!(!bg_cmds(&background_menu(&with)).iter().any(|(c, _)| *c == BgCmd::OpenInRenanDock));
     }
 
     #[test]

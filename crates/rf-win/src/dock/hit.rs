@@ -22,7 +22,7 @@
 //! THE SHADOW AND THE REGION EXCLUDE EACH OTHER. A shadow lies outside the glass, so a region of exactly the glass and the icons clips
 //! it away; a region that includes the shadow's reach (22 px out, 26 px below the glass) would take the clicks meant for what lies
 //! under it: the taskbar below the dock and the windows above it. The dock chooses the pointer: by default its windows keep only the
-//! edge room the glass needs (`layout::EDGE_MARGIN`) and the glass draws no shadow. `RUSTYFILES_DOCK_SHADOW=1` gives the windows room
+//! edge room the glass needs (`layout::EDGE_MARGIN`) and the glass draws no shadow. `RENANDOCK_DOCK_SHADOW=1` gives the windows room
 //! for the shadow and draws it, so that a first look at a real screen can see whether the system clips it (this has not been
 //! seen). A shadow drawn in a window of its own that takes no input would have both; it is not built.
 

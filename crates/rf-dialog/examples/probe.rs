@@ -1,4 +1,4 @@
-//! Loads rustyfiles_dialog.dll straight from the build folder (no registry) and shows its Open,
+//! Loads renandock_dialog.dll straight from the build folder (no registry) and shows its Open,
 //! Save or folder dialog like an app would; prints what came back.
 //!   probe open|multi|save|folder|both|plainsink <start folder>
 //!
@@ -7,7 +7,7 @@
 //! items in OnFileOk. `plainsink`: a sink that renames nothing, as most apps' are.
 //!
 //! WITHOUT A WINDOW. `RF_PROBE_DLL=<path>` loads that copy of the DLL instead. Put the copy in a folder of its own with a
-//! `rustyfiles-exe.txt` beside it that names THIS program, and the DLL starts this program as the picker (`probe --pick <pipe>`): it
+//! `renandock-exe.txt` beside it that names THIS program, and the DLL starts this program as the picker (`probe --pick <pipe>`): it
 //! prints the request it was given and answers what `RF_PROBE_ANSWER` says: `folder` (the folder the request starts in),
 //! `file:<path>`, or anything else for Cancel.
 use std::ffi::c_void;
@@ -69,9 +69,9 @@ impl IFileDialogEvents_Impl for Sink_Impl {
     }
 }
 
-/// `probe --pick <pipe>`: stands in for rustyfiles' picker window. No window: the request is printed and answered.
+/// `probe --pick <pipe>`: stands in for renandock' picker window. No window: the request is printed and answered.
 fn stand_in_picker(pipe: &str) {
-    use rustyfiles_dialog::proto::{Request, Response, read_msg, write_msg};
+    use renandock_dialog::proto::{Request, Response, read_msg, write_msg};
     let mut f = std::fs::OpenOptions::new().read(true).write(true).open(pipe).expect("the request's pipe");
     let req: Request = read_msg(&mut f).expect("a request");
     println!("PICKER mode {:?}, ok label {:?}, folder label {:?}", req.mode, req.ok_label, req.folder_label);
@@ -96,7 +96,7 @@ fn main() -> Result<()> {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let dll = std::env::var_os("RF_PROBE_DLL")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("rustyfiles_dialog.dll"));
+            .unwrap_or_else(|| std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("renandock_dialog.dll"));
         let lib = LoadLibraryW(&HSTRING::from(dll.as_os_str()))?;
         let f: unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut c_void) -> HRESULT =
             std::mem::transmute(GetProcAddress(lib, windows::core::s!("DllGetClassObject")).unwrap());

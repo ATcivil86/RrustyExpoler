@@ -89,14 +89,14 @@ fn play(send: impl Fn(Arc<RenderImage>) -> bool) {
     }
 }
 
-/// The rustyfiles.exe the update replaces and restarts: the one that started this window (`--exe=`, see [`launch`]), else the
+/// The renandock.exe the update replaces and restarts: the one that started this window (`--exe=`, see [`launch`]), else the
 /// installed one.
 ///
 /// WHY (issue 85: "When updating the portable version ... the splash screen stays on screen and doesn't disappear"). Only the
 /// installed place was looked at; a portable copy lives in a folder of its own, so its new window was never seen, and the splash
 /// stayed until its two minutes were up.
 fn installed_exe() -> Option<PathBuf> {
-    exe_from_args(std::env::args()).or_else(|| Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("rustyfiles").join("current").join("rustyfiles.exe")))
+    exe_from_args(std::env::args()).or_else(|| Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("renandock").join("current").join("renandock.exe")))
 }
 
 /// The `--exe=<path>` among the arguments.
@@ -104,7 +104,7 @@ fn exe_from_args(args: impl IntoIterator<Item = String>) -> Option<PathBuf> {
     args.into_iter().find_map(|a| a.strip_prefix("--exe=").map(PathBuf::from)).filter(|p| !p.as_os_str().is_empty())
 }
 
-/// Taskbar windows of the installed rustyfiles, by process.
+/// Taskbar windows of the installed renandock, by process.
 fn installed_windows() -> Vec<u32> {
     let Some(exe) = installed_exe() else { return Vec::new() };
     let exe = exe.to_string_lossy().to_lowercase();
@@ -115,7 +115,7 @@ fn installed_windows() -> Vec<u32> {
         .collect()
 }
 
-/// Shows the window until the updated rustyfiles has one of its own.
+/// Shows the window until the updated renandock has one of its own.
 pub fn run() {
     let before = installed_windows();
     let started = Instant::now();
@@ -196,9 +196,9 @@ pub fn run() {
 /// None when it could not be started: the update then shows Velopack's own progress box.
 pub fn launch() -> Option<std::process::Child> {
     let me = std::env::current_exe().ok()?;
-    let dir = std::env::temp_dir().join("rustyfiles-update");
+    let dir = std::env::temp_dir().join("renandock-update");
     let _ = std::fs::create_dir_all(&dir);
-    let copy = dir.join("rustyfiles-update.exe");
+    let copy = dir.join("renandock-update.exe");
     std::fs::copy(&me, &copy).ok()?;
     // The copy's working directory is the temporary folder, said here and not inherited: a copy that stood in the installed folder
     // kept the updater from renaming it, and the update gave up after ten tries (`rf_win::ownfolder` has the whole story; the
@@ -207,7 +207,7 @@ pub fn launch() -> Option<std::process::Child> {
         .arg(ARG)
         // (whose new window ends the splash: this exe's own place, which is not the installed one for a portable copy)
         .arg(format!("--exe={}", me.display()))
-        .env("RUSTYFILES_MULTI_INSTANCE", "1")
+        .env("RENANDOCK_MULTI_INSTANCE", "1")
         .current_dir(std::env::temp_dir())
         .spawn()
         .ok()
@@ -217,8 +217,8 @@ pub fn launch() -> Option<std::process::Child> {
 mod tests {
     #[test]
     fn the_splash_waits_for_the_exe_it_was_started_for() {
-        let args = ["x.exe", "--update-splash", r"--exe=D:\Tools\rustyfiles\current\rustyfiles.exe"].map(String::from);
-        assert_eq!(super::exe_from_args(args), Some(std::path::PathBuf::from(r"D:\Tools\rustyfiles\current\rustyfiles.exe")));
+        let args = ["x.exe", "--update-splash", r"--exe=D:\Tools\renandock\current\renandock.exe"].map(String::from);
+        assert_eq!(super::exe_from_args(args), Some(std::path::PathBuf::from(r"D:\Tools\renandock\current\renandock.exe")));
         assert_eq!(super::exe_from_args(["x.exe", "--update-splash"].map(String::from)), None);
     }
 

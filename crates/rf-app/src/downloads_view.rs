@@ -25,7 +25,7 @@ use crate::hyperdownload::Rpc;
 use crate::t;
 use crate::theme::{self, Palette};
 
-/// The start argument (and the message to a running rustyfiles) that opens HyperDownload's window.
+/// The start argument (and the message to a running renandock) that opens HyperDownload's window.
 pub const LAUNCH_ARG: &str = "--downloads";
 
 /// How often the add-on is asked.

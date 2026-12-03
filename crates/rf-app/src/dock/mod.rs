@@ -1,9 +1,9 @@
-//! The dock (experimental): `rustyfiles.exe --dock` puts three floating islands above the bottom of the primary monitor, in the
+//! The dock (experimental): `renandock.exe --dock` puts three floating islands above the bottom of the primary monitor, in the
 //! spirit of a taskbar of our own. Version 1 does not hide or replace the Windows taskbar and is not the shell; Explorer keeps the
 //! desktop, the Start menu and the notifications, nothing is injected into anything and nothing needs elevation. Everything it does
 //! is undone when it exits.
 //!
-//! * LEFT: the Windows logo (opens our own Start panel, `panel.rs` / `start.rs`; the Windows key when "rustyfiles Başlat menüsünü kullan" is off), a
+//! * LEFT: the Windows logo (opens our own Start panel, `panel.rs` / `start.rs`; the Windows key when "RenanDock Başlat menüsünü kullan" is off), a
 //!   search field (the same panel with the keyboard in its field, results from the quick search's sources: `search.rs`) and the
 //!   weather of the city set in Settings. `left.rs`
 //! * MIDDLE: the dock. The apps pinned to the Windows taskbar, the other running apps, a separator, the Recycle Bin and the
@@ -12,9 +12,9 @@
 //!   pin / unpin on the dock's own list `own_pins.rs`, close), and resting the pointer on a running app shows its windows
 //!   (`hover_preview.rs`: live pictures, never activated).
 //! * RIGHT: network and volume symbols that show the real state and open our own control centre (`control_centre.rs`; Win+A when
-//!   "rustyfiles denetim merkezini kullan" is off), the time and date (our own calendar panel, `cal_view.rs`; Win+N when
-//!   "rustyfiles takvimi kullan" is off), a bell (our own notification panel, `notif_view.rs`, with a dot while there are notifications;
-//!   Win+N when "rustyfiles bildirim panelini kullan" is off). `right.rs`
+//!   "RenanDock denetim merkezini kullan" is off), the time and date (our own calendar panel, `cal_view.rs`; Win+N when
+//!   "renandock takvimi kullan" is off), a bell (our own notification panel, `notif_view.rs`, with a dot while there are notifications;
+//!   Win+N when "RenanDock bildirim panelini kullan" is off). `right.rs`
 //!
 //! A DOCK ON EVERY MONITOR (setting "Dock'u her ekranda göster", on by default; see docs/design/dock.md): `host.rs` keeps a list of docks,
 //! the home dock (the primary monitor's, the one above) and one for each other monitor, found by the monitor's device name
@@ -25,11 +25,11 @@
 //! button and is always on top; `rf_win::dock` makes it so and places it. Each has HyperGlass behind it with its own corner radius
 //! (`backdrop.rs`), and paints its own translucent fill while the glass is not running (`host::island_box`).
 //!
-//! THE PROCESS. `--dock` is a process of its own, like `--bar-preview`: it never hands over to a running rustyfiles, never starts
+//! THE PROCESS. `--dock` is a process of its own, like `--bar-preview`: it never hands over to a running renandock, never starts
 //! DirectLook, owns no tray icon, hotkey or name index, and never writes the settings. It is a single instance of its own group
-//! (`control::APP`) whose pipe also carries `stop` and `reload`. The main rustyfiles starts it with the "Show the dock" setting, at
+//! (`control::APP`) whose pipe also carries `stop` and `reload`. The main renandock starts it with the "Show the dock" setting, at
 //! its own start-up and when the switch goes on, and stops it when the switch goes off (`control::sync_process`). The dock keeps
-//! running when rustyfiles' windows close: it is the user's taskbar. `RUSTYFILES_NO_DOCK=1` keeps a rustyfiles from starting or
+//! running when renandock' windows close: it is the user's taskbar. `RENANDOCK_NO_DOCK=1` keeps a renandock from starting or
 //! stopping one.
 //!
 //! WHAT IS PURE (and tested): the widths and the icon layout (`plan.rs`), the glass state machine (`backdrop.rs`), the colours
@@ -138,7 +138,7 @@ pub fn open_app_number(n: usize, cx: &mut App) {
 
 /// Moves the keyboard into the right island's tray strip (the arrows walk its icons, Enter and Shift+F10 click them, Escape leaves).
 /// False: there is no strip to walk (no tray source, no icons) or a full-screen program is in front. Nothing calls this by itself: a key
-/// is wired to it when the tray host is (`RUSTYFILES_TRAY_FAKE_FOCUS_MS` tries it with the made-up source).
+/// is wired to it when the tray host is (`RENANDOCK_TRAY_FAKE_FOCUS_MS` tries it with the made-up source).
 pub fn focus_tray_strip(cx: &mut App) -> bool {
     tray_strip::focus_strip(cx)
 }

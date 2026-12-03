@@ -1,4 +1,4 @@
-//! Settings -> Masaüstü (deneysel): the settings of the desktop that rustyfiles draws itself, on a page of their own, built the way the
+//! Settings -> Masaüstü (deneysel): the settings of the desktop that renandock draws itself, on a page of their own, built the way the
 //! Dock page is (`dock_page.rs`): ONE list, [`entries`], that the page draws and the Settings search reads, so the two cannot drift
 //! apart, and plain data that is tested without a window.
 //!
@@ -88,12 +88,12 @@ pub(crate) fn choice_labels() -> Vec<(IconChoice, String)> {
 
 /// The intro at the top of the page.
 pub(crate) fn intro() -> &'static str {
-    t!("Masaüstü, Explorer'ın masaüstünün üstüne rustyfiles'ın çizdiği masaüstüdür: duvar kâğıdınız, simgeleriniz, sürükle-bırak ve menüler. Varsayılan olarak kapalıdır.")
+    t!("Masaüstü, Explorer'ın masaüstünün üstüne RenanDock'ın çizdiği masaüstüdür: duvar kâğıdınız, simgeleriniz, sürükle-bırak ve menüler. Varsayılan olarak kapalıdır.")
 }
 
 /// What is Explorer's (Windows') and what is ours.
 pub(crate) fn whose_line() -> &'static str {
-    t!("Windows'un ayarları yalnızca okunur, hiçbir zaman değiştirilmez. \"Windows ayarını izle\" seçiliyken simge Windows'un kendi ayarına göre görünür; \"Göster\" ve \"Gizle\" yalnızca rustyfiles masaüstünü etkiler, Explorer'ın masaüstüne dokunmaz.")
+    t!("Windows'un ayarları yalnızca okunur, hiçbir zaman değiştirilmez. \"Windows ayarını izle\" seçiliyken simge Windows'un kendi ayarına göre görünür; \"Göster\" ve \"Gizle\" yalnızca RenanDock masaüstünü etkiler, Explorer'ın masaüstüne dokunmaz.")
 }
 
 /// Where the settings that are not on this page are.
@@ -103,7 +103,7 @@ pub(crate) fn layout_line() -> &'static str {
 
 /// The line under the icons while the desktop itself is off.
 pub(crate) fn kept_line() -> &'static str {
-    t!("rustyfiles masaüstü kapalı: seçimleriniz kaydedilir ve masaüstü açılınca uygulanır.")
+    t!("RenanDock masaüstü kapalı: seçimleriniz kaydedilir ve masaüstü açılınca uygulanır.")
 }
 
 /// Every setting of the page, in the order of the page.
@@ -122,7 +122,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             General,
             L::Monitor,
             t!("Windows'un kendi masaüstünü kullan"),
-            t!("Dock çalışırken rustyfiles kendi masaüstünü çizmez: Windows'un masaüstü, simgeleri ve masaüstünü düzenleyen başka programlar olduğu gibi kalır. Açıkken bu sayfadaki diğer seçimler bir şey yapmaz."),
+            t!("Dock çalışırken RenanDock kendi masaüstünü çizmez: Windows'un masaüstü, simgeleri ve masaüstünü düzenleyen başka programlar olduğu gibi kalır. Açıkken bu sayfadaki diğer seçimler bir şey yapmaz."),
             None,
             Control::Switch(|s| !s.shell_desktop_cover, |s, v| s.shell_desktop_cover = !v),
         ),
@@ -153,7 +153,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             General,
             L::Copy,
             t!("Windows masaüstünün yerleşimini kopyala"),
-            t!("rustyfiles masaüstü bir sonraki açılışında, simgelerin Windows masaüstündeki yerlerini yeniden alır; böylece simgeleriniz karışmaz. Windows'un masaüstü kullanılırken bu anahtarı açıp \"Windows'un kendi masaüstünü kullan\"ı kapatın. Kopyalanınca kendiliğinden kapanır; rustyfiles masaüstündeki mevcut yerleşimin yerini alır."),
+            t!("RenanDock masaüstü bir sonraki açılışında, simgelerin Windows masaüstündeki yerlerini yeniden alır; böylece simgeleriniz karışmaz. Windows'un masaüstü kullanılırken bu anahtarı açıp \"Windows'un kendi masaüstünü kullan\"ı kapatın. Kopyalanınca kendiliğinden kapanır; RenanDock masaüstündeki mevcut yerleşimin yerini alır."),
             None,
             Control::Switch(|s| s.desktop_copy_windows, |s, v| s.desktop_copy_windows = v),
         ),
@@ -163,7 +163,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             Icons,
             L::Monitor,
             t!("Bu bilgisayar"),
-            t!("Çift tıklayınca rustyfiles'ta açılır; sağ tık menüsünde Özellikler (Sistem) vardır."),
+            t!("Çift tıklayınca RenanDock'ta açılır; sağ tık menüsünde Özellikler (Sistem) vardır."),
             Some(VirtualKind::ThisPc),
             Control::Choice(|s| s.desktop_icon_this_pc, |s, v| s.desktop_icon_this_pc = v),
         ),

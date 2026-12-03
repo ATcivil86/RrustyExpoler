@@ -23,9 +23,9 @@ pub enum Fixed {
     Pin,
     /// Take the app off the dock.
     Unpin,
-    /// Pin the app in rustyfiles' Start (issue 174: an app pinned from the dock did not show in Start).
+    /// Pin the app in renandock' Start (issue 174: an app pinned from the dock did not show in Start).
     PinStart,
-    /// Take the app off rustyfiles' Start.
+    /// Take the app off renandock' Start.
     UnpinStart,
     /// Windows' own Properties of the shortcut or the program.
     Properties,
@@ -82,7 +82,7 @@ pub fn fixed_rows(can_start: bool, on_disk: bool, can_pin: bool, pinned: bool, w
 }
 
 /// The fixed rows with Start's pin row put in, under the dock's own pin row (or under the first row when there is none). `start`:
-/// whether the app is pinned in rustyfiles' Start; `None` when it cannot be (Windows' own Start is in use, or the app is not in
+/// whether the app is pinned in renandock' Start; `None` when it cannot be (Windows' own Start is in use, or the app is not in
 /// "All apps").
 pub fn with_start_row(mut rows: Vec<Fixed>, start: Option<bool>) -> Vec<Fixed> {
     let Some(pinned) = start else { return rows };

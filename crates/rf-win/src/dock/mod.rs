@@ -1,4 +1,4 @@
-//! Everything the dock (`rustyfiles --dock`: three floating islands above the bottom of the screen) needs from Windows. The windows
+//! Everything the dock (`renandock --dock`: three floating islands above the bottom of the screen) needs from Windows. The windows
 //! themselves are GPUI's and live in rf-app; this module is what they stand on.
 //!
 //! Version 1 floats above the Windows taskbar; it does not hide it, replace it or become the shell, and it undoes everything it did
@@ -6,7 +6,7 @@
 //!
 //! | file | what it is | pure core |
 //! |---|---|---|
-//! | `layout` | the three glass rectangles from a work area and a scale; the three WINDOWS around them (an edge margin, headroom and room to widen; room for a shadow only with `RUSTYFILES_DOCK_SHADOW=1`); the middle island's width; the band our toolbar reserves | all of it |
+//! | `layout` | the three glass rectangles from a work area and a scale; the three WINDOWS around them (an edge margin, headroom and room to widen; room for a shadow only with `RENANDOCK_DOCK_SHADOW=1`); the middle island's width; the band our toolbar reserves | all of it |
 //! | `magnify` | the Mac-like magnification: a bell of the pointer's distance over the icons' rest centres, the glass widening with them, the ease in and out | all of it |
 //! | `hit` | which part of an island's window takes the pointer (the glass and the icons standing out of it) and the window region that lets the rest through to other programs | the pieces |
 //! | `hover` | the dock's slots and the icon hit test along it (the grow itself is `magnify`) | all of it |

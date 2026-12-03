@@ -201,7 +201,7 @@ pub enum Refusal {
     SettingOff,
     /// Explorer does not own the shell window: there is no Explorer taskbar to hide (or we are the shell).
     NoExplorerShell,
-    /// `rustyfiles-shellguard.exe` was not found next to the program.
+    /// `renandock-shellguard.exe` was not found next to the program.
     GuardMissing,
     /// It was started and did not confirm in time.
     GuardNotConfirmed,
@@ -218,7 +218,7 @@ impl Refusal {
         match self {
             Refusal::SettingOff => "the setting is off",
             Refusal::NoExplorerShell => "Explorer does not own the shell window, so there is no Windows taskbar to hide",
-            Refusal::GuardMissing => "rustyfiles-shellguard.exe was not found next to the program",
+            Refusal::GuardMissing => "renandock-shellguard.exe was not found next to the program",
             Refusal::GuardNotConfirmed => "the guard did not confirm that it is running",
             Refusal::GuardLost => "the guard stopped, so the taskbar is shown again",
             Refusal::RecordNotSaved => "the state file could not be written, so nothing may be hidden",

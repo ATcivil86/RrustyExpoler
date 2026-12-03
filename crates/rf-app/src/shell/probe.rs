@@ -1,8 +1,8 @@
-//! `rustyfiles.exe --shell-probe`: what the shell host finds, printed as JSON. Windowless and read-only: it opens no window, starts no
+//! `renandock.exe --shell-probe`: what the shell host finds, printed as JSON. Windowless and read-only: it opens no window, starts no
 //! process, sends no message, writes nothing (not even a log line to the settings folder), and reads the settings file without
 //! touching it. It runs before the app starts, so it is safe to run at any time, Explorer or not.
 //!
-//! A release build of rustyfiles.exe has no console of its own: run it as `rustyfiles.exe --shell-probe > probe.json` (or pipe it)
+//! A release build of renandock.exe has no console of its own: run it as `renandock.exe --shell-probe > probe.json` (or pipe it)
 //! to see the report. A debug build prints to its console.
 
 use std::io::Write as _;

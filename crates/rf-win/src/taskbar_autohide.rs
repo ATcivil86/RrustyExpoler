@@ -1,11 +1,11 @@
 //! Explorer's own "Automatically hide the taskbar" while the Dock hides the taskbar.
 //!
-//! WHY: the Dock hides Explorer's taskbar windows once it runs, but at sign-in Explorer is up some seconds before rustyfiles, and
+//! WHY: the Dock hides Explorer's taskbar windows once it runs, but at sign-in Explorer is up some seconds before renandock, and
 //! its taskbar was seen every time until the Dock came. With Explorer's own auto-hide on, Explorer starts with its taskbar already
 //! out of sight, so the Dock is the first bar seen.
 //!
 //! The rule: [`engage`] (the hide is wanted) notes the user's own value once, in `taskbar-autohide-before` in the settings folder,
-//! and turns auto-hide on; [`release`] (the hide was turned off, the Dock was switched off or told to stop, or rustyfiles is
+//! and turns auto-hide on; [`release`] (the hide was turned off, the Dock was switched off or told to stop, or renandock is
 //! uninstalled) puts the noted value back and removes the note. A plain shutdown (signing out, the PC going down) does neither:
 //! the setting has to stay on for the next sign-in. A crash leaves auto-hide on, which
 //! is harmless (the taskbar still slides up at the screen's edge) and is undone the next time the hide is turned off.
@@ -108,7 +108,7 @@ mod live {
         let _ = std::fs::remove_dir_all(&dir);
 
         let exe = std::env::current_exe().unwrap();
-        let name = format!("rustyfiles start ({})", std::env::var("USERNAME").unwrap_or_default());
+        let name = format!("renandock start ({})", std::env::var("USERNAME").unwrap_or_default());
         let query = || std::process::Command::new("schtasks").args(["/Query", "/TN", &name]).output().map(|o| o.status.success()).unwrap_or(false);
         crate::dialogs::set_sign_in_task(&exe, true).expect("made without administrator rights");
         assert!(query(), "the task is there");

@@ -12,9 +12,9 @@
 //! WHAT IT TOUCHES. Only its own windows (`rf_win::desktop::cover`); Explorer's windows are looked at, never changed. Stopping is
 //! therefore closing the windows: [`stop`]. The desktop folders are written by the user's own actions in the view (rename, delete
 //! to the Recycle Bin, paste, new), exactly as the preview's `--writable` mode does, for the user's own Desktop folder (Public and
-//! virtual items keep the view's protections). `RUSTYFILES_DESKTOP_DIR` makes a scratch folder the desktop on every monitor, with a
+//! virtual items keep the view's protections). `RENANDOCK_DESKTOP_DIR` makes a scratch folder the desktop on every monitor, with a
 //! layout file of its own (see `desktop::source`); a bad value fails closed to the real Desktop READ-ONLY, and so does a test copy
-//! (`RUSTYFILES_CONFIG_DIR` set) that was given no scratch folder or a misspelt variable name ([`real_desktop_guard`]).
+//! (`RENANDOCK_CONFIG_DIR` set) that was given no scratch folder or a misspelt variable name ([`real_desktop_guard`]).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -118,13 +118,13 @@ pub fn is_same_display(logical: (f32, f32, f32, f32), m: &MonitorInfo) -> bool {
 }
 
 /// The environment variable that says a test copy really means the user's real Desktop (see [`real_desktop_guard`]).
-pub const ENV_REAL_DESKTOP: &str = "RUSTYFILES_COVER_REAL_DESKTOP";
+pub const ENV_REAL_DESKTOP: &str = "RENANDOCK_COVER_REAL_DESKTOP";
 
 /// Why the real Desktop must not be writable in this start, or `None` when it may be. Cover mode writes to the user's own Desktop
 /// (rename, delete, paste), which is right for the product and wrong for a test copy that only failed to say which scratch folder
-/// to use. So it fails closed when the environment looks like a test copy that went wrong: `RUSTYFILES_CONFIG_DIR` is set (a test or
-/// portable copy) and no scratch folder was given, or a `RUSTYFILES_DESKTOP...` variable exists that is not the one read (a misspelt
-/// name). `real_ok` (`RUSTYFILES_COVER_REAL_DESKTOP=1`) is the explicit "yes, the real Desktop" for such a copy. `desktop_dir_given`: the
+/// to use. So it fails closed when the environment looks like a test copy that went wrong: `RENANDOCK_CONFIG_DIR` is set (a test or
+/// portable copy) and no scratch folder was given, or a `RENANDOCK_DESKTOP...` variable exists that is not the one read (a misspelt
+/// name). `real_ok` (`RENANDOCK_COVER_REAL_DESKTOP=1`) is the explicit "yes, the real Desktop" for such a copy. `desktop_dir_given`: the
 /// scratch variable has a value; the scratch rules (`source::read_only_for`) decide then.
 pub fn real_desktop_guard(desktop_dir_given: bool, config_dir_set: bool, env_names: &[String], real_ok: bool) -> Option<String> {
     if real_ok || desktop_dir_given {
@@ -133,11 +133,11 @@ pub fn real_desktop_guard(desktop_dir_given: bool, config_dir_set: bool, env_nam
     let own = super::desktop::args::ENV_DIR;
     if let Some(stray) = env_names.iter().find(|n| {
         let up = n.to_ascii_uppercase();
-        up.starts_with("RUSTYFILES_DESKTOP") && up != own
+        up.starts_with("RENANDOCK_DESKTOP") && up != own
     }) {
         return Some(format!("{stray} is set but the variable that is read is {own}"));
     }
-    config_dir_set.then(|| format!("RUSTYFILES_CONFIG_DIR is set (a test copy) and {own} is not"))
+    config_dir_set.then(|| format!("RENANDOCK_CONFIG_DIR is set (a test copy) and {own} is not"))
 }
 
 /// The dock's "nothing left to show" rule: every window that is open is a panel's or a cover window. Pure, over any kind of id.
@@ -327,11 +327,11 @@ fn start(cx: &mut App) {
     let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
     let (tx, rx) = futures::channel::mpsc::unbounded::<Event>();
 
-    // the scratch rule: RUSTYFILES_DESKTOP_DIR; the cover desktop is writable (for the user's own Desktop folder, or the scratch one),
+    // the scratch rule: RENANDOCK_DESKTOP_DIR; the cover desktop is writable (for the user's own Desktop folder, or the scratch one),
     // unless this looks like a test copy that was meant to use a scratch folder and was not given one right
     let env_dir = std::env::var(super::desktop::args::ENV_DIR).ok();
     let names: Vec<String> = std::env::vars_os().filter_map(|(k, _)| k.into_string().ok()).collect();
-    let config_dir_set = std::env::var_os("RUSTYFILES_CONFIG_DIR").is_some_and(|d| !d.is_empty());
+    let config_dir_set = std::env::var_os("RENANDOCK_CONFIG_DIR").is_some_and(|d| !d.is_empty());
     let real_ok = std::env::var_os(ENV_REAL_DESKTOP).is_some_and(|v| v == "1");
     let guard = real_desktop_guard(env_dir.as_deref().is_some_and(|d| !d.trim().is_empty()), config_dir_set, &names, real_ok);
     if let Some(why) = &guard {
@@ -447,7 +447,7 @@ fn on_event(ev: Event, cx: &mut App) {
             let protected = backend.read_only && !backend.is_scratch();
             let note = layout_note
                 .or(note.map(|_| crate::t!("İstenen klasör kullanılmadı; gerçek masaüstü korumalı gösteriliyor").to_string()))
-                .or(protected.then(|| crate::t!("Gerçek masaüstü korumalı: deneme kopyasına RUSTYFILES_DESKTOP_DIR verilmedi").to_string()));
+                .or(protected.then(|| crate::t!("Gerçek masaüstü korumalı: deneme kopyasına RenanDock_DESKTOP_DIR verilmedi").to_string()));
             let host = cx.global_mut::<CoverHost>();
             host.shared = Some(Shared { template: backend, store: SharedStore::new(store), peers: Peers::default(), note, names });
             reconcile(cx);
@@ -696,18 +696,18 @@ mod tests {
         // an ordinary start of the product: writable
         assert_eq!(guard(false, false, &names(&["PATH", "USERNAME"]), false), None);
         // the scratch variable has a value: the scratch rules decide
-        assert_eq!(guard(true, true, &names(&["RUSTYFILES_DESKTOP_DIR"]), false), None);
+        assert_eq!(guard(true, true, &names(&["RENANDOCK_DESKTOP_DIR"]), false), None);
         // a test copy (its own config folder) with no scratch folder: protected
         assert!(guard(false, true, &names(&["PATH"]), false).is_some());
         // a misspelt name, with or without a test config
-        for typo in ["RUSTYFILES_DESKTOPDIR", "rustyfiles_desktop_folder", "RUSTYFILES_DESKTOP_DIRR"] {
+        for typo in ["RENANDOCK_DESKTOPDIR", "renandock_desktop_folder", "RENANDOCK_DESKTOP_DIRR"] {
             assert!(guard(false, false, &names(&[typo]), false).is_some(), "{typo}");
         }
         // the right name alone (set but empty, so not "given") is not a typo
-        assert_eq!(guard(false, false, &names(&["RUSTYFILES_DESKTOP_DIR"]), false), None);
+        assert_eq!(guard(false, false, &names(&["RENANDOCK_DESKTOP_DIR"]), false), None);
         // the explicit yes
-        assert_eq!(guard(false, true, &names(&["RUSTYFILES_DESKTOPDIR"]), true), None);
-        assert!(!super::ENV_REAL_DESKTOP.to_ascii_uppercase().starts_with("RUSTYFILES_DESKTOP"), "the explicit switch is not caught by the typo rule");
+        assert_eq!(guard(false, true, &names(&["RENANDOCK_DESKTOPDIR"]), true), None);
+        assert!(!super::ENV_REAL_DESKTOP.to_ascii_uppercase().starts_with("RENANDOCK_DESKTOP"), "the explicit switch is not caught by the typo rule");
     }
 
     #[test]
@@ -862,7 +862,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rf-cover-scratch-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let args = |folder: Option<&std::path::Path>| PreviewArgs { folder: folder.map(std::path::Path::to_path_buf), writable: true, monitor: None, ignored: Vec::new() };
-        // RUSTYFILES_DESKTOP_DIR set to a folder: that folder is the desktop (writable, its own layout file)
+        // RENANDOCK_DESKTOP_DIR set to a folder: that folder is the desktop (writable, its own layout file)
         let a = args(Some(&dir));
         let (mode, _) = resolve_mode(&a, None, None);
         assert_eq!(mode, Mode::Scratch(dir.clone()));

@@ -1,13 +1,13 @@
 //! Explorer windows that other programs open, taken over: the window is read (its folder and the selected item), closed, and the
-//! same place is opened in rustyfiles. An option, off by default.
+//! same place is opened in renandock. An option, off by default.
 //!
 //! WHY (issue 37: download managers such as IDM and Mister Download Manager opened File Explorer for "Open containing folder"
-//! although rustyfiles is the default file manager). Such a program starts `explorer.exe /select,"<file>"` by name, so nothing
-//! that decides the default is asked; the only thing rustyfiles can do is notice the window that appears.
+//! although renandock is the default file manager). Such a program starts `explorer.exe /select,"<file>"` by name, so nothing
+//! that decides the default is asked; the only thing renandock can do is notice the window that appears.
 //!
 //! HOW. A WinEvent hook (out of context, no code in Explorer) reports every window shown; a top-level `CabinetWClass` window not
 //! seen before is looked at a moment later (its view has to be there), through the shell's list of its windows. A window whose
-//! folder is no file-system folder (This PC, Control Panel) is left alone, and so is every window shown while rustyfiles itself
+//! folder is no file-system folder (This PC, Control Panel) is left alone, and so is every window shown while renandock itself
 //! is opening Explorer ([`quiet_for`]).
 
 use std::collections::HashSet;
@@ -33,7 +33,7 @@ pub struct Caught {
 
 static ON: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
-/// Until when (milliseconds since 1970) a new Explorer window is left alone: rustyfiles is opening one itself.
+/// Until when (milliseconds since 1970) a new Explorer window is left alone: renandock is opening one itself.
 static QUIET_UNTIL: AtomicU64 = AtomicU64::new(0);
 static HANDLER: Mutex<Option<Box<dyn Fn(Caught) + Send>>> = Mutex::new(None);
 
@@ -46,7 +46,7 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// Leaves the Explorer windows that appear in the next `d` alone: rustyfiles is opening Explorer itself (a place it hands back,
+/// Leaves the Explorer windows that appear in the next `d` alone: renandock is opening Explorer itself (a place it hands back,
 /// "Open in File Explorer").
 pub fn quiet_for(d: Duration) {
     QUIET_UNTIL.store(now_ms() + d.as_millis() as u64, Ordering::Relaxed);
@@ -172,7 +172,7 @@ fn look_at_waiting() {
     }
 }
 
-/// The command line that shows a caught place in rustyfiles: the selected item in its folder, or the folder.
+/// The command line that shows a caught place in renandock: the selected item in its folder, or the folder.
 pub fn args_for(c: &Caught) -> Vec<std::ffi::OsString> {
     match &c.selected {
         Some(item) if item.parent() == Some(c.folder.as_path()) => {

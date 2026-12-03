@@ -37,7 +37,7 @@ impl StartView {
         h_flex().flex_1().min_w_0().gap(px(gap)).items_center().child(picture).child(div().min_w_0().truncate().text_size(px(text)).child(self.user.clone()))
     }
 
-    /// The gear: Windows' Settings (as the gear of Windows' own Start does; rustyfiles' settings are in its own window).
+    /// The gear: Windows' Settings (as the gear of Windows' own Start does; renandock' settings are in its own window).
     pub(super) fn open_settings(&mut self, cx: &mut Context<Self>) {
         if !self.live() {
             return;

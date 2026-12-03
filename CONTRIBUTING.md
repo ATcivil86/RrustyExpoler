@@ -1,12 +1,12 @@
-# Contributing to rustyfiles
+# Contributing to renandock
 
-Thanks for wanting to help! rustyfiles has had pull requests from more than thirty people in its
+Thanks for wanting to help! renandock has had pull requests from more than thirty people in its
 first month; here is what makes yours easy to take.
 
 ## Where to start
 
-- **Bugs and requests:** [open an issue](https://github.com/gelenmedya/rustyfiles/issues/new/choose).
-  Ideas and questions go to [Discussions](https://github.com/gelenmedya/rustyfiles/discussions).
+- **Bugs and requests:** [open an issue](https://github.com/renanrmsantos14/renandock/issues/new/choose).
+  Ideas and questions go to [Discussions](https://github.com/renanrmsantos14/renandock/discussions).
 - **Security problems:** never in public: see [SECURITY.md](SECURITY.md).
 - **Something to work on:** any open issue is fair game. If it is big, say in the issue that you
   are on it, so two people don't build the same thing.
@@ -17,15 +17,15 @@ You need [Rust](https://rustup.rs) (stable) and, on Windows, the Visual Studio B
 "Desktop development with C++" workload.
 
 ```
-cargo run --release -p rf-app --bin rustyfiles   # run it
+cargo run --release -p rf-app --bin renandock   # run it
 cargo test -p rf-app -p rf-win -p rf-core        # the main test suites
 ```
 
 Try your change in a copy that does not touch your own settings:
 
 ```
-$env:RUSTYFILES_CONFIG_DIR = "$env:TEMP\rf-test"; $env:RUSTYFILES_MULTI_INSTANCE = "1"
-cargo run -p rf-app --bin rustyfiles -- C:\some\folder
+$env:RENANDOCK_CONFIG_DIR = "$env:TEMP\rf-test"; $env:RENANDOCK_MULTI_INSTANCE = "1"
+cargo run -p rf-app --bin renandock -- C:\some\folder
 ```
 
 The macOS app (`macos/`, `crates/rf-mac`) is built on a Mac only; it is not part of the Windows
@@ -53,5 +53,5 @@ runs the translations for the other languages (`scripts/i18n_*.py`).
 
 ## License
 
-rustyfiles is MIT licensed. By sending a pull request you agree that your contribution is released
+renandock is MIT licensed. By sending a pull request you agree that your contribution is released
 under the same license.

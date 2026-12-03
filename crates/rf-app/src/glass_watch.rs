@@ -108,7 +108,7 @@ pub fn panel_fill(dark: bool, fallback: bool) -> gpui_kit::Hsla {
         (false, false) => (0xFFFFFF, 0.45),
     };
     let mut c: gpui_kit::Hsla = gpui_kit::rgb(rgb).into();
-    // when glass is disabled via `RUSTYFILES_NO_BACKDROP` the plain panel is all there ever is: opaque, so that it reads
+    // when glass is disabled via `RENANDOCK_NO_BACKDROP` the plain panel is all there ever is: opaque, so that it reads
     c.a = if fallback && !crate::settings::glass_available() { 1.0 } else { a };
     c
 }
@@ -206,7 +206,7 @@ impl PopupGlass {
 
     fn start_with_options(hwnd: isize, dark: bool, round: bool, shaped: Option<rf_win::glass::GlassOptions>) -> PopupGlass {
         let mut g = PopupGlass { hwnd, machine: Machine::default(), started: Instant::now(), attached: false, gave_up: false };
-        // (respect `RUSTYFILES_NO_BACKDROP` without tying HyperGlass to Windows 11's `DWMWA_SYSTEMBACKDROP_TYPE`, see `dock/backdrop.rs`)
+        // (respect `RENANDOCK_NO_BACKDROP` without tying HyperGlass to Windows 11's `DWMWA_SYSTEMBACKDROP_TYPE`, see `dock/backdrop.rs`)
         if hwnd == 0 || !crate::settings::glass_available() {
             g.machine.attach_failed(0);
             g.gave_up = true;

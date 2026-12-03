@@ -118,8 +118,8 @@ pub fn network_shortcuts() -> Vec<(String, PathBuf)> {
 /// again with what Windows remembers for them (no window is shown: a drive whose server is away just stays away). Each letter with
 /// the answer (0: connected). Blocks while a server is slow: call off the UI thread.
 ///
-/// WHY (issue 751: with rustyfiles as the Windows shell, a VMware shared folder mapped as Z: was missing and its "network location"
-/// led nowhere). Explorer connects them again at every sign-in ("Restoring network connections"); with rustyfiles as the shell,
+/// WHY (issue 751: with renandock as the Windows shell, a VMware shared folder mapped as Z: was missing and its "network location"
+/// led nowhere). Explorer connects them again at every sign-in ("Restoring network connections"); with renandock as the shell,
 /// Explorer does not start, so nothing did.
 pub fn restore_remembered_drives() -> Vec<(char, u32)> {
     // (in mpr.dll but not in the SDK's import library: looked up at run time)

@@ -104,10 +104,10 @@ impl DesktopView {
             _ => {
                 let Some(path) = self.path_of(id) else { return };
                 if it.is_dir {
-                    // a folder opens in a rustyfiles window
+                    // a folder opens in a renandock window
                     cx.defer(move |cx| super::open::open_location(None, Location::Path(path), cx));
                 } else {
-                    // a shortcut to a folder opens that folder in rustyfiles too, not in Explorer (a user on Discord, 2026-11-20)
+                    // a shortcut to a folder opens that folder in renandock too, not in Explorer (a user on Discord, 2026-11-20)
                     crate::folder_view::open_file_or_link(path, cx, |dir, cx| super::open::open_location(None, Location::Path(dir), cx));
                 }
             }
@@ -161,7 +161,7 @@ impl DesktopView {
         }
     }
 
-    /// The Desktop folder itself in a rustyfiles window ("Open in rustyfiles").
+    /// The Desktop folder itself in a renandock window ("Open in RenanDock").
     pub(super) fn open_desktop_folder(&mut self, cx: &mut Context<Self>) {
         if let Some(dir) = self.backend.as_ref().and_then(|b| b.target_dir()) {
             cx.defer(move |cx| super::open::open_location(None, Location::Path(dir), cx));

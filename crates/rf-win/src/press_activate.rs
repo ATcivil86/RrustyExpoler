@@ -1,7 +1,7 @@
 //! A press on a file in a window that is not in front leaves the window where it is until the press turns out not to be a drag, as
 //! Explorer does.
 //!
-//! WHY (issue 169: "RustyFiles stays on top when drag and dropping a file into another program": a media player over part of the
+//! WHY (issue 169: "RenanDock stays on top when drag and dropping a file into another program": a media player over part of the
 //! window vanished behind it as soon as a file was pressed, so the file could not be dropped on it). Windows activates a window,
 //! and raises it, at the press itself. Explorer's list answers `WM_MOUSEACTIVATE` with "do not activate" and decides at the release.
 //!

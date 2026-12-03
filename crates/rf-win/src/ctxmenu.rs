@@ -266,7 +266,7 @@ impl Drop for Session {
 
 thread_local! {
     /// The live shell menus, newest last (each kept until invoked or released; the oldest goes when there are more than
-    /// `MAX_SESSIONS`). More than one: a menu built ahead of a right click (rustyfiles prepares one while the pointer rests on a file)
+    /// `MAX_SESSIONS`). More than one: a menu built ahead of a right click (renandock prepares one while the pointer rests on a file)
     /// must not be thrown away by the next one built.
     static SESSIONS: std::cell::RefCell<Vec<Session>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -293,7 +293,7 @@ static NEXT_SESSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64
 
 /// The folder a command of `target`'s menu runs in, as Explorer gives it: the items' folder, or the folder itself for its empty area.
 /// Without it a command line that works on the current folder ("Run with PowerShell", a script reading files beside it) ran in
-/// rustyfiles' own working folder (issue 290).
+/// renandock' own working folder (issue 290).
 fn working_dir(target: &ShellTarget) -> Option<PathBuf> {
     match target {
         ShellTarget::Items(items) => items.first().and_then(|p| p.parent()).map(Path::to_path_buf),

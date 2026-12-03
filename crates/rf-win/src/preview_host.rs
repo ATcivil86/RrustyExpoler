@@ -196,7 +196,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 
 /// Automated UI tests set this: a test must never make a sound.
 fn muted_for_tests() -> bool {
-    std::env::var_os("RUSTYFILES_MUTE").is_some()
+    std::env::var_os("RENANDOCK_MUTE").is_some()
 }
 
 /// Whether `path` is audio / video our own player tries (Media Foundation decides in the end).
@@ -502,7 +502,7 @@ fn ensure_host_window() -> Option<HWND> {
         }
         unsafe {
             let inst = GetModuleHandleW(None).ok()?;
-            let class = w!("rustyfiles-preview-host");
+            let class = w!("renandock-preview-host");
             // CS_DBLCLKS: the picture's double click arrives as one (see WM_LBUTTONDBLCLK)
             let wc = WNDCLASSW {
                 style: windows::Win32::UI::WindowsAndMessaging::CS_DBLCLKS,
@@ -576,7 +576,7 @@ pub fn stopped_answering(path: &Path) -> bool {
 /// put in the host is asked to answer. One that does not within [`ANSWER_WITHIN_MS`] (it hangs) has the host taken off the app
 /// window and hidden at once, without waiting on any thread, the handler let go, and the type is not previewed again this session.
 ///
-/// WHY (issue 748: right-clicking an .epub froze rustyfiles with the preview pane open; with it closed it never did; the machine has
+/// WHY (issue 748: right-clicking an .epub froze renandock with the preview pane open; with it closed it never did; the machine has
 /// Readest, calibre and SumatraPDF, one of which previews .epub). A preview handler is someone else's code running in Windows'
 /// `prevhost.exe`; its window sits in ours, so when it hangs, the window it sits in stops answering too. Whatever the handler does,
 /// it must not take the file manager with it (modular isolation).
@@ -595,7 +595,7 @@ fn watch_shown(epoch: u64, host: HWND, handler: usize, path: &Path) {
             if GEN.load(Ordering::SeqCst) != epoch {
                 return;
             }
-            log::warn!("preview: the handler for {kind} files stopped answering; its preview is put away and {kind} files are not previewed again until rustyfiles restarts");
+            log::warn!("preview: the handler for {kind} files stopped answering; its preview is put away and {kind} files are not previewed again until renandock restarts");
             HUNG_TYPES.lock().unwrap_or_else(|e| e.into_inner()).push(kind.clone());
             ABANDONED.store(handler, Ordering::SeqCst);
             GEN.fetch_add(1, Ordering::SeqCst);
@@ -979,7 +979,7 @@ mod mf_tests {
         // Create a real owner window on this thread (simulating the UI thread)
         let owner_hwnd = unsafe {
             let inst = GetModuleHandleW(None).unwrap();
-            let class = w!("rustyfiles-preview-test-owner");
+            let class = w!("renandock-preview-test-owner");
             let wc = WNDCLASSW { lpfnWndProc: Some(test_wndproc), hInstance: inst.into(), lpszClassName: class, ..Default::default() };
             RegisterClassW(&wc);
             CreateWindowExW(WINDOW_EX_STYLE(0), class, w!(""), WS_OVERLAPPEDWINDOW, 40, 40, 400, 300, None, None, Some(inst.into()), None).unwrap()

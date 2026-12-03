@@ -2,7 +2,7 @@
 //!
 //! The sources and their ranking are the quick search's own (`quick_search::search_local` for apps, bookmarks and the web,
 //! `quick_search::search_files` for files). The dock process does not hold the file index, so the files come from the running
-//! rustyfiles over a pipe (`search_pipe`) and arrive after the rest. This module is the pure part: the rows for a state of the
+//! renandock over a pipe (`search_pipe`) and arrive after the rest. This module is the pure part: the rows for a state of the
 //! answers, which row is selected when the rows change under it, and whether Enter has to wait.
 
 use crate::quick_search::{Item, Section, Target, merge};
@@ -17,7 +17,7 @@ pub enum Files {
     Pending,
     /// The main app answered; this is the state of its index.
     Done(Index),
-    /// No main rustyfiles is running, so there is no file index at all.
+    /// No main renandock is running, so there is no file index at all.
     NoMain,
     /// The user chose to start the main app in the background; it is being waited for.
     Starting,

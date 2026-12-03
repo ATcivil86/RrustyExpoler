@@ -1,5 +1,5 @@
 //! The colours of Windows' own menus shown by this process (the classic context menu of "Show more options" and Shift+right click,
-//! the small tag menu): dark or light as rustyfiles is, instead of always light (issue 211).
+//! the small tag menu): dark or light as renandock is, instead of always light (issue 211).
 //!
 //! Windows has no documented call for it. Explorer, Notepad++ and many others use two exports of `uxtheme.dll` that have no names,
 //! only numbers, and have stayed the same since Windows 10 1903 (build 18362): 135, `SetPreferredAppMode(mode)`, the theme the

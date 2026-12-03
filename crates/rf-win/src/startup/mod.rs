@@ -1,6 +1,6 @@
 //! What Windows starts at sign-in, as a list, and the plan of a run (shell plan increment H1).
 //!
-//! When rustyfiles is the shell, nobody else starts the user's start-up programs: Explorer did, and it is not running. This module
+//! When renandock is the shell, nobody else starts the user's start-up programs: Explorer did, and it is not running. This module
 //! is the read-only half of that job plus a plan of what a run would do; the run itself exists only over traits and is covered by
 //! fakes. NOTHING HERE STARTS A PROGRAM OR DELETES A VALUE BY ITSELF: `list()`, `plan::build` and the formatters are pure reads.
 //!

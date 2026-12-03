@@ -9,9 +9,9 @@
     <parameter name="version" required="true" />
   </parameters>
   <zip-file>
-    <pe-file-set product-name="rustyfiles" product-version="${version}">
-      <include path="rustyfiles-win-Setup.exe" />
-      <include path="rustyfiles-win-arm64-Setup.exe" />
+    <pe-file-set product-name="renandock" product-version="${version}">
+      <include path="renandock-win-Setup.exe" />
+      <include path="renandock-win-arm64-Setup.exe" />
       <for-each>
         <authenticode-sign />
       </for-each>
