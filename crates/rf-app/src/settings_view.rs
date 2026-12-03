@@ -332,12 +332,32 @@ fn size_steps<const N: usize>(px: [f32; N], default: u8) -> Vec<(u8, String)> {
 }
 
 pub(crate) fn dropdown<T: Copy + PartialEq + 'static>(id: &'static str, p: &Palette, current: T, options: Vec<(T, String)>, set: fn(&mut Settings, T)) -> AnyElement {
+    dropdown_with_disabled(id, p, current, options, |_| false, set)
+}
+
+pub(crate) fn dropdown_with_disabled<T: Copy + PartialEq + 'static>(
+    id: &'static str,
+    p: &Palette,
+    current: T,
+    options: Vec<(T, String)>,
+    is_disabled: impl Fn(T) -> bool + Copy + 'static,
+    set: fn(&mut Settings, T),
+) -> AnyElement {
     let label = options.iter().find(|(v, _)| *v == current).map(|(_, l)| l.clone()).unwrap_or_default();
     select_box(id, p, label, move |_| {
-        options.iter().map(|(v, l)| {
-            let v = *v;
-            Choice::new(l.clone(), v == current, move |_, cx| settings::update(cx, |s| set(s, v)))
-        }).collect()
+        options
+            .iter()
+            .map(|(v, l)| {
+                let v = *v;
+                let disabled = is_disabled(v);
+                Choice::new(l.clone(), v == current, move |_, cx| {
+                    if !disabled {
+                        settings::update(cx, |s| set(s, v));
+                    }
+                })
+                .disabled(disabled)
+            })
+            .collect()
     })
 }
 
@@ -677,7 +697,7 @@ fn expander(key: &'static str, p: &Palette, icon: L, title: &str, desc: Option<&
 }
 
 /// A child row inside an expander (no icon, indented like Files).
-fn sub(p: &Palette, title: &str, desc: Option<&str>, control: AnyElement) -> AnyElement {
+pub(crate) fn sub(p: &Palette, title: &str, desc: Option<&str>, control: AnyElement) -> AnyElement {
     note_setting(title, desc);
     let row = h_flex()
         .min_h(px(48.))

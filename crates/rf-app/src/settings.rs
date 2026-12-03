@@ -170,6 +170,38 @@ pub enum DockMagnify {
     Full,
 }
 
+/// Backdrop strip behind the Dock in the reserved screen band while a maximised window is on that monitor (or always when `dock_backdrop_always` is on; issue 984).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DockMaximizedBackdrop {
+    /// No backdrop strip behind the floating islands.
+    #[default]
+    Off,
+    /// Liquid HyperGlass bar stretching from the middle island's rounded glass to fill the reserved band borderlessly.
+    MergeBar,
+    /// Live DWM Acrylic blur with a subtle theme tint.
+    Blur,
+    /// Seamless opaque theme bar with smooth fade.
+    Solid,
+}
+
+impl DockMaximizedBackdrop {
+    /// Whether the backdrop host's background tasks should run (nothing runs while Off; issue 1065).
+    pub fn is_on(self) -> bool {
+        self != DockMaximizedBackdrop::Off
+    }
+
+    /// Whether this choice depends on watching for maximised windows (`ZoomWatch` in `dock::thin`; unnecessary while `always` keeps the bar shown).
+    pub fn needs_maximized_watch(self, always: bool) -> bool {
+        self.is_on() && !always
+    }
+
+    /// Whether this choice may be selected in Settings while `always` ("Always one bar") is on (`Off` is disabled while always-on).
+    pub fn allowed_when_always(self, always: bool) -> bool {
+        !always || self.is_on()
+    }
+}
+
 impl DockMagnify {
     /// What the dock's magnification takes.
     pub fn strength(self) -> rf_win::dock::magnify::Strength {
@@ -1253,6 +1285,10 @@ pub struct Settings {
     pub dock_enabled: bool,
     /// The dock keeps other windows from going under it (it registers as an application desktop toolbar).
     pub dock_reserve: bool,
+    /// Backdrop strip behind the Dock in the reserved screen band while a maximised window is on that monitor.
+    pub dock_maximized_backdrop: DockMaximizedBackdrop,
+    /// Keep the chosen backdrop bar active even without a maximised window (still hidden in full screen and while tucked; issue 984).
+    pub dock_backdrop_always: bool,
     /// Place the dock on the bottom or right edge.
     pub dock_position: DockPosition,
     /// The city the dock's weather is for. Empty: no weather and no network request.
@@ -1708,6 +1744,8 @@ impl Default for Settings {
             palette_folder_history: true,
             dock_enabled: false,
             dock_reserve: true,
+            dock_maximized_backdrop: DockMaximizedBackdrop::Off,
+            dock_backdrop_always: false,
             dock_position: DockPosition::Bottom,
             dock_weather_city: String::new(),
             dock_weather_location: false,
@@ -2188,6 +2226,22 @@ impl Settings {
     /// Which items use Windows' icons in the preview pane: the independent override when set, otherwise [`Self::windows_placeholder_icons`].
     pub fn effective_windows_preview_icons(&self) -> PlaceholderIconsPref {
         self.windows_preview_icons.unwrap_or(self.windows_placeholder_icons)
+    }
+
+    /// Toggles `dock_backdrop_always`; turning it on while `dock_maximized_backdrop` is `Off` automatically selects `MergeBar`
+    /// in the same write so the full-width bar activates immediately (issue 984).
+    pub fn set_dock_backdrop_always(&mut self, on: bool) {
+        self.dock_backdrop_always = on;
+        if on && !self.dock_maximized_backdrop.is_on() {
+            self.dock_maximized_backdrop = DockMaximizedBackdrop::MergeBar;
+        }
+    }
+
+    /// Sets `dock_maximized_backdrop`, refusing `Off` while `dock_backdrop_always` is on.
+    pub fn set_dock_maximized_backdrop(&mut self, mode: DockMaximizedBackdrop) {
+        if mode.allowed_when_always(self.dock_backdrop_always) {
+            self.dock_maximized_backdrop = mode;
+        }
     }
 
     /// For "Import settings".
@@ -2962,6 +3016,68 @@ dock_own_notifications = 3
         assert_eq!(back.dock_weather_city, "Erzincan");
         assert_eq!(back.dock_position, DockPosition::Right);
         assert_eq!(back.dock_position.edge(), rf_win::dock::layout::DockEdge::Right);
+        assert_eq!(Settings::default().dock_maximized_backdrop, super::DockMaximizedBackdrop::Off);
+        assert!(!Settings::default().dock_backdrop_always);
+        assert!(!super::DockMaximizedBackdrop::Off.is_on());
+        assert!(!super::DockMaximizedBackdrop::Off.needs_maximized_watch(false));
+        assert!(!super::DockMaximizedBackdrop::Off.needs_maximized_watch(true));
+        for mode in [
+            super::DockMaximizedBackdrop::MergeBar,
+            super::DockMaximizedBackdrop::Blur,
+            super::DockMaximizedBackdrop::Solid,
+        ] {
+            assert!(mode.is_on());
+            assert!(mode.needs_maximized_watch(false));
+            assert!(!mode.needs_maximized_watch(true));
+            for always in [false, true] {
+                let m = Settings { dock_maximized_backdrop: mode, dock_backdrop_always: always, ..Default::default() };
+                let back_m = Settings::parse_lenient(&toml::to_string_pretty(&m).unwrap()).unwrap();
+                assert_eq!(back_m.dock_maximized_backdrop, mode);
+                assert_eq!(back_m.dock_backdrop_always, always);
+            }
+        }
+        assert!(!Settings::parse_lenient("theme = \"dark\"\n").unwrap().dock_backdrop_always);
+        assert!(!Settings::parse_lenient("dock_backdrop_always = \"yes\"\n").unwrap().dock_backdrop_always);
+        let removed = Settings::parse_lenient("dock_maximized_backdrop = \"always_bar\"\nshow_hidden = true\n").unwrap();
+        assert_eq!(removed.dock_maximized_backdrop, super::DockMaximizedBackdrop::Off);
+        assert!(removed.show_hidden);
+    }
+
+    #[test]
+    fn dock_backdrop_always_activates_merge_bar_and_blocks_off() {
+        use super::DockMaximizedBackdrop::{Blur, MergeBar, Off, Solid};
+
+        assert!(Off.allowed_when_always(false));
+        assert!(!Off.allowed_when_always(true));
+        for mode in [MergeBar, Blur, Solid] {
+            assert!(mode.allowed_when_always(false));
+            assert!(mode.allowed_when_always(true));
+        }
+
+        let mut s = Settings::default();
+        assert_eq!((s.dock_maximized_backdrop, s.dock_backdrop_always), (Off, false));
+        s.set_dock_backdrop_always(true);
+        assert_eq!((s.dock_maximized_backdrop, s.dock_backdrop_always), (MergeBar, true));
+
+        for mode in [Blur, Solid] {
+            let mut s = Settings { dock_maximized_backdrop: mode, dock_backdrop_always: false, ..Default::default() };
+            s.set_dock_backdrop_always(true);
+            assert_eq!((s.dock_maximized_backdrop, s.dock_backdrop_always), (mode, true));
+            s.set_dock_backdrop_always(false);
+            assert_eq!((s.dock_maximized_backdrop, s.dock_backdrop_always), (mode, false));
+        }
+
+        let mut s = Settings { dock_maximized_backdrop: MergeBar, dock_backdrop_always: true, ..Default::default() };
+        s.set_dock_maximized_backdrop(Off);
+        assert_eq!(s.dock_maximized_backdrop, MergeBar);
+        for mode in [Blur, Solid, MergeBar] {
+            s.set_dock_maximized_backdrop(mode);
+            assert_eq!(s.dock_maximized_backdrop, mode);
+        }
+        s.set_dock_backdrop_always(false);
+        assert_eq!(s.dock_maximized_backdrop, MergeBar);
+        s.set_dock_maximized_backdrop(Off);
+        assert_eq!(s.dock_maximized_backdrop, Off);
     }
 
     #[test]
