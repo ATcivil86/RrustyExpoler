@@ -1,5 +1,6 @@
 //! Persistent user settings (%APPDATA%\renandock\settings.toml) as a GPUI global.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -662,6 +663,30 @@ fn is_default_preview_height(h: &f32) -> bool {
     *h == rf_core::previewpane::BOTTOM_DEFAULT_H
 }
 
+/// What the dock does with one program's notifications (Settings > Dock > Notifications).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NotifRule {
+    /// The dock's pop-up, and the bell.
+    Show,
+    /// No pop-up; the notification is in the bell.
+    Bell,
+    /// No pop-up and not in the dock's bell either.
+    Ignore,
+    /// Windows' own banner stays (the dock does not silence this program).
+    Windows,
+}
+
+/// The rule of a program: the one saved for it (AUMIDs compare without regard to case); else `Windows` for the default exceptions
+/// (`rf_win::toasts::banners::is_default_exception`); else `Show`.
+pub fn rule_for(rules: &BTreeMap<String, NotifRule>, aumid: &str) -> NotifRule {
+    rules
+        .get(aumid)
+        .or_else(|| rules.iter().find(|(k, _)| k.eq_ignore_ascii_case(aumid)).map(|(_, v)| v))
+        .copied()
+        .unwrap_or(if rf_win::toasts::banners::is_default_exception(aumid) { NotifRule::Windows } else { NotifRule::Show })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -1195,6 +1220,12 @@ pub struct Settings {
     /// The dock's bell opens our own notification panel and wears a dot while there are notifications (on). Off: the old behaviour,
     /// it sends Win+N.
     pub dock_own_notifications: bool,
+    /// The dock shows its own pop-ups for other programs' notifications and Windows' own banners are switched off meanwhile
+    /// (`dock::banner_life`). Off by default: nobody loses Windows' pop-ups without asking. Needs `dock_own_notifications`.
+    pub dock_own_popups: bool,
+    /// What the dock does with the notifications of each program, by AUMID (`NotifRule`). A program with no entry follows
+    /// [`rule_for`]: Windows' pop-up for the default exceptions (calls, alarms), the dock's pop-up for the rest.
+    pub notif_rules: BTreeMap<String, NotifRule>,
     /// The order of the right island's own buttons, as keys ("eject", "security", "network", "volume"); empty: the usual order. A list
     /// that names only some, or names a key this version does not know, is completed (`rf_win::dock::status_order`).
     pub dock_status_order: Vec<String>,
@@ -1604,6 +1635,8 @@ impl Default for Settings {
             dock_cc_hidden: Vec::new(),
             dock_own_calendar: true,
             dock_own_notifications: true,
+            dock_own_popups: false,
+            notif_rules: BTreeMap::new(),
             dock_status_order: Vec::new(),
             dock_status_hidden: Vec::new(),
             dock_side_tall: false,
@@ -2781,6 +2814,36 @@ dock_own_notifications = 3
 
     /// The weather from the PC's position is a mode nobody gets without asking: off by default, off for a file from before it, and a
     /// wrong value costs nothing.
+    #[test]
+    fn popups_are_off_by_default_and_rules_round_trip_in_lowercase() {
+        use super::{NotifRule, rule_for};
+        let d = Settings::default();
+        assert!(!d.dock_own_popups && d.notif_rules.is_empty());
+        let old = Settings::parse_lenient("theme = \"dark\"\n").unwrap();
+        assert!(!old.dock_own_popups && old.notif_rules.is_empty(), "a file from before them: off and empty");
+        let mut on = Settings { dock_own_popups: true, ..Default::default() };
+        on.notif_rules.insert("Contoso.App!App".into(), NotifRule::Bell);
+        on.notif_rules.insert("Other!X".into(), NotifRule::Ignore);
+        let text = toml::to_string_pretty(&on).unwrap();
+        assert!(text.contains("\"bell\"") && text.contains("\"ignore\""), "serialized in lowercase: {text}");
+        let back = Settings::parse_lenient(&text).unwrap();
+        assert!(back.dock_own_popups);
+        assert_eq!(back.notif_rules, on.notif_rules);
+    }
+
+    #[test]
+    fn the_rule_of_a_program_is_the_saved_one_else_windows_for_exceptions_else_show() {
+        use super::{NotifRule, rule_for};
+        let mut r = std::collections::BTreeMap::new();
+        assert_eq!(rule_for(&r, "Contoso.App!App"), NotifRule::Show);
+        assert_eq!(rule_for(&r, "MSTeams_8wekyb3d8bbwe!MSTeams"), NotifRule::Windows);
+        r.insert("Contoso.App!App".into(), NotifRule::Ignore);
+        r.insert("MSTeams_8wekyb3d8bbwe!MSTeams".into(), NotifRule::Show);
+        assert_eq!(rule_for(&r, "Contoso.App!App"), NotifRule::Ignore);
+        assert_eq!(rule_for(&r, "contoso.app!app"), NotifRule::Ignore, "case does not matter");
+        assert_eq!(rule_for(&r, "MSTeams_8wekyb3d8bbwe!MSTeams"), NotifRule::Show, "a saved rule beats the default exception");
+    }
+
     #[test]
     fn the_weather_from_the_position_is_off_unless_asked_for() {
         assert!(!Settings::default().dock_weather_location);

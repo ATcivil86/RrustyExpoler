@@ -1708,6 +1708,7 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
     }
     // the bell's dot follows its setting
     super::notif_state::sync(cx);
+    super::banner_life::sync(cx);
     // (read by every island's next look at its backdrop)
     super::backdrop::set_adaptive(cx.global::<Settings>().dock_adaptive_tone);
     // (the previews' size is read when one opens)
@@ -1870,6 +1871,8 @@ pub fn shutdown(cx: &mut App) {
     if !cx.has_global::<Host>() {
         return;
     }
+    // the pop-ups of Windows come back first of all: the session may be near its end
+    super::banner_life::stop(cx);
     super::corners::stop(cx);
     super::bin_feed::stop(cx);
     let mut host = cx.remove_global::<Host>();
@@ -2053,6 +2056,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
     if let Some(right) = sys_right {
         // (the bell's dot: a count of the notifications, followed only with the setting on)
         super::notif_state::init(right.clone(), cx);
+        super::banner_life::start(cx);
         super::sysstate::start(right, cx);
     }
     let dark = env.dark;

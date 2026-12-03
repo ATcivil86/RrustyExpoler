@@ -58,6 +58,8 @@ fn apply(c: DotCount, cx: &mut App) {
         s.right.clone()
     };
     redraw_bells(right, cx);
+    // (the pop-ups of Windows follow the permission)
+    super::banner_life::sync(cx);
 }
 
 /// Every dock's bell draws again (the dot is read from here by the right island of each monitor's dock, not only by the home one's).

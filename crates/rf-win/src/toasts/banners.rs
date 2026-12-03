@@ -257,18 +257,79 @@ pub fn recover_on_start_with<S: BannerStore>(store: &S, journal: &Path) -> usize
     restore_all_with(store, journal)
 }
 
+/// Puts ONE program back (the user gave it the rule "Windows' pop-up" while it was silenced). Nothing happens when it is not in the
+/// journal (an exception was never touched). Returns whether it was restored.
+pub fn restore_one_with<S: BannerStore>(store: &S, journal: &Path, aumid: &str) -> bool {
+    let mut entries = match read_journal(journal) {
+        Journal::Missing => return false,
+        Journal::Corrupt => {
+            quarantine(journal);
+            return false;
+        }
+        Journal::Entries(v) => v,
+    };
+    let Some(i) = entries.iter().position(|e| same(&e.aumid, aumid)) else { return false };
+    let ok = match entries[i].before {
+        Some(v) => store.set(&entries[i].aumid, v),
+        None => store.delete(&entries[i].aumid),
+    };
+    if !ok {
+        return false;
+    }
+    entries.remove(i);
+    if entries.is_empty() {
+        if let Err(e) = std::fs::remove_file(journal) {
+            log::warn!("banners: removing the journal failed: {e}");
+        }
+    } else if let Err(e) = write_journal(journal, &entries) {
+        log::warn!("banners: rewriting the journal failed: {e}");
+    }
+    true
+}
+
+/// One thread at a time touches the journal and the registry (the dock's worker, the end of the session and the panic hook can meet).
+static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn locked() -> std::sync::MutexGuard<'static, ()> {
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The dock's data folder, set once by the dock so that paths that cannot be given it (the end of the session, the panic hook) can
+/// still put the banners back.
+static ARMED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Remembers the data folder for [`restore_armed`]. Only the first call counts.
+pub fn arm(dir: &Path) {
+    let _ = ARMED.set(dir.to_path_buf());
+}
+
+/// [`restore_all`] on the folder given to [`arm`]; nothing when it was never armed. Short and synchronous (local registry): fit for
+/// `WM_ENDSESSION` and a panic hook. Safe to call again: without a journal it does nothing.
+pub fn restore_armed() -> usize {
+    ARMED.get().map_or(0, |d| restore_all(d))
+}
+
 /// [`silence_with`] on the real registry; `dir` is the dock's data folder (`%APPDATA%\renandock`).
 pub fn silence<A: AsRef<str>, E: AsRef<str>>(dir: &Path, aumids: &[A], exceptions: &[E]) -> usize {
+    let _g = locked();
     silence_with(&RegistryStore, &journal_path(dir), aumids, exceptions)
 }
 
 /// [`restore_all_with`] on the real registry.
 pub fn restore_all(dir: &Path) -> usize {
+    let _g = locked();
     restore_all_with(&RegistryStore, &journal_path(dir))
+}
+
+/// [`restore_one_with`] on the real registry.
+pub fn restore_one(dir: &Path, aumid: &str) -> bool {
+    let _g = locked();
+    restore_one_with(&RegistryStore, &journal_path(dir), aumid)
 }
 
 /// [`recover_on_start_with`] on the real registry.
 pub fn recover_on_start(dir: &Path) -> usize {
+    let _g = locked();
     recover_on_start_with(&RegistryStore, &journal_path(dir))
 }
 
@@ -483,6 +544,21 @@ mod tests {
             assert_eq!(keys, ["aumid", "before"]);
         }
         assert!(!d.0.join("banners.json.tmp").exists(), "the tmp file is renamed away");
+    }
+
+    #[test]
+    fn restoring_one_program_leaves_the_others_silenced_and_journaled() {
+        let d = Dir::new();
+        let s = Fake::with(&[("A", Some(1)), ("B", None)]);
+        silence_with(&s, &d.journal(), &["A", "B"], &NONE);
+        assert!(!restore_one_with(&s, &d.journal(), "Z"), "not in the journal: nothing to do");
+        assert!(restore_one_with(&s, &d.journal(), "a"), "case does not matter");
+        assert_eq!((s.value("A"), s.value("B")), (Some(1), Some(0)));
+        let Journal::Entries(e) = read_journal(&d.journal()) else { panic!("no journal") };
+        assert_eq!(e.iter().map(|x| x.aumid.as_str()).collect::<Vec<_>>(), ["B"]);
+        assert!(restore_one_with(&s, &d.journal(), "B"));
+        assert_eq!(s.value("B"), None, "an absent value is deleted again");
+        assert!(!d.journal().exists(), "the last one takes the journal with it");
     }
 
     #[test]
