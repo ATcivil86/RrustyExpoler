@@ -9,3 +9,5 @@
 /macos/Sources/RenanDock/Generated/
 /macos/Sources/rf_macFFI/include/
 /crates/rf-mac/target/
+
+.verificacao/

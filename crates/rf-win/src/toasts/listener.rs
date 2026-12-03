@@ -227,3 +227,28 @@ pub fn count_now() -> Option<(Access, usize)> {
     let list = l.GetNotificationsAsync(NotificationKinds::Toast).ok()?.join().ok()?;
     Some((access, list.Size().ok()? as usize))
 }
+
+/// The permission as Windows says it right now, read once on the calling thread (a worker; it starts COM as MTA): for the settings page,
+/// which runs in another process than the dock's and so cannot ask the dock's state. Only `GetAccessStatus()`: it never asks the user.
+pub fn access_now() -> Access {
+    if let Some(f) = fake_from_env() {
+        return fake_snapshot(f, &[]).access;
+    }
+    init_mta();
+    match UserNotificationListener::Current() {
+        Ok(l) => access_of(raw_access(&l)),
+        Err(_) => Access::Unavailable,
+    }
+}
+
+/// The whole list, read once on the calling thread (a worker; it starts COM as MTA): for the pop-up's fast path, which needs the
+/// texts of the new notifications and not only a count. `None` when the list cannot be read this time. The caller keeps the texts
+/// only as long as it needs them and never logs them.
+pub fn read_now() -> Option<Snapshot> {
+    if let Some(f) = fake_from_env() {
+        return Some(fake_snapshot(f, &fake_toasts(now_unix())));
+    }
+    init_mta();
+    let l = UserNotificationListener::Current().ok()?;
+    read(Some(&l))
+}

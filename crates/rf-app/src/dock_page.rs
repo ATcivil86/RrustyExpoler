@@ -52,6 +52,8 @@ pub(crate) enum Needs {
     Nothing,
     /// The dock runs: the islands, the panels and the shell host are all one process, started only by the dock switch.
     DockOn,
+    /// The dock runs and its own notification panel is on (`dock_own_notifications`): the dock's pop-ups come from the same reading.
+    OwnBell,
 }
 
 impl Needs {
@@ -60,6 +62,7 @@ impl Needs {
         match self {
             Needs::Nothing => true,
             Needs::DockOn => s.dock_enabled,
+            Needs::OwnBell => s.dock_enabled && s.dock_own_notifications,
         }
     }
 
@@ -68,6 +71,7 @@ impl Needs {
         match self {
             Needs::Nothing => "",
             Needs::DockOn => t!("Dock kapalı: bu ayar yalnızca Dock çalışırken işe yarar. Açmak için sayfanın başındaki Dock anahtarını kullanın."),
+            Needs::OwnBell => t!("Bu ayar yalnızca Dock ile \"RenanDock bildirim panelini kullan\" açıkken işe yarar."),
         }
     }
 }
@@ -543,6 +547,16 @@ pub(crate) fn entries() -> Vec<Entry> {
             Control::Switch(|s| s.dock_own_notifications, |s, v| s.dock_own_notifications = v),
         ),
         e(
+            "dock-own-popups",
+            "dock_own_popups",
+            Right,
+            Needs::OwnBell,
+            L::Bell,
+            t!("RenanDock pop-up'larını kullan, Windows'unkileri sustur"),
+            Some(t!("Yeni bildirimler dock'un üstünde RenanDock'ın kendi kartlarıyla görünür; Windows'un pop-up'ları bu uygulamalar için kapatılır ve RenanDock kapanınca geri verilir. Teams, WhatsApp ve Alarmlar Windows'un kendi pop-up'ında kalır; diğer uygulamaları aşağıdaki listeden değiştirin.")),
+            Control::Switch(|s| s.dock_own_popups, |s, v| s.dock_own_popups = v),
+        ),
+        e(
             "dock-clock-seconds",
             "dock_clock_seconds",
             Right,
@@ -597,6 +611,12 @@ pub(crate) fn page(p: &Palette, s: &Settings, size_slider: Option<AnyElement>) -
             if e.field == "dock_own_control_centre" {
                 let live = Needs::DockOn.met(s) && s.dock_own_control_centre;
                 out.push(crate::dock::cc_card::card(p, s, live).into_any_element());
+            }
+            // the programs' notification rules: a list, so a card of its own (`dock/notif_apps_card.rs`) right under the switch of the
+            // dock's pop-ups; inert (with its line) while the dock or its own bell is off
+            if e.field == "dock_own_popups" {
+                let live = Needs::OwnBell.met(s);
+                out.push(crate::dock::notif_apps_card::card(p, s, live).when(!live, |d| d.child(note_line(p, Needs::OwnBell.reason(), false))).into_any_element());
             }
             // the right island's own buttons, their order and which are shown: a list, so a card of its own (`dock/status_card.rs`) at
             // the end of the right island's section; dimmed and inert with its line while the Dock is off, like the entries
@@ -906,7 +926,7 @@ mod tests {
         assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_position", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_opaque", "dock_adaptive_tone", "dock_performance", "dock_show_desktop", "dock_tray_compact", "dock_pins_left", "dock_labels", "dock_tray_two_rows", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_start_grow"]);
         assert_eq!(ids(Section::Left), ["dock_own_start", "dock_start_recommended", "dock_search", "dock_search_hypersearch", "dock_weather_city"]);
         assert_eq!(ids(Section::Middle), ["dock_hover_previews", "dock_app_menu", "dock_thin_when_maximized", "dock_apps_where", "dock_hide_places", "dock_running_divider", "dock_app_badges", "dock_ignored_apps"]);
-        assert_eq!(ids(Section::Right), ["dock_own_control_centre", "dock_own_calendar", "dock_own_notifications", "dock_clock_seconds"]);
+        assert_eq!(ids(Section::Right), ["dock_own_control_centre", "dock_own_calendar", "dock_own_notifications", "dock_own_popups", "dock_clock_seconds"]);
     }
 
     #[test]
@@ -955,6 +975,14 @@ mod tests {
                 assert_eq!(e.needs, Needs::Nothing);
                 assert!(e.needs.met(&off), "the switch that starts the dock must work while the dock is off");
                 assert_eq!(e.state(&off), RowState::Live);
+            } else if e.field == "dock_own_popups" {
+                // (the pop-ups need the dock's own bell too: they come from the same reading)
+                assert_eq!(e.needs, Needs::OwnBell);
+                let bell_off = Settings { dock_enabled: true, dock_own_notifications: false, ..Default::default() };
+                assert!(!e.needs.met(&off) && !e.needs.met(&bell_off), "not usable with the dock off or the own bell off");
+                assert!(e.needs.met(&on));
+                assert!(!e.needs.reason().is_empty());
+                assert_eq!(e.state(&bell_off), RowState::Inert);
             } else {
                 assert_eq!(e.needs, Needs::DockOn, "{}", e.field);
                 assert!(!e.needs.met(&off), "{} must not be usable while the dock is off", e.field);
@@ -1021,8 +1049,11 @@ mod tests {
             for sec in Section::ALL {
                 assert!(has(sec.title()), "{sec:?}");
             }
-            for text in [intro(), Needs::DockOn.reason()] {
+            for text in [intro(), Needs::DockOn.reason(), Needs::OwnBell.reason()] {
                 assert!(has(text), "{text}");
+            }
+            for r in crate::dock::notif_apps_card::RULES {
+                assert!(has(crate::dock::notif_apps_card::rule_label(r)), "{r:?}");
             }
             for (_, l) in magnify_choices() {
                 assert!(has(&l), "{l}");

@@ -726,6 +726,8 @@ unsafe extern "system" fn wndproc(hwnd: windows::Win32::Foundation::HWND, msg: u
                 if wp.0 != 0 {
                     // (written to the log so that a dock that ends with the session says why)
                     log::warn!("shell host exits: the session is ending");
+                    // Windows' pop-up banners the dock switched off go back before the process is cut (a registry write, no UI)
+                    crate::toasts::banners::restore_armed();
                     ctx.band.apply(&mut RealBar { hwnd, edge: DockEdge::Bottom }, None, None);
                 }
                 LRESULT(0)

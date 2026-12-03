@@ -93,9 +93,12 @@ fn main() {
     let dir = toasts::hint::notifications_dir();
     println!("notification folder exists: {}", dir.as_ref().is_some_and(|d| d.is_dir()));
     let (tx, rx) = channel();
-    let dot = toasts::hint::start(move |c| {
-        let _ = tx.send(c);
-    });
+    let dot = toasts::hint::start(
+        move |c| {
+            let _ = tx.send(c);
+        },
+        |_| {},
+    );
     match rx.recv_timeout(Duration::from_secs(10)) {
         Ok(c) => println!("first count: access {:?}, {} notifications, the folder is watched: {}", c.access, c.count, dot.hinted()),
         Err(_) => println!("no first count within 10 s"),

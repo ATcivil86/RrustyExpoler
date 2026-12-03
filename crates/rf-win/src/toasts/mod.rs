@@ -29,6 +29,7 @@
 //! and the timing of the hint reads ([`HintTimer`]). The Windows
 //! calls are [`listener`] and [`hint`]; the clock conversions at the end of this file.
 
+pub mod banners;
 pub mod hint;
 pub mod listener;
 
@@ -429,24 +430,63 @@ pub const HINT_MIN_GAP: Duration = Duration::from_secs(3);
 pub const HINT_SETTLE: Duration = Duration::from_millis(800);
 pub const HINT_BURST_CAP: Duration = Duration::from_secs(3);
 
+/// The same three times for the FAST path (the dock's own pop-up, `dock_own_popups`): a person is waiting for this one, so the read
+/// follows the folder closely. The reads stay bounded (at most one per [`FAST_MIN_GAP`]) so a burst of notifications cannot spin the
+/// reader.
+pub const FAST_MIN_GAP: Duration = Duration::from_millis(250);
+pub const FAST_SETTLE: Duration = Duration::from_millis(150);
+pub const FAST_BURST_CAP: Duration = Duration::from_millis(500);
+
+/// The three times that pace the reads of a burst of changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pacing {
+    pub settle: Duration,
+    pub min_gap: Duration,
+    pub burst_cap: Duration,
+}
+
+impl Pacing {
+    /// The dot's: count once per burst, calmly.
+    pub const SLOW: Pacing = Pacing { settle: HINT_SETTLE, min_gap: HINT_MIN_GAP, burst_cap: HINT_BURST_CAP };
+    /// The pop-up's: read soon, but never more than 4 times a second.
+    pub const FAST: Pacing = Pacing { settle: FAST_SETTLE, min_gap: FAST_MIN_GAP, burst_cap: FAST_BURST_CAP };
+}
+
 /// When the read of a burst of changes is made: [`HINT_SETTLE`] after the last change, but not later than [`HINT_BURST_CAP`] after the
 /// first one, and never before [`HINT_MIN_GAP`] has passed since the last read. The last rule wins over the other two, so a burst
 /// that comes soon after a read can never make two reads closer than the gap.
 pub fn read_at(last_read: Option<Instant>, first_hint: Instant, last_hint: Instant) -> Instant {
-    let earliest = last_read.map_or(first_hint, |t| t + HINT_MIN_GAP);
-    (last_hint + HINT_SETTLE).min(first_hint + HINT_BURST_CAP).max(earliest)
+    read_at_with(Pacing::SLOW, last_read, first_hint, last_hint)
+}
+
+/// [`read_at`] with the times of a [`Pacing`].
+pub fn read_at_with(p: Pacing, last_read: Option<Instant>, first_hint: Instant, last_hint: Instant) -> Instant {
+    let earliest = last_read.map_or(first_hint, |t| t + p.min_gap);
+    (last_hint + p.settle).min(first_hint + p.burst_cap).max(earliest)
 }
 
 /// What the dot's worker has been told and when it should read. Pure: the worker feeds it the time.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct HintTimer {
+    pacing: Pacing,
     /// The first and the last change of the burst waiting to be read.
     burst: Option<(Instant, Instant)>,
     /// The bell's panel is open: it reads the list itself, so the folder's changes are not read a second time.
     paused: bool,
 }
 
+impl Default for HintTimer {
+    fn default() -> Self {
+        HintTimer { pacing: Pacing::SLOW, burst: None, paused: false }
+    }
+}
+
 impl HintTimer {
+    /// Changes the pace (the dock's pop-ups were switched on or off). What waits keeps waiting, now by the new times.
+    pub fn set_pacing(&mut self, pacing: Pacing) {
+        self.pacing = pacing;
+    }
+
     /// The folder changed.
     pub fn hint(&mut self, now: Instant) {
         if self.paused {
@@ -474,13 +514,65 @@ impl HintTimer {
 
     /// When to read, or `None` when nothing is waiting.
     pub fn due(&self, last_read: Option<Instant>) -> Option<Instant> {
-        self.burst.map(|(first, last)| read_at(last_read, first, last))
+        self.burst.map(|(first, last)| read_at_with(self.pacing, last_read, first, last))
     }
 
     /// The read was made.
     pub fn read_done(&mut self) {
         self.burst = None;
     }
+}
+
+// ------------------------------------------------------------------ what is new (for the dock's pop-up)
+
+/// The most ids [`SeenSet`] keeps (Windows' list is far shorter; the cap only bounds memory against a runaway list).
+pub const MAX_SEEN: usize = 512;
+/// A notification older than this when first seen is not shown as a pop-up (it came back after a restart of Windows, or it was
+/// waiting while the dock was off): it is in the bell.
+pub const FRESH_MAX_AGE_SECS: i64 = 60;
+
+/// The ids of the notifications already seen in the list. Ids only: never texts.
+#[derive(Debug, Default)]
+pub struct SeenSet {
+    ids: std::collections::HashSet<u32>,
+}
+
+impl SeenSet {
+    pub fn len(&self) -> usize {
+        self.ids.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+}
+
+/// The notifications of this reading that are new, in order of arrival (`created`, then id). Pure.
+/// - `first_read`: the first reading after the feature was switched on (or after a pause that skipped changes) only FILLS the set:
+///   what is already in the list is not announced.
+/// - the ids that left the list leave the set (so the set follows the list and cannot grow);
+/// - a new notification whose `created` is more than [`FRESH_MAX_AGE_SECS`] before `now` is remembered but not returned
+///   (`created` 0, "Windows did not say", counts as new: its age is unknown);
+/// - only the newest [`MAX_SEEN`] of the list are followed.
+pub fn fresh(seen: &mut SeenSet, read: &[Toast], first_read: bool, now: i64) -> Vec<Toast> {
+    let mut list: Vec<&Toast> = read.iter().collect();
+    list.sort_by_key(|t| (t.created, t.id));
+    if list.len() > MAX_SEEN {
+        list.drain(..list.len() - MAX_SEEN);
+    }
+    let listed: std::collections::HashSet<u32> = list.iter().map(|t| t.id).collect();
+    seen.ids.retain(|id| listed.contains(id));
+    let mut out = Vec::new();
+    for t in list {
+        if !seen.ids.insert(t.id) || first_read {
+            continue;
+        }
+        if t.created > 0 && now - t.created > FRESH_MAX_AGE_SECS {
+            continue;
+        }
+        out.push(t.clone());
+    }
+    out
 }
 
 // ------------------------------------------------------------------ the clock (Windows)
@@ -495,9 +587,19 @@ pub fn unix_from_ticks(ticks: i64) -> i64 {
 
 /// Now, seconds since 1970 (UTC).
 pub fn now_unix() -> i64 {
+    unix_from_ticks(now_ticks())
+}
+
+/// Now as a Windows tick count (100 ns since 1601).
+fn now_ticks() -> i64 {
     use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
     let ft = unsafe { GetSystemTimeAsFileTime() };
-    unix_from_ticks((i64::from(ft.dwHighDateTime) << 32) | i64::from(ft.dwLowDateTime))
+    (i64::from(ft.dwHighDateTime) << 32) | i64::from(ft.dwLowDateTime)
+}
+
+/// Now, milliseconds since 1970 (UTC): for the latency log.
+pub fn now_unix_ms() -> i64 {
+    now_ticks().div_euclid(10_000) - EPOCH_GAP_SECS * 1000
 }
 
 /// The local date and time of a moment (the user's time zone at that moment, daylight saving included).
@@ -772,6 +874,70 @@ mod tests {
         }
         t.read_done();
         assert_eq!(t.due(Some(b)), None, "nothing waits after the read");
+    }
+
+    #[test]
+    fn the_fast_pacing_reads_soon_but_at_most_every_250_ms() {
+        let b = Instant::now();
+        let p = Pacing::FAST;
+        assert_eq!(read_at_with(p, None, at(b, 0), at(b, 0)), at(b, 150));
+        assert_eq!(read_at_with(p, Some(b), at(b, 100), at(b, 100)), at(b, 250), "no 3 s wait, but never two reads closer than 250 ms");
+        assert_eq!(read_at_with(p, Some(b), at(b, 1_000), at(b, 1_000)), at(b, 1_150));
+        assert_eq!(read_at_with(p, None, at(b, 0), at(b, 450)), at(b, 500), "a burst is read 500 ms after it began");
+        let mut t = HintTimer::default();
+        t.set_pacing(Pacing::FAST);
+        t.hint(at(b, 0));
+        assert_eq!(t.due(None), Some(at(b, 150)));
+        assert_eq!(read_at_with(Pacing::SLOW, None, at(b, 0), at(b, 0)), read_at(None, at(b, 0), at(b, 0)));
+    }
+
+    #[test]
+    fn the_first_reading_only_fills_the_set() {
+        let mut s = SeenSet::default();
+        let list = [toast(1, "a", "A", 990), toast(2, "b", "B", 995)];
+        assert!(fresh(&mut s, &list, true, 1000).is_empty(), "what was there is not announced");
+        assert_eq!(s.len(), 2);
+        assert!(fresh(&mut s, &list, false, 1001).is_empty(), "and it is not new afterwards either");
+    }
+
+    #[test]
+    fn only_ids_not_seen_come_back_in_order_of_arrival() {
+        let mut s = SeenSet::default();
+        fresh(&mut s, &[toast(1, "a", "A", 990)], true, 1000);
+        let list = [toast(4, "d", "D", 1003), toast(1, "a", "A", 990), toast(3, "c", "C", 1001), toast(2, "b", "B", 1001)];
+        let got: Vec<u32> = fresh(&mut s, &list, false, 1004).iter().map(|t| t.id).collect();
+        assert_eq!(got, [2, 3, 4], "by created, then id; the seen one is not there");
+        assert!(fresh(&mut s, &list, false, 1005).is_empty(), "a second reading of the same list announces nothing");
+    }
+
+    #[test]
+    fn ids_that_left_the_list_leave_the_set() {
+        let mut s = SeenSet::default();
+        fresh(&mut s, &[toast(1, "a", "A", 1000), toast(2, "b", "B", 1000)], true, 1000);
+        fresh(&mut s, &[toast(2, "b", "B", 1000)], false, 1001);
+        assert_eq!(s.len(), 1);
+        // (Windows may hand an id out again: it is new again once it had left)
+        let got = fresh(&mut s, &[toast(1, "a", "A", 1002), toast(2, "b", "B", 1000)], false, 1002);
+        assert_eq!(got.iter().map(|t| t.id).collect::<Vec<_>>(), [1]);
+    }
+
+    #[test]
+    fn an_old_notification_is_remembered_but_does_not_pop_up() {
+        let mut s = SeenSet::default();
+        fresh(&mut s, &[], true, 1000);
+        let list = [toast(1, "a", "A", 1000 - FRESH_MAX_AGE_SECS - 1), toast(2, "b", "B", 1000 - FRESH_MAX_AGE_SECS), toast(3, "c", "C", 0)];
+        let got: Vec<u32> = fresh(&mut s, &list, false, 1000).iter().map(|t| t.id).collect();
+        assert_eq!(got, [3, 2], "61 s old: no; exactly 60 s: yes; unknown age (created 0): yes, sorted first");
+        assert_eq!(s.len(), 3, "the old one is in the set, so it is not asked about again");
+        assert!(fresh(&mut s, &list, false, 1001).is_empty());
+    }
+
+    #[test]
+    fn the_set_never_follows_more_than_the_cap() {
+        let mut s = SeenSet::default();
+        let list: Vec<Toast> = (0..(MAX_SEEN as u32 + 50)).map(|i| toast(i, "a", "A", i64::from(i))).collect();
+        fresh(&mut s, &list, true, 10_000);
+        assert_eq!(s.len(), MAX_SEEN);
     }
 
     #[test]

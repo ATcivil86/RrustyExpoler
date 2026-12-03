@@ -98,10 +98,12 @@ pub fn catch_all_line(written: bool) -> Option<String> {
 /// Called when the application loop has returned in the host's process (`lib.rs`): says why when nothing else did. Other processes
 /// (the main app) end as they always did.
 pub fn after_run() {
-    if crate::background::DOCK_PROCESS.load(std::sync::atomic::Ordering::Relaxed)
-        && let Some(l) = catch_all_line(WRITTEN.load(std::sync::atomic::Ordering::Relaxed))
-    {
-        log::warn!("{l}");
+    if crate::background::DOCK_PROCESS.load(std::sync::atomic::Ordering::Relaxed) {
+        // (the catch-all end too: a pop-up banner switched off by the dock never outlives it)
+        rf_win::toasts::banners::restore_armed();
+        if let Some(l) = catch_all_line(WRITTEN.load(std::sync::atomic::Ordering::Relaxed)) {
+            log::warn!("{l}");
+        }
     }
 }
 
@@ -110,6 +112,9 @@ pub fn after_run() {
 pub fn on_panic(info: &std::panic::PanicHookInfo<'_>) {
     if crate::background::DOCK_PROCESS.load(std::sync::atomic::Ordering::Relaxed) {
         log_exit(Exit::Panic, &info.to_string());
+        // (the release build aborts right after the hook: the banners go back now, unless the panicking thread holds the registry lock:
+        // then the next start restores from the journal)
+        rf_win::toasts::banners::restore_armed_from_panic();
     }
 }
 

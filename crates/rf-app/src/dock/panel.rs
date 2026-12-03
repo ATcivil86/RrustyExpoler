@@ -987,6 +987,7 @@ pub fn only_panels_left(cx: &App) -> bool {
     mine.extend(super::island_menu::window_ids(cx));
     mine.extend(super::hover_preview::window_ids(cx));
     mine.extend(super::tray_tip::window_ids(cx));
+    mine.extend(super::notif_popup_view::window_ids(cx));
     let open: Vec<WindowId> = cx.windows().iter().map(|w| w.window_id()).collect();
     crate::shell::cover::only_these_left(&open, &mine, &crate::shell::cover::window_ids(cx))
 }

@@ -97,10 +97,11 @@ pub struct NotifView {
 }
 
 /// What is removed when a leaving has been shown.
-#[derive(Clone, Copy)]
 enum Gone {
     One(u32),
     All,
+    /// "Clear all" while some program is ignored: only the ones shown go, one by one (the ignored stay in Windows' list).
+    Each(Vec<u32>),
 }
 
 impl NotifView {
@@ -260,9 +261,13 @@ impl NotifView {
     }
 
     /// A reading arrived. A list that differs in nothing from the one shown redraws nothing.
-    fn apply(&mut self, snap: Snapshot, cx: &mut Context<Self>) {
+    fn apply(&mut self, mut snap: Snapshot, cx: &mut Context<Self>) {
         if !self.shown {
             return;
+        }
+        // (the programs the user told to ignore are not in the bell, whether the pop-ups are on or not)
+        if let Some(rules) = cx.try_global::<crate::settings::Settings>().map(|s| s.notif_rules.clone()) {
+            snap.toasts = super::notif_popups::without_ignored(&rules, std::mem::take(&mut snap.toasts));
         }
         let same = self.snapshot.as_ref().is_some_and(|old| old.access == snap.access && old.remove_refused == snap.remove_refused && toasts::diff(&old.toasts, &snap.toasts).is_empty());
         if same {
@@ -322,7 +327,10 @@ impl NotifView {
         if self.live_now() && self.can_remove() {
             // (in the order they are drawn: from the top down)
             let ids: Vec<u32> = self.order.iter().copied().filter(|id| !self.is_leaving(*id)).collect();
-            self.leave(ids, Gone::All, cx);
+            // (Windows' "clear" takes the whole list, ignored programs too: with any ignored, only what is shown goes)
+            let ignoring = cx.try_global::<crate::settings::Settings>().is_some_and(|s| super::notif_popups::any_ignored(&s.notif_rules));
+            let what = if ignoring { Gone::Each(ids.clone()) } else { Gone::All };
+            self.leave(ids, what, cx);
         }
     }
 
@@ -336,9 +344,10 @@ impl NotifView {
     fn leave(&mut self, ids: Vec<u32>, what: Gone, cx: &mut Context<Self>) {
         let ask = move |me: &Self| {
             if let Some(l) = &me.live {
-                match what {
-                    Gone::One(id) => l.remove(id),
+                match &what {
+                    Gone::One(id) => l.remove(*id),
                     Gone::All => l.clear(),
+                    Gone::Each(ids) => ids.iter().for_each(|id| l.remove(*id)),
                 }
             }
         };
