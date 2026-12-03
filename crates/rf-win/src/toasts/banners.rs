@@ -210,7 +210,11 @@ pub fn silence_report_with<S: BannerStore, A: AsRef<str>, E: AsRef<str>>(store: 
     let mut todo: Vec<&str> = Vec::new();
     for a in aumids {
         let a = a.as_ref();
-        if a.is_empty() || exceptions.iter().any(|e| same(e.as_ref(), a)) || todo.iter().any(|t| same(t, a)) {
+        if a.is_empty()
+            || exceptions.iter().any(|e| same(e.as_ref(), a))
+            || todo.iter().any(|t| same(t, a))
+            || already_off.iter().any(|x| same(x, a))
+        {
             continue;
         }
         let now = store.get(a);

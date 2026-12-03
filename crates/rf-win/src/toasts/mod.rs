@@ -925,7 +925,7 @@ mod tests {
         fresh(&mut s, &[], true, 1000);
         let list = [toast(1, "a", "A", 1000 - FRESH_MAX_AGE_SECS - 1), toast(2, "b", "B", 1000 - FRESH_MAX_AGE_SECS), toast(3, "c", "C", 0)];
         let got: Vec<u32> = fresh(&mut s, &list, false, 1000).iter().map(|t| t.id).collect();
-        assert_eq!(got, [2, 3], "61 s old: no; exactly 60 s: yes; unknown age: yes");
+        assert_eq!(got, [3, 2], "61 s old: no; exactly 60 s: yes; unknown age (created 0): yes, sorted first");
         assert_eq!(s.len(), 3, "the old one is in the set, so it is not asked about again");
         assert!(fresh(&mut s, &list, false, 1001).is_empty());
     }
