@@ -12,7 +12,7 @@
 
 use futures::StreamExt;
 use gpui_kit::*;
-use rf_win::toasts::hint::{Dot, DotCount};
+use rf_win::toasts::hint::{Dot, DotCount, FullRead};
 use rf_win::toasts::{self, Access};
 
 use super::right::RightIsland;
@@ -26,6 +26,10 @@ pub struct NotifState {
     right: Entity<RightIsland>,
     /// The channel the worker's thread tells through (kept so that a worker started later uses the same task).
     tx: futures::channel::mpsc::UnboundedSender<DotCount>,
+    /// The same for the fast path's reads (`notif_popups`).
+    full_tx: futures::channel::mpsc::UnboundedSender<FullRead>,
+    /// The fast path (full reads for the dock's pop-ups) is on in the worker.
+    popups: bool,
 }
 
 impl Global for NotifState {}
@@ -33,7 +37,19 @@ impl Global for NotifState {}
 /// Sets the state up (nothing runs yet): called once, when the right island exists.
 pub fn init(right: Entity<RightIsland>, cx: &mut App) {
     let (tx, mut rx) = futures::channel::mpsc::unbounded::<DotCount>();
-    cx.set_global(NotifState { access: Access::NotAsked, count: 0, dot: None, panel_open: false, right, tx });
+    let (full_tx, mut full_rx) = futures::channel::mpsc::unbounded::<FullRead>();
+    cx.set_global(NotifState { access: Access::NotAsked, count: 0, dot: None, panel_open: false, right, tx, full_tx, popups: false });
+    cx.spawn(async move |cx| {
+        while let Some(r) = full_rx.next().await {
+            cx.update(|cx| {
+                // (a read that arrives after the fast path went off is dropped, texts and all)
+                if cx.try_global::<NotifState>().is_some_and(|s| s.popups) {
+                    super::notif_popups::handle(r, cx);
+                }
+            });
+        }
+    })
+    .detach();
     cx.spawn(async move |cx| {
         while let Some(c) = rx.next().await {
             cx.update(|cx| apply(c, cx));
@@ -41,6 +57,11 @@ pub fn init(right: Entity<RightIsland>, cx: &mut App) {
     })
     .detach();
     sync(cx);
+}
+
+/// The count the fast path worked out (the list minus the ignored programs): the same effect as a count from the dot's worker.
+pub(super) fn counted_by_popups(access: Access, count: usize, cx: &mut App) {
+    apply(DotCount { access, count }, cx);
 }
 
 fn apply(c: DotCount, cx: &mut App) {
@@ -80,14 +101,37 @@ pub fn sync(cx: &mut App) {
     }
     let on = cx.try_global::<crate::settings::Settings>().is_none_or(|s| s.dock_own_notifications);
     let running = cx.global::<NotifState>().dot.is_some();
+    // (the fast path: the dock's pop-ups are wanted too; they only exist with the dock's own bell)
+    let popups = on && cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_own_popups);
+    if popups != cx.global::<NotifState>().popups {
+        cx.global_mut::<NotifState>().popups = popups;
+        if let Some(dot) = cx.global::<NotifState>().dot.as_ref() {
+            dot.full(popups);
+        }
+        if popups {
+            super::notif_popups::init(cx);
+        } else {
+            super::notif_popups::clear(cx);
+        }
+    }
     if on == running {
         return;
     }
     if on {
-        let tx = cx.global::<NotifState>().tx.clone();
-        let dot = toasts::hint::start(move |c| {
-            let _ = tx.unbounded_send(c);
-        });
+        let (tx, full_tx) = {
+            let s = cx.global::<NotifState>();
+            (s.tx.clone(), s.full_tx.clone())
+        };
+        let dot = toasts::hint::start(
+            move |c| {
+                let _ = tx.unbounded_send(c);
+            },
+            move |r| {
+                let _ = full_tx.unbounded_send(r);
+            },
+        );
+        // (started with the fast path wanted: the first read is then a full one)
+        dot.full(popups);
         log::debug!("notifications: the dot is followed (the folder is watched: {})", dot.hinted());
         let s = cx.global_mut::<NotifState>();
         // (switched on while the panel is open: the worker starts paused)
@@ -97,6 +141,7 @@ pub fn sync(cx: &mut App) {
         let right = {
             let s = cx.global_mut::<NotifState>();
             s.dot = None;
+            s.popups = false;
             s.count = 0;
             s.right.clone()
         };

@@ -66,6 +66,7 @@ mod left;
 pub(crate) mod look;
 mod middle;
 mod notif_model;
+mod notif_popups;
 mod notif_state;
 mod notif_view;
 mod own_pins;

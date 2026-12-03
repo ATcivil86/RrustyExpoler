@@ -9,13 +9,19 @@
 //! observation of the research and is not guaranteed by Windows; if the folder cannot be watched ([`Dot::hinted`] is false) the dot is only as
 //! fresh as the last time the panel was open, and the panel says what it saw when it closes ([`Dot::set`]).
 //!
-//! Only a COUNT is kept: the notifications read for it are dropped on the spot, with their texts.
+//! THE FAST PATH (`dock_own_popups`): the same worker, the same signal, but with [`Dot::full`] on it reads the WHOLE list instead of
+//! counting it, paced by [`Pacing::FAST`] (settle 150 ms, at most one read per 250 ms) and hands the app a [`FullRead`]: only the
+//! notifications that are new ([`super::fresh`]) plus the program of every notification of the list (for the count, which the app
+//! filters by its rules). One worker rather than a sibling because the folder watch, the pause while the panel is open and the
+//! channel already exist here, and two workers would watch the same folder and read the same list twice.
+//!
+//! Only a COUNT is kept (fast path off): the notifications read for it are dropped on the spot, with their texts.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
-use super::{Access, HintTimer};
+use super::{Access, HintTimer, Pacing, SeenSet, Toast};
 use crate::sysstatus::{Subscription, init_mta};
 use crate::watch::DirWatch;
 
@@ -26,7 +32,19 @@ pub struct DotCount {
     pub count: usize,
 }
 
+/// What the fast path hands the app after one read of the list.
+#[derive(Debug)]
+pub struct FullRead {
+    pub access: Access,
+    /// The program (AUMID) of every notification in the list, so the app can count them by its rules. No texts.
+    pub apps: Vec<String>,
+    /// The notifications that are new since the last read, in order of arrival. Their texts live only as long as the app keeps them.
+    pub fresh: Vec<Toast>,
+}
+
 enum Msg {
+    /// The fast path (full reads for the pop-up) switched on or off.
+    Full(bool),
     /// The folder changed.
     Hint,
     /// The panel closed and saw this many: take it as the count (no read).
@@ -68,8 +86,8 @@ impl Dot {
 }
 
 /// Starts the worker: one read now, then one per hint. `callback` runs on the worker's thread, only when the count differs from the
-/// one told before.
-pub fn start(callback: impl Fn(DotCount) + Send + 'static) -> Dot {
+/// one told before. `on_full` runs for each read of the fast path (see [`Dot::full`]).
+pub fn start(callback: impl Fn(DotCount) + Send + 'static, on_full: impl Fn(FullRead) + Send + 'static) -> Dot {
     let (tx, rx) = channel::<Msg>();
     let hint_tx = tx.clone();
     // (the debounce here is the folder watcher's own; the worker settles again on top of it)
@@ -100,6 +118,10 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static) -> Dot {
         }
         // (the timer only decides WHEN; every wait below is the time it asks for, so a second hint inside the wait cannot shorten it)
         let mut timer = HintTimer::default();
+        let mut full = false;
+        let mut seen = SeenSet::default();
+        // (the first read after the fast path began, or after a pause that skipped changes, only fills `seen`)
+        let mut first_read = true;
         loop {
             let msg = match timer.due(last_read) {
                 None => match rx.recv() {
@@ -116,10 +138,35 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static) -> Dot {
                 Some(Msg::Quit) => break,
                 Some(Msg::Set(c)) => tell(c, &mut last),
                 Some(Msg::Hint) => timer.hint(Instant::now()),
-                Some(Msg::Pause(p)) => timer.set_paused(p, Instant::now()),
+                Some(Msg::Pause(p)) => {
+                    timer.set_paused(p, Instant::now());
+                    // (while the panel is open nothing is read: what arrives meanwhile is seen in the panel, not announced after)
+                    if p {
+                        first_read = true;
+                    }
+                }
+                Some(Msg::Full(on)) if on != full => {
+                    full = on;
+                    seen = SeenSet::default();
+                    first_read = true;
+                    // (the count told before may no longer be the one the app shows: tell the next one even when equal)
+                    last = None;
+                    timer.set_pacing(if on { Pacing::FAST } else { Pacing::SLOW });
+                    // (one read now: the first one of the fast path, or the count again)
+                    timer.hint(Instant::now());
+                }
+                Some(Msg::Full(_)) => {}
                 None => {
                     timer.read_done();
-                    if let Some(c) = read(&mut last_read) {
+                    if full {
+                        last_read = Some(Instant::now());
+                        if let Some(s) = super::listener::read_now() {
+                            let fresh = super::fresh(&mut seen, &s.toasts, first_read, super::now_unix());
+                            first_read = false;
+                            let apps = s.toasts.iter().map(|t| t.app_id.clone()).collect();
+                            on_full(FullRead { access: s.access, apps, fresh });
+                        }
+                    } else if let Some(c) = read(&mut last_read) {
                         tell(c, &mut last);
                     }
                 }
