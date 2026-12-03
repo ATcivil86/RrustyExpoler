@@ -54,7 +54,7 @@ impl RegistryStore {
     }
 }
 
-fn not_found(e: &windows_registry::Error) -> bool {
+fn not_found(e: &windows::core::Error) -> bool {
     e.code() == windows::Win32::Foundation::ERROR_FILE_NOT_FOUND.to_hresult()
 }
 
