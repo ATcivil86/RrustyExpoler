@@ -28,6 +28,10 @@ Este branch (`linux`) foca na execução **100% nativa de RustyFiles no Linux**,
   - A opção **Definir como gerenciador de arquivos padrão** em Configurações → Avançado agora usa `xdg-mime` nativamente no Linux (salvando e restaurando o gerenciador anterior ao desativar).
 - **Configurações limpas para Linux**:
   - Ocultadas abas exclusivas de Windows (`Dock`, `Masaüstü`/Desktop Cover e `Hız testi`/Explorer benchmark) e cartões exclusivos de DWM/COM (`HyperGlass`/Mica, tema Explorer, `rustyfiles_dialog.dll`, `catch_explorer_windows`).
+- **Permissões POSIX editáveis (`chmod`) nas Propriedades**:
+  - Aba Segurança/Permissões em [properties_view.rs](crates/rf-app/src/properties_view.rs) exibe proprietário e grupo reais (`getpwuid`/`getgrgid`), máscara octal/simbólica (`rwxr-xr-x (0755)`), matriz interativa `Owner / Group / Others × r/w/x` e atalho rápido `Allow executing file as program (chmod +x)`.
+- **CI Linux no GitHub Actions**:
+  - Workflow [.github/workflows/linux.yml](.github/workflows/linux.yml) compila `rustyfiles` e `directlook` no Ubuntu (`x86_64-unknown-linux-gnu`) com perfil `--profile fast` e gera artefato `.tar.gz` pronto para instalação.
 
 ### Integrações nativas de sistema (`crates/rf-win`)
 - **Arquivos e Diretórios:** listagem POSIX em streaming (`listing.rs`), metadados/permissões/MIME (`fileinfo.rs`), diretórios XDG via `dirs` (`known.rs`), monitoramento em tempo real via `inotify` (`watch.rs`).
@@ -46,9 +50,9 @@ Este branch (`linux`) foca na execução **100% nativa de RustyFiles no Linux**,
 
 1. **Polimento adicional e código legado:**
    - Remover arquivos-fonte antigos exclusivos de Windows que não são mais compilados e limpar warnings de `dead_code`.
-   - Propriedades POSIX editáveis na UI (dono/grupo/`chmod` na aba Segurança/Permissões de Propriedades) e colunas extras de metadados (EXIF/áudio/vídeo em Rust).
-2. **Build otimizado, CI e empacotamento:**
-   - Criar workflow GitHub Actions para Linux (`x86_64-unknown-linux-gnu`) e gerar pacotes distribuíveis (AppImage / tarball / `.deb`).
+   - Colunas extras de metadados (EXIF/áudio/vídeo em Rust) e mudança de dono/grupo (`chown`) na UI.
+2. **Empacotamento distribuível:**
+   - Gerar pacotes AppImage / `.deb` / Flatpak a partir do workflow Linux existente.
 
 ---
 
