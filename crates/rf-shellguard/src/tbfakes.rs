@@ -48,6 +48,8 @@ pub struct FakeWorld {
     pub now: u64,
     pub explorer_shell: bool,
     pub fullscreen_active: bool,
+    /// The full screen is on a secondary monitor only (with `fullscreen_active`).
+    pub fullscreen_secondary_only: bool,
     pub list_fails: bool,
     pub hide_fails: Vec<isize>,
     pub show_fails: Vec<isize>,
@@ -101,6 +103,7 @@ impl FakeWorld {
             now: 1_000_000,
             explorer_shell: true,
             fullscreen_active: false,
+            fullscreen_secondary_only: false,
             list_fails: false,
             hide_fails: vec![],
             show_fails: vec![],
@@ -157,6 +160,8 @@ impl FakeWorld {
 
 impl HideWorld for FakeWorld {
     fn any_fullscreen(&mut self) -> bool { self.fullscreen_active }
+
+    fn fullscreen_on_primary(&mut self) -> bool { self.fullscreen_active && !self.fullscreen_secondary_only }
 
     fn now_ms(&mut self) -> u64 {
         self.now
