@@ -83,6 +83,12 @@ impl Dot {
     pub fn set(&self, c: DotCount) {
         let _ = self.tx.send(Msg::Set(c));
     }
+
+    /// The fast path for the pop-ups on or off: on, every read lists the notifications in full and tells the new ones (`on_full` of
+    /// [`start`]); off, only the count is read, with the slow pacing.
+    pub fn full(&self, on: bool) {
+        let _ = self.tx.send(Msg::Full(on));
+    }
 }
 
 /// Starts the worker: one read now, then one per hint. `callback` runs on the worker's thread, only when the count differs from the
