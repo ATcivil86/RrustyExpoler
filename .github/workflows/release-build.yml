@@ -1,0 +1,46 @@
+name: Release build
+
+# The optimized builds that used to run on every pull request (21 min each, LTO). Run them by hand (Actions > Release build >
+# Run workflow) or label a pull request "build-release" (they then follow every push to it). Tags are built by release.yml.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+concurrency:
+  group: release-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-x64:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'build-release')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Release build
+        run: cargo build --release --locked -p rf-app -p rf-dialog
+
+  build-arm64:
+    # ring needs clang for this target; the runner image has LLVM on its PATH.
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'build-release')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - name: Release build (ARM64)
+        run: cargo build --release --locked --target aarch64-pc-windows-msvc -p rf-app -p rf-dialog -p rf-shellguard
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renandock-arm64
+          path: |
+            target/aarch64-pc-windows-msvc/release/renandock.exe
+            target/aarch64-pc-windows-msvc/release/directlook.exe
+            target/aarch64-pc-windows-msvc/release/renandock-shellguard.exe
+            target/aarch64-pc-windows-msvc/release/renandock_dialog.dll
+            LICENSE
+          if-no-files-found: error

@@ -1,26 +1,41 @@
 name: CI
 
 # Not on every push to main: the work goes straight to main in many small commits a day, the whole workspace's tests are run on the
-# developer's PC before a push, and a run for each commit only sent mail. It runs for pull requests (contributors' changes) and
-# by hand (Actions > CI > Run workflow).
+# developer's PC before a push, and a run for each commit only sent mail. It runs for pull requests (contributors' changes), by hand
+# (Actions > CI > Run workflow) and once a night on main. The nightly run keeps a cache in main's scope: a pull request can only read
+# caches of its own branch and of main, so without it every new pull request compiled the whole workspace from scratch (~27 min).
+#
+# The optimized builds (x64 and ARM64 release, 21 min each) are in release-build.yml: by hand, or on a pull request labelled
+# "build-release". Here ARM64 is only type-checked, which still runs the build scripts and the C code (ring) for that target.
 on:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "23 6 * * *"
+
+# A new push to a pull request cancels the run still going for the old commit.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
     runs-on: windows-latest
+    env:
+      # Dependencies at opt-level 1 instead of the dev profile's 2 (rf-core keeps its own 2): codegen is most of the compile
+      # time and the tests only take about a minute and a half. No debug info: nobody attaches a debugger in CI.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Test
-        run: cargo test --workspace
-      - name: Release build
-        run: cargo build --release -p rf-app -p rf-dialog
+        shell: bash
+        run: cargo test --workspace --locked --config 'profile.dev.package."*".opt-level=1'
 
-  build-arm64:
-    # Windows on ARM: cross-compiled on the x64 runner, so it is built but not tested (the tests above cover the shared code).
+  check-arm64:
+    # Windows on ARM: cross-compiled on the x64 runner, so it is checked but not tested (the tests above cover the shared code).
     # ring needs clang for this target; the runner image has LLVM on its PATH.
     runs-on: windows-latest
     steps:
@@ -29,15 +44,5 @@ jobs:
         with:
           targets: aarch64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
-      - name: Release build (ARM64)
-        run: cargo build --release --locked --target aarch64-pc-windows-msvc -p rf-app -p rf-dialog -p rf-shellguard
-      - uses: actions/upload-artifact@v4
-        with:
-          name: renandock-arm64
-          path: |
-            target/aarch64-pc-windows-msvc/release/renandock.exe
-            target/aarch64-pc-windows-msvc/release/directlook.exe
-            target/aarch64-pc-windows-msvc/release/renandock-shellguard.exe
-            target/aarch64-pc-windows-msvc/release/renandock_dialog.dll
-            LICENSE
-          if-no-files-found: error
+      - name: Check (ARM64)
+        run: cargo check --locked --target aarch64-pc-windows-msvc -p rf-app -p rf-dialog -p rf-shellguard
