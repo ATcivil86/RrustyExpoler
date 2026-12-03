@@ -49,13 +49,13 @@ jobs:
           path: ~/.cargo/registry/index
           key: cargo-index-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-index-
-      - name: Fetch
-        # Offline when the index and every crate came back from the caches; otherwise online, and the build below stays offline.
-        shell: bash
-        run: cargo fetch --locked --offline || cargo fetch --locked
       - name: Build
         # (rf-shellguard: the small program that puts Explorer's taskbar back if the dock dies; without it the dock leaves the taskbar alone)
-        run: cargo build --release --locked --offline --target ${{ matrix.target }} -p rf-app -p rf-dialog -p rf-shellguard
+        # (offline when the caches have everything: cargo otherwise revalidates the crates.io index, ~30 s)
+        shell: bash
+        run: |
+          a=(--release --locked --target ${{ matrix.target }} -p rf-app -p rf-dialog -p rf-shellguard)
+          cargo build --offline "${a[@]}" || cargo build "${a[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: build-${{ matrix.arch }}

@@ -44,11 +44,15 @@ jobs:
           path: ~/.cargo/registry/index
           key: cargo-index-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-index-
-      - name: Fetch
-        # Offline when the index and every crate came back from the caches; otherwise online, and the build below stays offline.
+      - name: Build tests
+        # Offline when the index and every crate came back from the caches (cargo otherwise revalidates the crates.io index even
+        # with --locked: ~30 s); online when something is missing. Compiling first lets the run below stay offline.
         shell: bash
-        run: cargo fetch --locked --offline || cargo fetch --locked
+        run: |
+          a=(--workspace --locked --no-run --timings --config 'profile.dev.package."*".opt-level=1')
+          cargo test --offline "${a[@]}" || cargo test "${a[@]}"
       - name: Save the crates.io index
+        # (after the build: an online build is what brings the index up to date)
         if: steps.index.outputs.cache-hit != 'true'  # TEMPORÁRIO: medir no branch
         uses: actions/cache/save@v4
         with:
@@ -56,7 +60,7 @@ jobs:
           key: cargo-index-${{ hashFiles('Cargo.lock') }}
       - name: Test
         shell: bash
-        run: cargo test --workspace --locked --offline --timings --config 'profile.dev.package."*".opt-level=1'
+        run: cargo test --workspace --locked --offline --config 'profile.dev.package."*".opt-level=1'
       - uses: actions/upload-artifact@v4
         # where the compile time goes, crate by crate (Actions > the run > Artifacts)
         if: always()
@@ -87,15 +91,16 @@ jobs:
           path: ~/.cargo/registry/index
           key: cargo-index-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-index-
-      - name: Fetch
-        # Offline when the index and every crate came back from the caches; otherwise online, and the build below stays offline.
+      - name: Check (ARM64)
+        # (offline when the caches have everything, see "Build tests" above)
         shell: bash
-        run: cargo fetch --locked --offline || cargo fetch --locked
+        run: |
+          a=(--locked --target aarch64-pc-windows-msvc -p rf-app -p rf-dialog -p rf-shellguard)
+          cargo check --offline "${a[@]}" || cargo check "${a[@]}"
       - name: Save the crates.io index
+        # (after the build: an online build is what brings the index up to date)
         if: steps.index.outputs.cache-hit != 'true'  # TEMPORÁRIO: medir no branch
         uses: actions/cache/save@v4
         with:
           path: ~/.cargo/registry/index
           key: cargo-index-${{ hashFiles('Cargo.lock') }}
-      - name: Check (ARM64)
-        run: cargo check --locked --offline --target aarch64-pc-windows-msvc -p rf-app -p rf-dialog -p rf-shellguard

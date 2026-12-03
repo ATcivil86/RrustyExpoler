@@ -45,18 +45,19 @@ jobs:
           path: ~/.cargo/registry/index
           key: cargo-index-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-index-
-      - name: Fetch
-        # Offline when the index and every crate came back from the caches; otherwise online, and the build below stays offline.
+      - name: Release build
+        # (offline when the caches have everything: cargo otherwise revalidates the crates.io index, ~30 s)
         shell: bash
-        run: cargo fetch --locked --offline || cargo fetch --locked
+        run: |
+          a=(--release --locked --target ${{ matrix.target }} -p rf-app -p rf-dialog -p rf-shellguard)
+          cargo build --offline "${a[@]}" || cargo build "${a[@]}"
       - name: Save the crates.io index
+        # (after the build: an online build is what brings the index up to date)
         if: steps.index.outputs.cache-hit != 'true'  # TEMPORÁRIO: medir no branch
         uses: actions/cache/save@v4
         with:
           path: ~/.cargo/registry/index
           key: cargo-index-${{ hashFiles('Cargo.lock') }}
-      - name: Release build
-        run: cargo build --release --locked --offline --target ${{ matrix.target }} -p rf-app -p rf-dialog -p rf-shellguard
       - uses: actions/upload-artifact@v4
         if: matrix.arch == 'arm64'
         with:
