@@ -365,6 +365,24 @@ fn explorer_taking_the_strip_back_is_answered_a_few_times_and_then_left_alone() 
 }
 
 #[test]
+fn explorer_recomputing_now_and_then_is_answered_at_once_every_time() {
+    // A dock panel (the control centre from the Wi-Fi, volume or battery symbol) opened and closed over a maximised window: Explorer
+    // recomputes the work area once each time, seconds apart. That is no fight; every one is answered at once, or the maximised window
+    // covers the dock until the pauses run out (they grew to a minute on a user's PC).
+    let (mut c, mut w) = settled();
+    for i in 0..10 {
+        w.monitors[0].work = [0, 0, 2560, 1392];
+        w.now += 3_000;
+        c.work_area_changed(&mut w);
+        assert_eq!(work_a(&w), [0, 0, 2560, 1362], "retake {i} at {} ms", w.now);
+        // the timer looks again in between: a held area is quiet
+        w.now += 1_000;
+        c.tick(&mut w);
+    }
+    assert!(!w.lines.iter().any(|l| l.contains("too often")), "{:?}", w.lines);
+}
+
+#[test]
 fn a_display_change_after_explorer_was_throttled_sets_the_work_area_again_at_once() {
     // The monitor is switched off and on: the sets around it used up the slots, and the new screen's work area (the taskbar strip
     // reserved again) must not wait a minute for them to run out.
