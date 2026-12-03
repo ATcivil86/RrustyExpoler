@@ -313,31 +313,44 @@ pub fn originals_to_save(already: &[WorkAreaRec], changes: &[WorkChange]) -> Vec
     out
 }
 
-/// At most `max` events in any `window_ms`: Explorer may recompute the work area whenever it likes, and setting it
-/// again every time could fight it for ever.
+/// Answers to a work area taken back: the first at once, each next one only after a pause twice as long as the one before
+/// (`first_gap_ms` up to `max_gap_ms`), and the pauses start over when nobody asked for `max_gap_ms`. A work area that Explorer
+/// recomputes now and then (a program starting, Steam did it twice within seconds) is set again within seconds; one that it keeps
+/// taking back is answered at most once per `max_gap_ms` after a few tries, so the two never fight. A plain "once a minute" left
+/// maximised windows under the dock for up to a minute after the second recompute (issues 883, 888).
 #[derive(Clone, Debug)]
-pub struct Throttle {
-    stamps: Vec<u64>,
-    max: usize,
-    window_ms: u64,
+pub struct Backoff {
+    first_gap_ms: u64,
+    max_gap_ms: u64,
+    /// When the last answer was allowed, and the pause before the next one.
+    last_allowed: Option<(u64, u64)>,
+    /// When anyone last asked, allowed or not: a fight that goes on keeps the pauses long.
+    last_asked: u64,
 }
 
-impl Throttle {
-    pub fn new(max: usize, window_ms: u64) -> Throttle {
-        Throttle { stamps: Vec::new(), max, window_ms }
+impl Backoff {
+    pub fn new(first_gap_ms: u64, max_gap_ms: u64) -> Backoff {
+        Backoff { first_gap_ms, max_gap_ms, last_allowed: None, last_asked: 0 }
     }
 
     pub fn allow(&mut self, now_ms: u64) -> bool {
-        self.stamps.retain(|t| now_ms.saturating_sub(*t) < self.window_ms);
-        if self.stamps.len() >= self.max {
-            return false;
-        }
-        self.stamps.push(now_ms);
+        let quiet = now_ms.saturating_sub(self.last_asked) >= self.max_gap_ms;
+        self.last_asked = now_ms;
+        let gap = match self.last_allowed {
+            Some((at, gap)) if !quiet => {
+                if now_ms.saturating_sub(at) < gap {
+                    return false;
+                }
+                (gap * 2).min(self.max_gap_ms)
+            }
+            _ => self.first_gap_ms,
+        };
+        self.last_allowed = Some((now_ms, gap));
         true
     }
 
     pub fn reset(&mut self) {
-        self.stamps.clear();
+        self.last_allowed = None;
     }
 }
 
@@ -468,11 +481,27 @@ mod tests {
     }
 
     #[test]
-    fn the_throttle_allows_a_few_per_window_and_forgets_old_ones() {
-        let mut th = Throttle::new(3, 60_000);
-        assert!(th.allow(0) && th.allow(1_000) && th.allow(2_000));
-        assert!(!th.allow(3_000));
-        assert!(th.allow(60_500), "the first one has aged out");
-        assert!(!th.allow(60_600));
+    fn the_backoff_answers_at_once_then_with_growing_pauses_and_starts_over_after_quiet() {
+        let mut b = Backoff::new(2_000, 60_000);
+        assert!(b.allow(0), "the first answer is at once");
+        assert!(!b.allow(1_000));
+        assert!(b.allow(2_000), "after the first pause");
+        assert!(!b.allow(5_000));
+        assert!(b.allow(6_000), "after a pause twice as long");
+        // asked every second for ten minutes: the pauses grow to the longest and stay there
+        let allowed: Vec<u64> = (7..600).map(|s| s * 1_000).filter(|&t| b.allow(t)).collect();
+        assert_eq!(allowed[..4], [14_000, 30_000, 62_000, 122_000]);
+        assert!(allowed[2..].windows(2).all(|w| w[1] - w[0] >= 60_000), "{allowed:?}");
+        // a minute of quiet: the next one is at once again, and so is its pause short
+        assert!(b.allow(700_000));
+        assert!(b.allow(702_000));
+    }
+
+    #[test]
+    fn a_reset_backoff_answers_at_once() {
+        let mut b = Backoff::new(2_000, 60_000);
+        assert!(b.allow(0) && b.allow(2_000) && !b.allow(3_000));
+        b.reset();
+        assert!(b.allow(3_100));
     }
 }

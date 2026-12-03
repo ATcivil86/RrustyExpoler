@@ -518,8 +518,8 @@ impl FolderView {
         if !items.is_empty() && items.iter().all(|p| rf_win::rotate::can_rotate(p) && crate::archive_view::split(p).is_none()) {
             // one row, two halves: left and right
             v.push(Item::Pair {
-                left: crate::fluent_menu::Half::new(t!("Sola döndür"), L::RotateCcw, act(me, |v, w, cx| v.rotate_selection(false, w, cx))),
-                right: crate::fluent_menu::Half::new(t!("Sağa döndür"), L::RotateCw, act(me, |v, w, cx| v.rotate_selection(true, w, cx))),
+                left: crate::fluent_menu::Half::new(t!("Sola döndür"), L::RotateCcwSquare, act(me, |v, w, cx| v.rotate_selection(false, w, cx))),
+                right: crate::fluent_menu::Half::new(t!("Sağa döndür"), L::RotateCwSquare, act(me, |v, w, cx| v.rotate_selection(true, w, cx))),
             });
         }
         if items.len() == 1 {
@@ -2099,9 +2099,35 @@ pub fn more_is_empty(st: &crate::settings::Settings) -> bool {
     MORE_KEYS.iter().all(|k| more_left_out(st, k))
 }
 
+/// Whether nothing the More menu holds right now can be used: then the toolbar leaves its button out as well (issue 406: with Select
+/// all and Invert selection on the bar, the menu held only a greyed "Select none"). Only Undo, Redo and Select none are ever unavailable.
+pub fn more_all_disabled(st: &crate::settings::Settings, can_undo: bool, can_redo: bool, any_selected: bool) -> bool {
+    MORE_KEYS.iter().filter(|k| !more_left_out(st, k)).all(|&k| match k {
+        "undo" => !can_undo,
+        "redo" => !can_redo,
+        "selectnone" => !any_selected,
+        _ => false,
+    })
+}
+
 #[cfg(test)]
 mod more_tests {
     use super::{MORE_EXIT, more_is_empty, more_left_out};
+
+    #[test]
+    fn the_more_button_goes_when_all_it_holds_is_unavailable() {
+        let mut s = crate::settings::Settings::default();
+        assert!(!super::more_all_disabled(&s, false, false, false), "Settings and the rest are always there");
+        // everything but Undo, Redo and Select none elsewhere
+        // (Properties stands on the bar by default; Exit is turned off; the others are put on the bar)
+        for k in ["selectall", "invertsel", "settings"] {
+            s.toolbar_extra.push(k.into());
+        }
+        s.toolbar_hidden.push(MORE_EXIT.into());
+        assert!(super::more_all_disabled(&s, false, false, false), "nothing to undo or redo, nothing selected");
+        assert!(!super::more_all_disabled(&s, true, false, false), "something to undo");
+        assert!(!super::more_all_disabled(&s, false, false, true), "something to deselect");
+    }
 
     #[test]
     fn the_more_menu_is_empty_only_when_everything_is_elsewhere() {

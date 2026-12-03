@@ -99,8 +99,7 @@ impl LookSettings {
     pub fn load() -> LookSettings {
         let Some(p) = path() else { return LookSettings::default() };
         let mut s = LookSettings::load_from(&p);
-        // Keep on top is off by default now, as Quick Look on the Mac goes behind when another app comes forward (the owner's call,
-        // 2026-12-02, after a Discord report). A file from before had it on by default for everyone: it is turned off once; turned on
+        // Keep on top is off by default now, as Quick Look on the Mac goes behind when another app comes forward. A file from before had it on by default for everyone: it is turned off once; turned on
         // again after that, it stays on.
         if !s.look_topmost_settled {
             s.look_topmost = false;

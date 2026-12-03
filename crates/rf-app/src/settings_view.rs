@@ -298,10 +298,10 @@ pub(crate) fn sw(id: &'static str, p: &Palette, on: bool, set: fn(&mut Settings,
 }
 
 /// A button showing the current value; clicking opens the choices in our menu.
-/// The five size steps of the list's rows or of the grid's tiles, by their height in pixels (names like "Medium" read as other
+/// The size steps of the list's rows or of the grid's tiles, by their height in pixels (names like "Medium" read as other
 /// things in some languages: "Orta" had become "Fair"); the default step is marked.
-fn size_steps(px: [f32; 5], default: u8) -> Vec<(u8, String)> {
-    (0..5u8)
+fn size_steps<const N: usize>(px: [f32; N], default: u8) -> Vec<(u8, String)> {
+    (0..N as u8)
         .map(|i| {
             let mut label = format!("{} px", px[i as usize] as u32);
             if i == default {
@@ -1272,6 +1272,13 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     ));
     v.push(card(
         p,
+        L::Columns2,
+        t!("Çift bölmede sekmede iki bölmenin klasörü"),
+        Some(t!("Çift bölmeli sekme başlığında her iki bölmenin klasörünü gösterir (sol bölme önce); etkin bölmenin kısmı vurgulanır")),
+        sw("dual-tab-titles", p, s.dual_pane_tab_titles, |s, v| s.dual_pane_tab_titles = v),
+    ));
+    v.push(card(
+        p,
         L::SquareSplitHorizontal,
         t!("Çift bölme yönü"),
         None,
@@ -2158,8 +2165,8 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         (AppearanceGroup::Sidebar, card(
             p,
             L::Rows3,
-            t!("Daha sıkışık kenar çubuğu"),
-            Some(t!("Sıkışık görünümden de ince satırlar ve daha az bölüm boşluğu; sıkışık kenar çubuğu ayarının önüne geçer")),
+            t!("Extra compact sidebar"),
+            Some(t!("Even thinner rows and less space between sections; overrides Compact sidebar")),
             sw("sidebar-extra-compact", p, s.sidebar_extra_compact, |s, v| s.sidebar_extra_compact = v),
         )),
         (AppearanceGroup::Files, card(
@@ -2828,6 +2835,7 @@ fn layout(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                     (DefaultView::Grid, t!("Izgara").into()),
                     (DefaultView::Columns, t!("Sütunlar").into()),
                     (DefaultView::List, t!("Liste").into()),
+                    (DefaultView::Cards, t!("Kartlar").into()),
                     (DefaultView::Adaptive, t!("Uyarlanabilir").into()),
                 ],
                 |s, v| s.default_view = v,
@@ -2966,6 +2974,9 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     ));
     v.push(card(p, L::FileType, t!("Dosya uzantılarını göster"), None, sw("ext", p, s.show_extensions, |s, v| s.show_extensions = v)));
     v.push(card(p, L::Image, t!("Küçük resimleri göster"), None, sw("thumbs", p, s.show_thumbnails, |s, v| s.show_thumbnails = v)));
+    if s.show_thumbnails {
+        v.push(card(p, L::List, t!("Liste düzeninde de küçük resim göster"), None, sw("thumbs-list", p, s.list_thumbnails, |s, v| s.list_thumbnails = v)));
+    }
     let placeholder_choices = || {
         vec![
             (PlaceholderIconsPref::Off, t!("Kapalı").into()),
@@ -4470,11 +4481,7 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
         State::Checking => Some(
             glow(tint, 0.22)
                 .w(relative(0.3))
-                .with_animation(
-                    "upd-sweep",
-                    Animation::new(std::time::Duration::from_millis(1200)).repeat().with_easing(ease_in_out),
-                    |el, t| el.left(relative(-0.3 + 1.3 * t)),
-                )
+                .left(relative(-0.3 + 1.3 * sweep(1200)))
                 .into_any_element(),
         ),
         State::Downloading(_, pct) => Some(
@@ -4488,13 +4495,7 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
                 .bg(tint.opacity(0.18))
                 .child(
                     // a soft highlight running along the filled part
-                    glow(tint, 0.2)
-                        .w(px(120.))
-                        .with_animation(
-                            "upd-run",
-                            Animation::new(std::time::Duration::from_millis(1000)).repeat(),
-                            |el, t| el.left(relative(-0.2 + 1.2 * t)),
-                        ),
+                    glow(tint, 0.2).w(px(120.)).left(relative(-0.2 + 1.2 * sweep(1000))),
                 )
                 .into_any_element(),
         ),
@@ -4516,6 +4517,23 @@ fn glow(c: Hsla, alpha: f32) -> Div {
         div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(c.opacity(from), 0.), linear_color_stop(c.opacity(to), 1.)))
     };
     div().absolute().top_0().bottom_0().flex().child(half(0., alpha)).child(half(alpha, 0.))
+}
+
+/// How far a band of light has travelled (0..1) after `period` milliseconds, read when the card is drawn.
+///
+/// WHY NOT `with_animation(..).repeat()`: a repeating animation asks for a frame at the display's rate for as long as it runs, so
+/// checking for or downloading an update kept a whole core busy (about 50 % here). The card is redrawn a few times a second
+/// meanwhile (`installer::redraw_while_busy`), so the light still moves, at that rate, for next to nothing.
+fn sweep(period_ms: u64) -> f32 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let t = (now % u128::from(period_ms)) as f32 / period_ms as f32;
+    // ease in and out, as the animation did
+    if t < 0.5 {
+        2.0 * t * t
+    } else {
+        let x = -2.0 * t + 2.0;
+        1.0 - x * x / 2.0
+    }
 }
 
 /// "Check for updates": runs off the UI thread and redraws while it checks, and downloads what it finds only while "Download
@@ -4822,7 +4840,7 @@ fn program_key_name(key: &str) -> &'static str {
 /// the automatic set would index with and without hard drives, so the card can draw every drive
 /// with its switch already right. Refreshed while the page is open: a drive plugged in
 /// meanwhile shows up.
-type DrivePick = (Vec<rf_win::drives::Drive>, Vec<String>, Vec<String>);
+type DrivePick = (Vec<rf_win::drives::Drive>, Vec<String>, Vec<String>, Vec<rf_win::syncroots::SyncRoot>);
 
 fn drive_pick(cx: &mut App) -> DrivePick {
     static PICK: parking_lot::Mutex<Option<(std::time::Instant, DrivePick)>> = parking_lot::Mutex::new(None);
@@ -4837,7 +4855,7 @@ fn drive_pick(cx: &mut App) -> DrivePick {
                     let letters = |roots: Vec<std::path::PathBuf>| {
                         roots.iter().filter_map(|r| r.to_string_lossy().chars().next().map(|c| c.to_ascii_uppercase().to_string())).collect::<Vec<_>>()
                     };
-                    (drives, letters(rf_win::indexer::local_roots(false)), letters(rf_win::indexer::local_roots(true)))
+                    (drives, letters(rf_win::indexer::local_roots(false)), letters(rf_win::indexer::local_roots(true)), rf_win::syncroots::list())
                 })
                 .await;
             *PICK.lock() = Some((std::time::Instant::now(), pick));
@@ -4846,14 +4864,14 @@ fn drive_pick(cx: &mut App) -> DrivePick {
         })
         .detach();
     }
-    PICK.lock().as_ref().map(|(_, d)| d.clone()).unwrap_or_else(|| (Vec::new(), Vec::new(), Vec::new()))
+    PICK.lock().as_ref().map(|(_, d)| d.clone()).unwrap_or_else(|| (Vec::new(), Vec::new(), Vec::new(), Vec::new()))
 }
 
 /// The drives of the name index, one switch each (issue 736). Toggling one freezes the automatic
 /// set into the list of drives to index, so a drive that appears later is not indexed unasked —
 /// and a network drive (SMB share) only ever is when it was picked here.
 fn index_drives_card(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
-    let (drives, auto_soft, auto_hard) = drive_pick(cx);
+    let (drives, auto_soft, auto_hard, clouds) = drive_pick(cx);
     let auto: HashSet<String> = if s.index_hard_drives { auto_hard } else { auto_soft }.into_iter().collect();
     let mut rows = v_flex().py_1();
     for d in drives {
@@ -4889,11 +4907,62 @@ fn index_drives_card(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
                 )),
         );
     }
+    // the cloud sync folders (OneDrive, Proton Drive, …): their directories are reparse points
+    // the walk now enters, so a folder not picked here is left out of its drive's walk like an
+    // excluded folder — the switch holds either way (issue 885)
+    if !clouds.is_empty() {
+        rows = rows
+            .child(div().h(px(1.)).bg(p.divider))
+            .child(
+                h_flex()
+                    .min_h(px(36.))
+                    .pl(px(56.))
+                    .pr_4()
+                    .gap_2()
+                    .items_center()
+                    .child(Icon::new(L::Cloud).size(px(14.)).text_color(p.text_secondary))
+                    .child(
+                        v_flex()
+                            .child(div().text_sm().child(t!("Bulut klasörleri")))
+                            .child(div().text_xs().text_color(p.text_secondary).child(t!("OneDrive ve benzeri bulut klasörleri buradan seçilir: seçilen klasörün kendi dizini tutulur, seçilmeyen disk taranırken atlanır."))),
+                    ),
+            );
+        for r in clouds {
+            let path = r.path.to_string_lossy().trim_end_matches('\\').to_string();
+            let on = s.index_clouds.iter().any(|c| c.eq_ignore_ascii_case(&path));
+            let picked = path.clone();
+            rows = rows.child(
+                h_flex()
+                    .min_h(px(40.))
+                    .pl(px(56.))
+                    .pr_4()
+                    .gap_3()
+                    .items_center()
+                    .child(Icon::new(L::Cloud).size(px(14.)).text_color(p.text_secondary))
+                    .child(div().flex_1().min_w_0().text_sm().text_ellipsis().overflow_hidden().whitespace_nowrap().child(if r.name.is_empty() { path.clone() } else { r.name }))
+                    .child(switch(
+                        ElementId::Name(SharedString::from(format!("idx-cloud-{path}"))),
+                        p,
+                        on,
+                        move |_, cx| {
+                            let picked = picked.clone();
+                            settings::update(cx, |s| {
+                                if s.index_clouds.iter().any(|c| c.eq_ignore_ascii_case(&picked)) {
+                                    s.index_clouds.retain(|c| !c.eq_ignore_ascii_case(&picked));
+                                } else {
+                                    s.index_clouds.push(picked);
+                                }
+                            });
+                        },
+                    )),
+            );
+        }
+    }
     card(
         p,
         L::Network,
         t!("Dizine alınacak sürücüler"),
-        Some(t!("Ağ sürücüleri (SMB paylaşımları) buradan seçilirse dizine alınır: değişiklikler izlenir ve dizin arada bir yeniden taranır. Hiçbir sürücü seçilmemişse yerel diskler otomatik dizine alınır.")),
+        Some(t!("Ağ sürücüleri (SMB paylaşımları) buradan seçilirse dizine alınır: değişiklikler izlenir ve dizin arada bir yeniden taranır. Bulut klasörleri (OneDrive ve benzeri) de buradan seçilir. Hiçbir sürücü seçilmemişse yerel diskler otomatik dizine alınır.")),
         rows.into_any_element(),
     )
 }
