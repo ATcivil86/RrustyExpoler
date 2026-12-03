@@ -1164,6 +1164,10 @@ pub struct Settings {
     /// The limit of those files in MB; `None` = the default, 512 MB, and no key in the file.
     pub thumb_disk_mb: Option<u32>,
     pub show_libraries: bool,
+    /// A "Kullanıcı klasörleri" section in the sidebar, under the pinned folders: Desktop, Downloads, Documents, Pictures, Music and
+    /// Videos apart from the pins, as Explorer listed them under "This PC" before Windows 11 put them with the pins. Each is where
+    /// Windows has it now (a folder moved to another drive or into a sync folder too). Off by default; the pins stay as they are.
+    pub sidebar_user_folders: bool,
     /// HyperDownload's row stands with the pinned folders, at the top of the sidebar, instead of above the Recycle Bin.
     pub hd_pinned_top: bool,
     /// Each drive in the sidebar says how much of it is used, in numbers ("238 GB / 500 GB"), under its bar. Issue 167.
@@ -1690,6 +1694,7 @@ impl Default for Settings {
             thumb_disk_cache: true,
             thumb_disk_mb: None,
             show_libraries: false,
+            sidebar_user_folders: false,
             hd_pinned_top: false,
             sidebar_drive_space: false,
             sidebar_drive_bars: true,
@@ -2661,6 +2666,19 @@ mod lenient_tests {
         assert!(back.windows_file_explorer_theme);
         assert_eq!(back.explorer_sidebar_width, Some(410.));
         assert_eq!(back.sidebar_width_for_explorer_look(), 410.);
+    }
+
+    #[test]
+    fn user_folders_section_defaults_off_and_round_trips() {
+        assert!(!Settings::default().sidebar_user_folders);
+        assert!(!Settings::parse_lenient("theme = \"dark\"\n").unwrap().sidebar_user_folders, "older settings files omit the new option");
+        let on = Settings { sidebar_user_folders: true, ..Default::default() };
+        let text = toml::to_string_pretty(&on).unwrap();
+        assert!(text.contains("sidebar_user_folders = true"));
+        let back = Settings::parse_lenient(&text).unwrap();
+        assert!(back.sidebar_user_folders);
+        // the section is a switch of its own: the pins are not touched
+        assert_eq!(back.pinned, Settings::default().pinned);
     }
 
     #[test]
