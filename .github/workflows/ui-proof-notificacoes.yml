@@ -1,0 +1,161 @@
+name: UI proof (notificações)
+
+# Prova visual das notificações próprias do dock num Windows de verdade (runner do GitHub): compila, manda notificações reais pelo
+# PowerShell, tira prints da tela e grava o `reg query` dos pop-ups do Windows antes, com o dock ligado, depois de sair e depois de um
+# processo morto. Só por botão (Actions > UI proof > Run workflow). Os arquivos saem no artefato "ui-proof".
+on:
+  workflow_dispatch:
+  # (um workflow novo só aceita o botão depois de chegar na main: até lá, roda quando este arquivo muda)
+  push:
+    paths: ['.github/workflows/ui-proof-notificacoes.yml']
+
+jobs:
+  proof:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RENANDOCK_CONFIG_DIR: ${{ runner.temp }}\rdcfg
+      RENANDOCK_NO_DOCK: "1"
+      OUT: ${{ runner.temp }}\proof
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        shell: bash
+        run: |
+          cargo build --locked -p rf-app --bin renandock --config 'profile.dev.package."*".opt-level=1'
+          cargo build --locked -p rf-win --example dock_say --example toasts_probe --config 'profile.dev.package."*".opt-level=1'
+
+      - name: Prova
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          New-Item -ItemType Directory -Force $env:OUT, $env:RENANDOCK_CONFIG_DIR | Out-Null
+          $exe = Resolve-Path target\debug\renandock.exe
+          $say = Resolve-Path target\debug\examples\dock_say.exe
+          $probe = Resolve-Path target\debug\examples\toasts_probe.exe
+          $key = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings'
+          $ps = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type @'
+          using System; using System.Runtime.InteropServices; using System.Text; using System.Collections.Generic;
+          public static class W {
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+            public delegate bool EnumProc(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+            public static List<int[]> Rects(uint want) {
+              var o = new List<int[]>();
+              EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p);
+                if (p == want && IsWindowVisible(h)) { RECT r; GetWindowRect(h, out r); o.Add(new[] { r.L, r.T, r.R, r.B }); }
+                return true; }, IntPtr.Zero);
+              return o;
+            }
+          }
+          '@
+          [W]::SetProcessDPIAware() | Out-Null
+
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("$env:OUT\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            "shot $name ($($b.Width)x$($b.Height))"
+          }
+          function Reg($name) { reg query $key /s /v ShowBanner > "$env:OUT\reg-$name.txt" 2>&1; "reg $name" }
+          function Toast($title, $body) {
+            [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
+            $x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+            $t = $x.GetElementsByTagName('text')
+            $t.Item(0).AppendChild($x.CreateTextNode($title)) > $null
+            $t.Item(1).AppendChild($x.CreateTextNode($body)) > $null
+            [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($ps).Show([Windows.UI.Notifications.ToastNotification]::new($x))
+            "toast $title"
+          }
+          function Dock { Start-Process $exe -ArgumentList '--dock' -NoNewWindow -PassThru -RedirectStandardError "$env:OUT\dock-$((Get-Date).ToString('HHmmss')).log" }
+          function Stop-Dock { & $say stop; Start-Sleep 4 }
+          function Windows($p) { [W]::Rects($p.Id) | ForEach-Object { $_ -join ',' } }
+
+          # acesso às notificações (o que a pessoa liga em Privacidade > Notificações)
+          $cs = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener'
+          New-Item -Force $cs, "$cs\NonPackaged" | Out-Null
+          Set-ItemProperty $cs Value Allow; Set-ItemProperty "$cs\NonPackaged" Value Allow
+          & $probe > "$env:OUT\toasts-probe.txt" 2>&1
+
+          # o PowerShell já notificou uma vez (a chave dele existe antes de o dock abrir)
+          Toast 'Aquecimento' 'primeira notificação do PowerShell'; Start-Sleep 3
+          Shot '00-pop-up-do-windows'
+          Reg '1-antes'
+
+          @"
+          language = "pt-BR"
+          dock_own_notifications = true
+          dock_own_popups = true
+          "@ | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\settings.toml"
+
+          $d = Dock; Start-Sleep 15
+          Shot '01-dock-ligado'
+          Reg '2-ligado'
+          Copy-Item "$env:RENANDOCK_CONFIG_DIR\banners.json" "$env:OUT\banners-ligado.json" -ErrorAction SilentlyContinue
+
+          Toast 'Reunião às 14h' 'Pauta em anexo. Confirme presença.'; Start-Sleep 2
+          Shot '02-cartao-simples'
+          "janelas: $(Windows $d)"
+          Start-Sleep 6
+          Shot '03-cartao-sumiu'
+
+          Toast 'Mensagem 1' 'Primeira de três'; Start-Sleep 1
+          Toast 'Mensagem 2' 'Segunda de três'; Start-Sleep 1
+          Toast 'Mensagem 3' 'Terceira de três'; Start-Sleep 1
+          Shot '04-cartoes-empilhados'
+          $rects = [W]::Rects($d.Id)
+          "janelas: $(Windows $d)"
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          # o cartão: a janela do dock mais próxima de 360 px de largura e que não encosta no pé da tela
+          $card = $rects | Where-Object { ($_[2] - $_[0]) -ge 250 -and ($_[2] - $_[0]) -le 700 -and $_[3] -lt ($b.Height - 20) } | Select-Object -First 1
+          if ($card) { [W]::SetCursorPos([int](($card[0] + $card[2]) / 2), [int]($card[3] - 40)) | Out-Null }
+          else { [W]::SetCursorPos([int]($b.Width / 2), [int]($b.Height - 160)) | Out-Null }
+          Start-Sleep 7
+          Shot '05-mouse-em-cima-depois-de-7s'
+          [W]::SetCursorPos(5, 5) | Out-Null; Start-Sleep 7
+          Shot '06-mouse-fora'
+
+          # Configurações > Dock (outro processo, o app principal)
+          $s = Start-Process $exe -ArgumentList '--settings=dock' -NoNewWindow -PassThru -RedirectStandardError "$env:OUT\settings.log"
+          Start-Sleep 15
+          Shot '07-configuracoes-dock'
+          Stop-Process -Id $s.Id -Force -ErrorAction SilentlyContinue
+
+          Stop-Dock
+          Reg '3-depois-de-sair'
+          "banners.json depois de sair: $(Test-Path "$env:RENANDOCK_CONFIG_DIR\banners.json")"
+
+          # processo morto com tudo calado: na próxima abertura volta e cala de novo; ao sair, volta ao original
+          $d = Dock; Start-Sleep 12
+          Stop-Process -Id $d.Id -Force; Start-Sleep 2
+          Reg '4-processo-morto'
+          $d = Dock; Start-Sleep 12
+          Reg '5-reaberto'
+          Stop-Dock
+          Reg '6-final'
+          Copy-Item "$env:RENANDOCK_CONFIG_DIR\*" $env:OUT -Recurse -Force -ErrorAction SilentlyContinue
+
+          foreach ($n in '3-depois-de-sair', '6-final') {
+            $same = (Get-Content "$env:OUT\reg-1-antes.txt" -Raw) -eq (Get-Content "$env:OUT\reg-$n.txt" -Raw)
+            "registro $n igual ao de antes: $same"
+          }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-proof
+          path: ${{ runner.temp }}\proof
