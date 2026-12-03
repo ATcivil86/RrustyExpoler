@@ -1,0 +1,70 @@
+name: Release automático
+
+# Merge na main que mexe no código publica sozinho: sobe o PATCH (maior entre a última tag e o
+# Cargo.toml, +1), grava "chore(release): versão X [skip ci]" na main, cria a tag vX e dispara o
+# release.yml nela (build, Velopack e o release do GitHub de onde as cópias instaladas se atualizam).
+# Docs e CI não disparam. À mão (Actions > Release automático > Run workflow, na main) força uma
+# versão nova do mesmo jeito.
+on:
+  push:
+    branches: [main]
+    paths: [crates/**, vendor/**, Cargo.toml, Cargo.lock]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  versao:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Subir a versão, gravar na main e criar a tag
+        id: v
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::release só a partir da main (esta é $GITHUB_REF)"; exit 1; }
+          # (só versões estáveis X.Y.Z; betas continuam por tag manual)
+          ultima=$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1 || true)
+          atual=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' Cargo.toml | head -n1)
+          base=$(printf '%s\n%s\n' "${ultima#v}" "$atual" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          versao=$(echo "$base" | awk -F. '{print $1"."$2"."$3+1}')
+          echo "última tag: ${ultima:-nenhuma} · Cargo.toml: $atual · nova: $versao"
+          # versão do workspace, e no Cargo.lock a versão que cada crate do workspace tem agora (sem rede)
+          sed -i "/^\[workspace.package\]/,/^\[/s/^version = \".*\"/version = \"$versao\"/" Cargo.toml
+          cargo metadata --no-deps --format-version 1 --offline \
+            | python3 -c "import json,sys; json.dump({p['name']: p['version'] for p in json.load(sys.stdin)['packages']}, open('/tmp/membros.json', 'w'))"
+          python3 - <<'PY'
+          import json, re
+          membros = json.load(open('/tmp/membros.json'))
+          blocos = open('Cargo.lock', encoding='utf-8').read().split('\n[[package]]\n')
+          for i, b in enumerate(blocos):
+              nome = re.search(r'^name = "(.+)"$', b, re.M)
+              if nome and nome.group(1) in membros and not re.search(r'^source = ', b, re.M):
+                  blocos[i] = re.sub(r'^version = ".*"$', f'version = "{membros[nome.group(1)]}"', b, count=1, flags=re.M)
+          open('Cargo.lock', 'w', encoding='utf-8').write('\n[[package]]\n'.join(blocos))
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "chore(release): versão $versao [skip ci]"
+          git tag -a "v$versao" -m "RenanDock $versao"
+          # O push com o token do Actions não dispara outro workflow (sem laço); o release vem pelo dispatch abaixo.
+          git pull -q --rebase origin main
+          git push -q origin HEAD:main "v$versao"
+          echo "versao=$versao" >> "$GITHUB_OUTPUT"
+      - name: Disparar o release na tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "v${{ steps.v.outputs.versao }}"
+          echo "::notice::RenanDock ${{ steps.v.outputs.versao }}: release disparado (Actions > Release)"
