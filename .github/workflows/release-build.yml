@@ -39,7 +39,7 @@ jobs:
         with:
           shared-key: release-${{ matrix.arch }}
           # only main's cache is readable by the tags that release.yml builds (and by every pull request)
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true  # TEMPORÁRIO: medir cache quente no branch
       - name: Fetch
         # (offline when the cache brought every crate back: cargo otherwise revalidates the crates.io index, ~30 s)
         shell: bash
