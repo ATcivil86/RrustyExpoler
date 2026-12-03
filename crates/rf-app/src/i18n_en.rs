@@ -2517,4 +2517,12 @@ pub const EN: &[(&str, &str)] = &[
     ("Ağ sürücüleri", "Network drives"),
     ("Yalnızca zil", "Bell only"),
     ("Uygulamayı yoksay", "Ignore app"),
+    ("RenanDock pop-up'larını kullan, Windows'unkileri sustur", "Use RenanDock pop-ups and silence Windows' ones"),
+    ("Yeni bildirimler dock'un üstünde RenanDock'ın kendi kartlarıyla görünür; Windows'un pop-up'ları bu uygulamalar için kapatılır ve RenanDock kapanınca geri verilir. Aramalar ve alarmlar Windows'un kendi pop-up'ında kalır. Uygulama başına seçimi aşağıdan yapın.", "New notifications appear above the dock as RenanDock's own cards; Windows' pop-ups are turned off for those apps and given back when RenanDock closes. Calls and alarms keep Windows' own pop-up. Choose per app below."),
+    ("Bu ayar yalnızca Dock ile \"RenanDock bildirim panelini kullan\" açıkken işe yarar.", "This setting only works while the Dock and \"Use the RenanDock notification panel\" are on."),
+    ("Pop-up göster", "Show pop-up"),
+    ("Yoksay", "Ignore"),
+    ("Windows pop-up'ı", "Windows pop-up"),
+    ("Her uygulamanın bildirimlerine ne olacağını seçin: RenanDock'ın pop-up'ı ve zil, yalnızca zil, hiçbiri ya da Windows'un kendi pop-up'ı. Liste, Windows'un bildirim ayarı olan ve bildirim göndermiş uygulamaları gösterir.", "Choose what happens to each app's notifications: RenanDock's pop-up and the bell, the bell only, nothing at all, or Windows' own pop-up. The list shows the apps Windows has a notification setting for and those that sent a notification."),
+    ("Henüz bildirim ayarı olan uygulama yok.", "No apps with a notification setting yet."),
 ];

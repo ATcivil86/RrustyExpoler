@@ -10,12 +10,37 @@
 //! Everything starts only with the setting "RenanDock bildirim panelini kullan" (`dock_own_notifications`, on by default); switched
 //! off, the worker and the folder watch end and the bell shows no dot (it opens Windows' own centre as before).
 
+use std::sync::atomic::{AtomicU8, Ordering};
+
 use futures::StreamExt;
 use gpui_kit::*;
 use rf_win::toasts::hint::{Dot, DotCount, FullRead};
 use rf_win::toasts::{self, Access};
 
 use super::right::RightIsland;
+
+/// What the dock last saw of the permission (for the settings page, which has no `cx` to ask the state): 0 not known yet.
+static LAST_ACCESS: AtomicU8 = AtomicU8::new(0);
+
+fn access_code(a: Access) -> u8 {
+    match a {
+        Access::Granted => 1,
+        Access::Denied => 2,
+        Access::NotAsked => 3,
+        Access::Unavailable => 4,
+    }
+}
+
+/// The permission as the dock last saw it; `None` before the first reading (or while the dock's own bell is off).
+pub fn last_access() -> Option<Access> {
+    match LAST_ACCESS.load(Ordering::Relaxed) {
+        1 => Some(Access::Granted),
+        2 => Some(Access::Denied),
+        3 => Some(Access::NotAsked),
+        4 => Some(Access::Unavailable),
+        _ => None,
+    }
+}
 
 pub struct NotifState {
     pub access: Access,
@@ -68,6 +93,7 @@ fn apply(c: DotCount, cx: &mut App) {
     if !cx.has_global::<NotifState>() {
         return;
     }
+    LAST_ACCESS.store(access_code(c.access), Ordering::Relaxed);
     let right = {
         let s = cx.global_mut::<NotifState>();
         // (a count that arrives after the setting went off is not shown)
@@ -102,7 +128,8 @@ pub fn sync(cx: &mut App) {
     let on = cx.try_global::<crate::settings::Settings>().is_none_or(|s| s.dock_own_notifications);
     let running = cx.global::<NotifState>().dot.is_some();
     // (the fast path: the dock's pop-ups are wanted too; they only exist with the dock's own bell)
-    let popups = on && cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_own_popups);
+    // (also wanted while any program is ignored: the count of the dot needs each notification's program, whether the pop-ups are on or not)
+    let popups = on && cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_own_popups || super::notif_popups::any_ignored(&s.notif_rules));
     if popups != cx.global::<NotifState>().popups {
         cx.global_mut::<NotifState>().popups = popups;
         if let Some(dot) = cx.global::<NotifState>().dot.as_ref() {
@@ -143,6 +170,7 @@ pub fn sync(cx: &mut App) {
             s.dot = None;
             s.popups = false;
             s.count = 0;
+            LAST_ACCESS.store(0, Ordering::Relaxed);
             s.right.clone()
         };
         redraw_bells(right, cx);

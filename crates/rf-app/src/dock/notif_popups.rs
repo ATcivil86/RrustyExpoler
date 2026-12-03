@@ -52,6 +52,19 @@ pub fn counted(rules: &BTreeMap<String, NotifRule>, apps: &[String]) -> usize {
     apps.iter().filter(|a| rule_for(rules, a) != NotifRule::Ignore).count()
 }
 
+/// Some program has the `Ignore` rule saved (the dot's count then needs the full reads even with the pop-ups off).
+pub fn any_ignored(rules: &BTreeMap<String, NotifRule>) -> bool {
+    rules.values().any(|r| *r == NotifRule::Ignore)
+}
+
+/// The list of the bell's panel: the notifications of programs the user told to ignore are not in it. Applied before grouping.
+pub fn without_ignored(rules: &BTreeMap<String, NotifRule>, toasts: Vec<Toast>) -> Vec<Toast> {
+    if !any_ignored(rules) {
+        return toasts;
+    }
+    toasts.into_iter().filter(|t| rule_for(rules, &t.app_id) != NotifRule::Ignore).collect()
+}
+
 /// Adds to the queue, dropping the oldest above `cap`.
 pub fn push_capped(items: &mut Vec<Toast>, new: Vec<Toast>, cap: usize) {
     items.extend(new);
@@ -105,8 +118,12 @@ fn enqueue(new: Vec<Toast>, cx: &mut App) {
 
 /// One read of the fast path arrived (on the UI thread, from `notif_state`).
 pub fn handle(read: FullRead, cx: &mut App) {
-    let rules = cx.try_global::<Settings>().map(|s| s.notif_rules.clone()).unwrap_or_default();
+    let (own, rules) = cx.try_global::<Settings>().map(|s| (s.dock_own_popups, s.notif_rules.clone())).unwrap_or_default();
     super::notif_state::counted_by_popups(read.access, counted(&rules, &read.apps), cx);
+    // (the full reads also run only for the count, while a program is ignored and the pop-ups are off: then nothing is silenced or shown)
+    if !own {
+        return;
+    }
     for t in &read.fresh {
         if !t.app_id.is_empty() {
             super::banner_life::silence_new(&t.app_id, cx);
@@ -162,6 +179,20 @@ mod tests {
         assert_eq!(counted(&rules, &apps), 3, "Bell, Other and the unnamed count; Ignore does not, whatever the case");
         assert_eq!(counted(&BTreeMap::new(), &apps), 5);
         assert_eq!(counted(&rules, &[]), 0);
+    }
+
+    #[test]
+    fn the_panel_list_leaves_out_ignored_programs_before_grouping() {
+        let mut rules = BTreeMap::new();
+        let all = vec![toast(1, "Ign!A"), toast(2, "Other!X"), toast(3, "ign!a"), toast(4, "")];
+        assert!(!any_ignored(&rules));
+        assert_eq!(without_ignored(&rules, all.clone()).len(), 4, "no rule: everything");
+        rules.insert("Bell!A".to_string(), NotifRule::Bell);
+        assert!(!any_ignored(&rules), "only Ignore counts");
+        rules.insert("Ign!A".to_string(), NotifRule::Ignore);
+        assert!(any_ignored(&rules));
+        let ids: Vec<u32> = without_ignored(&rules, all).iter().map(|t| t.id).collect();
+        assert_eq!(ids, [2, 4], "case does not matter; the unnamed one stays");
     }
 
     #[test]

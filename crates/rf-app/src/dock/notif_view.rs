@@ -260,9 +260,13 @@ impl NotifView {
     }
 
     /// A reading arrived. A list that differs in nothing from the one shown redraws nothing.
-    fn apply(&mut self, snap: Snapshot, cx: &mut Context<Self>) {
+    fn apply(&mut self, mut snap: Snapshot, cx: &mut Context<Self>) {
         if !self.shown {
             return;
+        }
+        // (the programs the user told to ignore are not in the bell, whether the pop-ups are on or not)
+        if let Some(rules) = cx.try_global::<crate::settings::Settings>().map(|s| s.notif_rules.clone()) {
+            snap.toasts = super::notif_popups::without_ignored(&rules, std::mem::take(&mut snap.toasts));
         }
         let same = self.snapshot.as_ref().is_some_and(|old| old.access == snap.access && old.remove_refused == snap.remove_refused && toasts::diff(&old.toasts, &snap.toasts).is_empty());
         if same {
