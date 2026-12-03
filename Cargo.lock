@@ -3288,7 +3288,7 @@ dependencies = [
 [[package]]
 name = "gpui-pre-windows"
 version = "0.3.11"
-source = "git+https://github.com/gelenmedya/gpui-pre-windows?rev=5b6a6ad606c53423644f73e13f2a17c9dd406303#5b6a6ad606c53423644f73e13f2a17c9dd406303"
+source = "git+https://github.com/sh-ayu/gpui-pre-windows?rev=1e3946ea877dc2e5771ed658e0ba8ab8e18e980a#1e3946ea877dc2e5771ed658e0ba8ab8e18e980a"
 dependencies = [
  "accesskit",
  "accesskit_windows",
