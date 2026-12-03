@@ -1,17 +1,14 @@
 name: Release build
 
 # The optimized builds that used to run on every pull request (~20 min each cold, LTO). Run them by hand (Actions > Release build >
-# Run workflow) or label a pull request "build-release" (they then follow every push to it). Tags are built by release.yml.
-#
-# Every night on main they also keep the release cache: release.yml runs on a tag, and a tag can only read its own caches and
-# main's, so without this one every release compiled all dependencies from scratch. Same command and shared key as release.yml
-# (build-x64 / build-arm64 there), so the cache fits it exactly. It is also a nightly check that the LTO build still links.
+# Run workflow) or label a pull request "build-release" (they then follow every push to it). Tags are built by release.yml, with the
+# same command and cache key (release-x64 / release-arm64), so a run of this on main leaves a cache that the next release reads.
+# (A nightly run to keep that cache warm was measured and left out: with it, the ARM64 build, the longer of the two, only went from
+# 13m15 to 12m49; x64 went from 11m45 to 6m48, but it runs beside ARM64 and finishes first anyway.)
 on:
   workflow_dispatch:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
-  schedule:
-    - cron: "41 6 * * *"
 
 concurrency:
   group: release-build-${{ github.event.pull_request.number || github.ref }}
@@ -38,7 +35,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: release-${{ matrix.arch }}
-          # only main's cache is readable by the tags that release.yml builds (and by every pull request)
+          # (only main's cache is readable by the tags that release.yml builds and by pull requests)
           save-if: true  # TEMPORÁRIO: medir cache quente no branch
       - name: Restore the crates.io index
         # (rust-cache leaves the registry index out, so cargo revalidated it online on every run: ~30 s)

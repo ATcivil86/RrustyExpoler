@@ -21,7 +21,7 @@ jobs:
   build:
     # x64 and ARM64 build side by side on two runners (they ran one after the other on one runner: ~20 min each). The job below
     # signs, packs and publishes them. A run on a tag cannot save a cache that a later tag reads (a tag only reads its own caches
-    # and main's), so it only restores the one release-build.yml keeps on main every night under the same shared key.
+    # and main's: the 1.5 GB it saved per tag were never read), so it only restores one that release-build.yml left on main.
     if: startsWith(github.ref, 'refs/tags/v')
     strategy:
       matrix:
