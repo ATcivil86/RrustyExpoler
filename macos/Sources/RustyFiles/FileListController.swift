@@ -584,6 +584,8 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     private func applyViewMode() {
         let isTiles = viewMode.isGrid
         let columns = viewMode == .columns
+        // A full-card page stays on top: its view mode is applied when it closes
+        guard !pageShown else { return }
         header.isHidden = isTiles || columns
         scroll.isHidden = isTiles
         tileScroll.isHidden = !isTiles
@@ -681,6 +683,12 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         card.needsLayout = true
     }
 
+    /// Everything the file browser shows, hidden while a full-card page (Settings, Home, Disk usage) is up.
+    private func hideBrowserViews() {
+        ([commandBar, header, scroll, tileScroll, status, message, privacyButton] as [NSView]
+            + millerLeft + [millerNext]).forEach { $0.isHidden = true }
+    }
+
     func showSettings(page: SettingsPage? = nil) {
         renaming = nil
         folder = nil
@@ -695,7 +703,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         v.frame = card.bounds
         v.isHidden = false
         if let page { v.show(page) }
-        [commandBar, header, scroll, tileScroll, status, message, privacyButton].forEach { $0.isHidden = true }
+        hideBrowserViews()
         hideSidePanes()
         selectionChanged()
     }
@@ -717,7 +725,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         }
         v.frame = card.bounds
         v.isHidden = false
-        [commandBar, header, scroll, tileScroll, status, message, privacyButton].forEach { $0.isHidden = true }
+        hideBrowserViews()
         hideSidePanes()
         selectionChanged()
     }
@@ -741,7 +749,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         v.onRescan = onRescan
         v.frame = card.bounds
         v.isHidden = false
-        [commandBar, header, scroll, tileScroll, status, message, privacyButton].forEach { $0.isHidden = true }
+        hideBrowserViews()
         hideSidePanes()
         selectionChanged()
         return v.show(root, scan: scan)

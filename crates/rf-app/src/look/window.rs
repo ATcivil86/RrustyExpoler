@@ -501,7 +501,7 @@ impl LookWindow {
             .child(self.button("look-top", L::Layers, t!("Üstte tut").into(), self.topmost, p).on_click(cx.listener(|v, _, _, cx| {
                 let on = !v.topmost;
                 v.set_topmost(on, cx);
-                // remembered for the next preview too: the choice is made here, not only in Settings (Discord, 2026-12-02)
+                // remembered for the next preview too: the choice is made here, not only in Settings
                 if cx.try_global::<super::config::LookSettings>().is_some_and(|s| s.look_topmost != on) {
                     cx.update_global::<super::config::LookSettings, _>(|s, _| {
                         s.look_topmost = on;
