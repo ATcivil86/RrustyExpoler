@@ -32,7 +32,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         shell: bash
-        run: cargo test --workspace --locked --config 'profile.dev.package."*".opt-level=1'
+        run: cargo test --workspace --locked --timings --config 'profile.dev.package."*".opt-level=1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cargo-timings-test
+          path: target/cargo-timings/cargo-timing.html
 
   check-arm64:
     # Windows on ARM: cross-compiled on the x64 runner, so it is checked but not tested (the tests above cover the shared code).
