@@ -553,7 +553,7 @@ pub(crate) fn entries() -> Vec<Entry> {
             Needs::OwnBell,
             L::Bell,
             t!("RenanDock pop-up'larını kullan, Windows'unkileri sustur"),
-            Some(t!("Yeni bildirimler dock'un üstünde RenanDock'ın kendi kartlarıyla görünür; Windows'un pop-up'ları bu uygulamalar için kapatılır ve RenanDock kapanınca geri verilir. Aramalar ve alarmlar Windows'un kendi pop-up'ında kalır. Uygulama başına seçimi aşağıdan yapın.")),
+            Some(t!("Yeni bildirimler dock'un üstünde RenanDock'ın kendi kartlarıyla görünür; Windows'un pop-up'ları bu uygulamalar için kapatılır ve RenanDock kapanınca geri verilir. Teams, WhatsApp ve Alarmlar Windows'un kendi pop-up'ında kalır; diğer uygulamaları aşağıdaki listeden değiştirin.")),
             Control::Switch(|s| s.dock_own_popups, |s, v| s.dock_own_popups = v),
         ),
         e(

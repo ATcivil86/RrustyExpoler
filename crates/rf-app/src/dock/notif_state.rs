@@ -10,37 +10,12 @@
 //! Everything starts only with the setting "RenanDock bildirim panelini kullan" (`dock_own_notifications`, on by default); switched
 //! off, the worker and the folder watch end and the bell shows no dot (it opens Windows' own centre as before).
 
-use std::sync::atomic::{AtomicU8, Ordering};
-
 use futures::StreamExt;
 use gpui_kit::*;
 use rf_win::toasts::hint::{Dot, DotCount, FullRead};
 use rf_win::toasts::{self, Access};
 
 use super::right::RightIsland;
-
-/// What the dock last saw of the permission (for the settings page, which has no `cx` to ask the state): 0 not known yet.
-static LAST_ACCESS: AtomicU8 = AtomicU8::new(0);
-
-fn access_code(a: Access) -> u8 {
-    match a {
-        Access::Granted => 1,
-        Access::Denied => 2,
-        Access::NotAsked => 3,
-        Access::Unavailable => 4,
-    }
-}
-
-/// The permission as the dock last saw it; `None` before the first reading (or while the dock's own bell is off).
-pub fn last_access() -> Option<Access> {
-    match LAST_ACCESS.load(Ordering::Relaxed) {
-        1 => Some(Access::Granted),
-        2 => Some(Access::Denied),
-        3 => Some(Access::NotAsked),
-        4 => Some(Access::Unavailable),
-        _ => None,
-    }
-}
 
 pub struct NotifState {
     pub access: Access,
@@ -93,20 +68,28 @@ fn apply(c: DotCount, cx: &mut App) {
     if !cx.has_global::<NotifState>() {
         return;
     }
-    LAST_ACCESS.store(access_code(c.access), Ordering::Relaxed);
-    let right = {
+    let (right, changed) = {
         let s = cx.global_mut::<NotifState>();
         // (a count that arrives after the setting went off is not shown)
-        if s.dot.is_none() || (s.access == c.access && s.count == c.count) {
+        if s.dot.is_none() {
             return;
         }
-        s.access = c.access;
-        s.count = c.count;
-        s.right.clone()
+        let changed = !(s.access == c.access && s.count == c.count);
+        if changed {
+            s.access = c.access;
+            s.count = c.count;
+        }
+        (s.right.clone(), changed)
     };
-    redraw_bells(right, cx);
-    // (the pop-ups of Windows follow the permission)
-    super::banner_life::sync(cx);
+    // every reading counts for the banners' hold-back (a lone "unavailable" must not put them back), changed or not
+    super::banner_life::note_access(c.access, cx);
+    if changed {
+        redraw_bells(right, cx);
+    }
+    // (the pop-ups of Windows follow the permission; a repeated non-Granted reading is what confirms a lost access)
+    if changed || c.access != Access::Granted {
+        super::banner_life::sync(cx);
+    }
 }
 
 /// Every dock's bell draws again (the dot is read from here by the right island of each monitor's dock, not only by the home one's).
@@ -170,7 +153,6 @@ pub fn sync(cx: &mut App) {
             s.dot = None;
             s.popups = false;
             s.count = 0;
-            LAST_ACCESS.store(0, Ordering::Relaxed);
             s.right.clone()
         };
         redraw_bells(right, cx);

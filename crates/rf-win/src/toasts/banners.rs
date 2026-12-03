@@ -176,17 +176,37 @@ fn same(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)
 }
 
-/// Silences every program in `aumids` that is not an exception and whose `ShowBanner` is not already 0. Returns how many were
-/// written. The old value goes to the journal first (only when the program is not in it yet), then the registry gets 0.
+/// What one silencing did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    /// How many programs got `ShowBanner=0` now.
+    pub written: usize,
+    /// Programs whose `ShowBanner` was ALREADY 0 and that are not in the journal: the user had silenced them in Windows before the dock
+    /// came. The dock did not touch them; the caller gives them the rule "bell only" so that they do not start popping up (the dock's
+    /// pop-up is the default rule for a program without one).
+    pub already_off: Vec<String>,
+}
+
+/// [`silence_report_with`] for callers that only want the count.
 pub fn silence_with<S: BannerStore, A: AsRef<str>, E: AsRef<str>>(store: &S, journal: &Path, aumids: &[A], exceptions: &[E]) -> usize {
+    silence_report_with(store, journal, aumids, exceptions).written
+}
+
+/// Silences every program in `aumids` that is not an exception and whose `ShowBanner` is not already 0. The old value goes to the journal
+/// first (only when the program is not in it yet), then the registry gets 0.
+pub fn silence_report_with<S: BannerStore, A: AsRef<str>, E: AsRef<str>>(store: &S, journal: &Path, aumids: &[A], exceptions: &[E]) -> Report {
     let mut entries = match read_journal(journal) {
         Journal::Entries(v) => v,
         Journal::Missing => Vec::new(),
         Journal::Corrupt => {
+            // Not knowing what the journal held, a value of 0 found now could be the user's or ours from before: silencing on top of
+            // that could make an original unrecoverable. Set it aside and silence nothing in this run.
             quarantine(journal);
-            Vec::new()
+            log::warn!("banners: the journal was broken and was set aside; nothing is silenced in this run");
+            return Report::default();
         }
     };
+    let mut already_off: Vec<String> = Vec::new();
     let mut todo: Vec<&str> = Vec::new();
     for a in aumids {
         let a = a.as_ref();
@@ -196,6 +216,9 @@ pub fn silence_with<S: BannerStore, A: AsRef<str>, E: AsRef<str>>(store: &S, jou
         let now = store.get(a);
         if now == Some(0) {
             // already silent: the user's own choice, or ours (and then it is in the journal already)
+            if !entries.iter().any(|e| same(&e.aumid, a)) && !already_off.iter().any(|x| same(x, a)) {
+                already_off.push(a.to_string());
+            }
             continue;
         }
         if !entries.iter().any(|e| same(&e.aumid, a)) {
@@ -204,14 +227,14 @@ pub fn silence_with<S: BannerStore, A: AsRef<str>, E: AsRef<str>>(store: &S, jou
         todo.push(a);
     }
     if todo.is_empty() {
-        return 0;
+        return Report { written: 0, already_off };
     }
     // journal first: if this fails nothing is silenced (an unrecorded change could never be undone)
     if let Err(e) = write_journal(journal, &entries) {
         log::warn!("banners: the journal cannot be written ({e}); nothing is silenced");
-        return 0;
+        return Report { written: 0, already_off };
     }
-    todo.into_iter().filter(|a| store.set(a, 0)).count()
+    Report { written: todo.into_iter().filter(|a| store.set(a, 0)).count(), already_off }
 }
 
 /// Puts every program in the journal back to its old value and deletes the journal. What could not be put back stays in the journal
@@ -294,25 +317,57 @@ fn locked() -> std::sync::MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Set by the final restore (under [`LOCK`]): a silencing that was waiting for the lock meanwhile must not run after it, or the
+/// banners would be switched off again with nobody left to put them back.
+static ENDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn ended() -> bool {
+    ENDED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// The dock's data folder, set once by the dock so that paths that cannot be given it (the end of the session, the panic hook) can
 /// still put the banners back.
 static ARMED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
-/// Remembers the data folder for [`restore_armed`]. Only the first call counts.
+/// Remembers the data folder for [`restore_armed`] and lets silencing work again (start of a run). Only the first call sets the folder.
 pub fn arm(dir: &Path) {
-    let _ = ARMED.set(dir.to_path_buf());
-}
-
-/// [`restore_all`] on the folder given to [`arm`]; nothing when it was never armed. Short and synchronous (local registry): fit for
-/// `WM_ENDSESSION` and a panic hook. Safe to call again: without a journal it does nothing.
-pub fn restore_armed() -> usize {
-    ARMED.get().map_or(0, |d| restore_all(d))
-}
-
-/// [`silence_with`] on the real registry; `dir` is the dock's data folder (`%APPDATA%\renandock`).
-pub fn silence<A: AsRef<str>, E: AsRef<str>>(dir: &Path, aumids: &[A], exceptions: &[E]) -> usize {
     let _g = locked();
-    silence_with(&RegistryStore, &journal_path(dir), aumids, exceptions)
+    let _ = ARMED.set(dir.to_path_buf());
+    ENDED.store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// The final restore with the lock already held: marks the end first, so nothing is silenced after it.
+fn restore_armed_locked() -> usize {
+    ENDED.store(true, std::sync::atomic::Ordering::SeqCst);
+    ARMED.get().map_or(0, |d| restore_all_with(&RegistryStore, &journal_path(d)))
+}
+
+/// The final restore on the folder given to [`arm`]; nothing when it was never armed. Short and synchronous (local registry): fit for
+/// `WM_ENDSESSION`. After it, [`silence`] does nothing until the next [`arm`]. Safe to call again: without a journal it does nothing.
+pub fn restore_armed() -> usize {
+    let _g = locked();
+    restore_armed_locked()
+}
+
+/// [`restore_armed`] for the panic hook: the panicking thread may be holding the lock (a panic inside the registry work), and waiting
+/// for it here would hang the process. It gives up then; the journal stays and the next start restores it.
+pub fn restore_armed_from_panic() -> usize {
+    use std::sync::TryLockError;
+    let _g = match LOCK.try_lock() {
+        Ok(g) => g,
+        Err(TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(TryLockError::WouldBlock) => return 0,
+    };
+    restore_armed_locked()
+}
+
+/// [`silence_report_with`] on the real registry; `dir` is the dock's data folder (`%APPDATA%\renandock`). Nothing after the final restore.
+pub fn silence<A: AsRef<str>, E: AsRef<str>>(dir: &Path, aumids: &[A], exceptions: &[E]) -> Report {
+    let _g = locked();
+    if ended() {
+        return Report::default();
+    }
+    silence_report_with(&RegistryStore, &journal_path(dir), aumids, exceptions)
 }
 
 /// [`restore_all_with`] on the real registry.
@@ -347,11 +402,11 @@ pub fn show_banner(aumid: &str) -> Option<u32> {
     RegistryStore.get(aumid)
 }
 
-/// The programs whose own pop-up stays (spec, scenario 7): Teams, WhatsApp, the clock and alarms, and the dock itself (its Ferry
+/// The programs whose own pop-up stays (spec, scenario 7): Teams, WhatsApp, Zoom, Discord, Phone Link (calls), the clock and alarms, and the dock itself (its Ferry
 /// questions would vanish otherwise). Case does not matter; AUMIDs come in many shapes (`MSTeams_8wekyb3d8bbwe!MSTeams`, `5319275A.WhatsAppDesktop_…`).
 pub fn is_default_exception(aumid: &str) -> bool {
     let a = aumid.to_ascii_lowercase();
-    ["msteams", "microsoft.teams", "com.squirrel.teams", "whatsapp", "microsoft.windowsalarms", "renandock"].iter().any(|p| a.contains(p))
+    ["msteams", "microsoft.teams", "com.squirrel.teams", "whatsapp", "microsoft.windowsalarms", "renandock", "microsoft.yourphone", "zoom", "discord"].iter().any(|p| a.contains(p))
 }
 
 #[cfg(test)]
@@ -500,10 +555,25 @@ mod tests {
         assert_eq!(s.value("A"), Some(0), "unknown values are not guessed");
         assert!(!d.journal().exists(), "set aside so it is not found at every start");
         assert!(d.0.join("banners.json.bad").exists());
-        // and silencing works afterwards
+        // and silencing does nothing in the run that found it broken (a 0 found then could be ours from before), then works
         std::fs::write(d.journal(), b"[1,2").unwrap();
         let s2 = Fake::with(&[("B", Some(1))]);
-        assert_eq!(silence_with(&s2, &d.journal(), &["B"], &NONE), 1);
+        assert_eq!(silence_with(&s2, &d.journal(), &["B"], &NONE), 0);
+        assert_eq!(s2.value("B"), Some(1), "nothing was silenced");
+        assert!(!d.journal().exists());
+        assert_eq!(silence_with(&s2, &d.journal(), &["B"], &NONE), 1, "the next run has no broken journal");
+    }
+
+    #[test]
+    fn programs_already_off_and_not_ours_are_reported_once() {
+        let d = Dir::new();
+        let s = Fake::with(&[("Mine", Some(0)), ("Ours", Some(1)), ("Teams", Some(0)), ("On", Some(1))]);
+        let r = silence_report_with(&s, &d.journal(), &["Mine", "mine", "Ours", "Teams", "On"], &["teams"]);
+        assert_eq!(r.written, 2);
+        assert_eq!(r.already_off, ["Mine"], "Teams is an exception (skipped before the look); Ours was 1");
+        // now Ours is 0 and in the journal: it is not reported as the user's
+        let r2 = silence_report_with(&s, &d.journal(), &["Mine", "Ours", "On"], &NONE);
+        assert_eq!(r2.already_off, ["Mine"]);
     }
 
     #[test]
@@ -569,6 +639,9 @@ mod tests {
             "Microsoft.Teams.Classic",
             "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App",
             "WHATSAPP",
+            "Microsoft.YourPhone_8wekyb3d8bbwe!App",
+            "zoom.us",
+            "com.squirrel.Discord.Discord",
             "Microsoft.WindowsAlarms_8wekyb3d8bbwe!App",
             "velopack.RenanDock",
             "com.renandock.app",

@@ -2053,6 +2053,9 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
     }
     // the clock's panel and the bell's panel (each only when its setting is on)
     super::panel::init_extra(cx);
+    // Windows' pop-up banners a crash left switched off go back first, whatever islands this dock has (no right island: no bell, but the
+    // end-of-session restore must still be armed and a journal found)
+    super::banner_life::recover(cx);
     // what the right island's symbols follow all the time (sound, network)
     if let Some(right) = sys_right {
         // (the bell's dot: a count of the notifications, followed only with the setting on)

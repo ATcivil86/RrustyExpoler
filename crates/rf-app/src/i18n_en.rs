@@ -2518,7 +2518,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Yalnızca zil", "Bell only"),
     ("Uygulamayı yoksay", "Ignore app"),
     ("RenanDock pop-up'larını kullan, Windows'unkileri sustur", "Use RenanDock pop-ups and silence Windows' ones"),
-    ("Yeni bildirimler dock'un üstünde RenanDock'ın kendi kartlarıyla görünür; Windows'un pop-up'ları bu uygulamalar için kapatılır ve RenanDock kapanınca geri verilir. Aramalar ve alarmlar Windows'un kendi pop-up'ında kalır. Uygulama başına seçimi aşağıdan yapın.", "New notifications appear above the dock as RenanDock's own cards; Windows' pop-ups are turned off for those apps and given back when RenanDock closes. Calls and alarms keep Windows' own pop-up. Choose per app below."),
+    ("Yeni bildirimler dock'un üstünde RenanDock'ın kendi kartlarıyla görünür; Windows'un pop-up'ları bu uygulamalar için kapatılır ve RenanDock kapanınca geri verilir. Teams, WhatsApp ve Alarmlar Windows'un kendi pop-up'ında kalır; diğer uygulamaları aşağıdaki listeden değiştirin.", "New notifications appear above the dock as RenanDock's own cards; Windows' pop-ups are turned off for those apps and given back when RenanDock closes. Teams, WhatsApp and Alarms keep Windows' own pop-up; change other apps in the list below."),
     ("Bu ayar yalnızca Dock ile \"RenanDock bildirim panelini kullan\" açıkken işe yarar.", "This setting only works while the Dock and \"Use the RenanDock notification panel\" are on."),
     ("Pop-up göster", "Show pop-up"),
     ("Yoksay", "Ignore"),

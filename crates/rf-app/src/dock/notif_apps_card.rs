@@ -22,7 +22,7 @@ use gpui_kit::*;
 use rf_win::toasts::{self, Access, banners};
 
 use super::cc_model::Words;
-use super::{notif_model, notif_popup_view, notif_state};
+use super::{notif_model, notif_popup_view};
 use crate::select_box::{Choice, select_box};
 use crate::settings::{self, NotifRule, Settings, rule_for};
 use crate::settings_view::{button, card_body, shell};
@@ -96,9 +96,12 @@ struct Seen {
     /// Friendly names by lower-case AUMID; `None` until the Start apps were looked at once.
     names: Option<HashMap<String, String>>,
     at: Option<Instant>,
+    /// The permission to read notifications as Windows said it at the last reading (this page runs in the main process, not the dock's,
+    /// so the dock's state is not at hand); `None` before the first reading.
+    access: Option<Access>,
 }
 
-static SEEN: Mutex<Seen> = Mutex::new(Seen { aumids: Vec::new(), names: None, at: None });
+static SEEN: Mutex<Seen> = Mutex::new(Seen { aumids: Vec::new(), names: None, at: None, access: None });
 static LOADING: AtomicBool = AtomicBool::new(false);
 
 fn lock() -> std::sync::MutexGuard<'static, Seen> {
@@ -118,7 +121,7 @@ pub fn poll(cx: &mut App) {
     }
     cx.spawn(async move |cx| {
         let need_names = lock().names.is_none();
-        let (aumids, names) = cx
+        let (aumids, names, access) = cx
             .background_executor()
             .spawn(async move {
                 let aumids = banners::list_aumids();
@@ -129,13 +132,15 @@ pub fn poll(cx: &mut App) {
                         .map(|apps| apps.into_iter().map(|a| (a.id.to_lowercase(), a.name)).collect::<HashMap<_, _>>())
                         .unwrap_or_default()
                 });
-                (aumids, names)
+                // (read here and not in `card`: it makes a WinRT call; `GetAccessStatus` never asks the user)
+                (aumids, names, toasts::listener::access_now())
             })
             .await;
         let changed = {
             let mut g = lock();
-            let changed = g.aumids != aumids || names.is_some();
+            let changed = g.aumids != aumids || names.is_some() || g.access != Some(access);
             g.aumids = aumids;
+            g.access = Some(access);
             if names.is_some() {
                 g.names = names;
             }
@@ -213,7 +218,7 @@ pub(crate) fn card(p: &Palette, s: &Settings, live: bool) -> Div {
 /// What the dock last saw of the permission to read notifications: when it is not granted, one line and the button to Windows' page
 /// (the bell's panel says the same, `notif_model::access_line`).
 fn access_line(p: &Palette, live: bool) -> Option<AnyElement> {
-    let a = notif_state::last_access().filter(|a| *a != Access::Granted)?;
+    let a = lock().access.filter(|a| *a != Access::Granted)?;
     let line = notif_model::access_line(a, Words::current());
     Some(
         h_flex()
