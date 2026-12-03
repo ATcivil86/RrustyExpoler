@@ -9,6 +9,8 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # (auto-release.yml dispara este na tag que acabou de criar: um push de tag com o token do Actions não dispara workflows)
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -17,6 +19,8 @@ permissions:
 
 jobs:
   release:
+    # (disparado à mão, só numa tag: de um branch publicaria um release com o nome do branch)
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     env:
       # Code signing through SignPath Foundation (see .signpath/ and the README's "Code signing policy"). It runs when the secret
