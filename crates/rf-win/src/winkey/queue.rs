@@ -30,6 +30,8 @@ const CODE_COMBO_DESKTOP: u32 = 4;
 const CODE_COMBO_SNIP: u32 = 5;
 /// Win+1 .. Win+9: this and the eight after it.
 const CODE_COMBO_APP: u32 = 6;
+/// (after the nine apps, 6 ..= 14)
+const CODE_COMBO_SEARCH: u32 = 15;
 const CODE_CHORD: u32 = 0x10;
 
 fn effect_code(e: Effect) -> u32 {
@@ -71,6 +73,7 @@ impl Posted {
             Posted::WinCombo(Combo::Desktop) => CODE_COMBO_DESKTOP,
             Posted::WinCombo(Combo::Snip) => CODE_COMBO_SNIP,
             Posted::WinCombo(Combo::App(n)) => CODE_COMBO_APP + u32::from(n.min(8)),
+            Posted::WinCombo(Combo::Search) => CODE_COMBO_SEARCH,
             Posted::Chord { effect, seq } => (u32::from(seq) << 16) | (CODE_CHORD + effect_code(effect)),
         }
     }
@@ -82,6 +85,7 @@ impl Posted {
             CODE_COMBO_EXPLORER => Some(Posted::WinCombo(Combo::Explorer)),
             CODE_COMBO_DESKTOP => Some(Posted::WinCombo(Combo::Desktop)),
             CODE_COMBO_SNIP => Some(Posted::WinCombo(Combo::Snip)),
+            CODE_COMBO_SEARCH => Some(Posted::WinCombo(Combo::Search)),
             c @ CODE_COMBO_APP..=14 => Some(Posted::WinCombo(Combo::App((c - CODE_COMBO_APP) as u8))),
             c if c >= CODE_CHORD => effect_of(c - CODE_CHORD).map(|effect| Posted::Chord { effect, seq: (v >> 16) as u16 }),
             _ => None,

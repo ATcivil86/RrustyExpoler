@@ -93,6 +93,8 @@ pub struct Shared {
     win_e_on: AtomicBool,
     /// Win+1 .. Win+9 are ours: the dock runs and stands in for Windows' taskbar, beside Explorer too (issue 91).
     digits_on: AtomicBool,
+    /// Win+S and Win+Q are ours: they open the dock's search instead of Windows' (a setting, off unless asked for).
+    search_on: AtomicBool,
     log_only: AtomicBool,
     fullscreen: AtomicBool,
     /// The clock's reading at the last heartbeat, plus one (0: never stamped).
@@ -125,6 +127,7 @@ impl Shared {
             combos_on: AtomicBool::new(false),
             win_e_on: AtomicBool::new(false),
             digits_on: AtomicBool::new(false),
+            search_on: AtomicBool::new(false),
             log_only: AtomicBool::new(log_only),
             fullscreen: AtomicBool::new(false),
             heartbeat: AtomicU64::new(0),
@@ -239,6 +242,15 @@ impl Shared {
     /// Win+1 .. Win+9 are to be taken ([`Shared::digits_on`]).
     pub fn set_digits(&self, on: bool) {
         self.digits_on.store(on, Ordering::Relaxed);
+    }
+
+    pub fn search_on(&self) -> bool {
+        self.search_on.load(Ordering::Relaxed)
+    }
+
+    /// Win+S and Win+Q are to be taken ([`Shared::search_on`]).
+    pub fn set_search(&self, on: bool) {
+        self.search_on.store(on, Ordering::Relaxed);
     }
 
     /// True when the whole layer must pass every key: the heartbeat is stale or was never made (the interface's thread is not
