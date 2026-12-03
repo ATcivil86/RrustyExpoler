@@ -1,14 +1,8 @@
 //! Which presses on the cover window may activate it. Pure.
 //!
-//! WHAT WAS CHOSEN, AND WHY. Explorer's desktop is activatable: a click on it makes it the foreground window and the other windows
-//! stay where they are, so Delete, F2 and Ctrl+C go to the icons. The research note says to keep that (no `WS_EX_NOACTIVATE`), and
-//! so does this module for the part of the window that holds icons: a press on an ICON activates the window, because the keyboard
-//! must act on the icon that was just chosen.
-//!
-//! A press on EMPTY space does not activate it (`MA_NOACTIVATE`): the press still reaches the view (it clears the selection and starts
-//! the rubber band) but the user's window keeps the foreground, so a click on the empty desktop never takes the keyboard from the
-//! program they were typing in. When the rubber band ends with icons selected the view activates the window then (the user has
-//! chosen icons by hand, and the keyboard now belongs to them): that is a call in the view, not a decision here.
+//! Explorer's desktop is activatable anywhere it is clicked (both icons and empty space), while staying directly above Explorer's
+//! desktop in the z-order: keyboard shortcuts (Ctrl+A, Ctrl+V, F5, Delete, F2, arrows, type-to-select) and mouse capture belong to the
+//! clicked desktop monitor immediately without bringing it in front of any open application window.
 
 use crate::desktop::geom::Rect;
 
@@ -32,12 +26,10 @@ impl Activation {
     }
 }
 
-/// `cursor`: the pointer in the window's client pixels. `hot`: the click areas of the icons, the same pixels. Before the view has
-/// told the window where its icons are (`hot` empty and `known` false) every press activates, as an ordinary window would: a wrong
-/// guess in that direction costs a click that takes the foreground, a wrong guess in the other would cost an icon that cannot be
-/// used from the keyboard.
-pub fn on_mouse_activate(cursor: (i32, i32), hot: &[Rect], known: bool) -> Activation {
-    if !known || hot.iter().any(|r| r.contains(cursor.0, cursor.1)) { Activation::Activate } else { Activation::NoActivate }
+/// Every press on a cover window activates it so the clicked monitor receives keyboard shortcuts (such as Ctrl+A) and reliable mouse
+/// capture while z-order keeps it below normal windows.
+pub fn on_mouse_activate(_cursor: (i32, i32), _hot: &[Rect], _known: bool) -> Activation {
+    Activation::Activate
 }
 
 #[cfg(test)]
@@ -49,24 +41,14 @@ mod tests {
         let hot = [Rect::new(10, 10, 90, 100), Rect::new(10, 110, 90, 200)];
         assert_eq!(on_mouse_activate((50, 50), &hot, true), Activation::Activate);
         assert_eq!(on_mouse_activate((50, 150), &hot, true), Activation::Activate);
-        assert_eq!(on_mouse_activate((10, 10), &hot, true), Activation::Activate, "the top-left pixel is inside");
+        assert_eq!(on_mouse_activate((10, 10), &hot, true), Activation::Activate);
     }
 
     #[test]
-    fn a_press_on_empty_space_does_not() {
+    fn a_press_on_empty_space_or_empty_desktop_also_activates_for_keyboard_and_marquee() {
         let hot = [Rect::new(10, 10, 90, 100)];
-        assert_eq!(on_mouse_activate((500, 500), &hot, true), Activation::NoActivate);
-        assert_eq!(on_mouse_activate((90, 50), &hot, true), Activation::NoActivate, "the right edge is outside");
-        assert_eq!(on_mouse_activate((50, 100), &hot, true), Activation::NoActivate, "the bottom edge is outside");
-    }
-
-    #[test]
-    fn a_desktop_with_no_icons_known_to_be_empty_never_activates() {
-        assert_eq!(on_mouse_activate((5, 5), &[], true), Activation::NoActivate);
-    }
-
-    #[test]
-    fn before_the_view_has_said_where_its_icons_are_every_press_activates() {
+        assert_eq!(on_mouse_activate((500, 500), &hot, true), Activation::Activate);
+        assert_eq!(on_mouse_activate((5, 5), &[], true), Activation::Activate);
         assert_eq!(on_mouse_activate((5, 5), &[], false), Activation::Activate);
     }
 
