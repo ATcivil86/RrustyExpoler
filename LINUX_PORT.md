@@ -14,6 +14,11 @@ Este branch (`linux`) foca na execução **100% nativa de RustyFiles no Linux**,
 - **Fundo sólido/opaco por padrão** quando materiais DWM/Mica não estão disponíveis, mantendo legibilidade no Wayland.
 - **Pasta Home do usuário logado (`/home/<usuário>`)** adicionada como item padrão no topo da barra lateral esquerda, junto com as pastas XDG (`Área de Trabalho`, `Downloads`, `Documentos`, `Imagens`, `Músicas`, `Vídeos`).
 - **Correção TLS em `addons.rs`**: configurado `ureq` com `webpki-roots` padrão (sem exigir `platform-verifier`).
+- **Reprodução nativa de áudio e vídeo no Linux (`rf-player` + `preview.rs` + `directlook`)**:
+  - Saída de áudio real via `cpal 0.18` (ALSA/PipeWire/PulseAudio) em `crates/rf-player/src/audio_out_linux.rs`, validada a 48 kHz estéreo em tempo real.
+  - Player em Rust puro (FilmCraft + `cpal`) integrado ao painel de pré-visualização (lateral, inferior e Quick Look) com renderização de quadros de vídeo direto na interface GPUI, barra de progresso/seek, retomada de posição e leitura nativa de metadados (duração, dimensões e FPS).
+- **DirectLook nativo no Linux (`directlook`)**:
+  - Removido o sufixo `.exe` nas chamadas IPC entre `rustyfiles` e `directlook` (`look/ipc.rs`, `look/app.rs`), fundo opaco garantido no Wayland (`look/mod.rs`) e compilação nativa de ambos os binários (`cargo build -p rf-app --bins`).
 
 ### Integrações nativas de sistema (`crates/rf-win`)
 - **Arquivos e Diretórios:** listagem POSIX em streaming (`listing.rs`), metadados/permissões/MIME (`fileinfo.rs`), diretórios XDG via `dirs` (`known.rs`), monitoramento em tempo real via `inotify` (`watch.rs`).
@@ -30,20 +35,16 @@ Este branch (`linux`) foca na execução **100% nativa de RustyFiles no Linux**,
 
 ## O que ainda precisa fazer (Roadmap Linux)
 
-1. **DirectLook no Linux (`directlook` binário nativo):**
-   - Compilar e testar o binário `directlook` sem o sufixo `.exe` nas chamadas IPC (`crates/rf-app/src/look/ipc.rs`).
-2. **Reprodução nativa de áudio e vídeo no Preview / DirectLook:**
-   - Substituir o stub `NullSink` em `crates/rf-player/src/audio_out.rs` por saída real via PipeWire / ALSA (`cpal` ou `rodio`) e renderização de frames de vídeo em `gpui` (ou decodificação via FFmpeg/GStreamer).
-3. **Drag-and-drop externo (Wayland / X11):**
+1. **Drag-and-drop externo (Wayland / X11):**
    - Implementar arrastar arquivos de dentro do RustyFiles para outros aplicativos Linux (`wl_data_device` / `text/uri-list`).
-4. **Integração de desktop completa:**
+2. **Integração de desktop completa:**
    - Criar arquivo `.desktop`, ícone instalado em `~/.local/share/icons`, script de instalação (`install-linux.sh`) e opção para registrar como gerenciador de arquivos padrão via `xdg-mime default rustyfiles.desktop inode/directory`.
    - Ativar ícones Freedesktop (Breeze/Papirus/Adwaita do sistema em `/usr/share/icons`) por padrão no Linux.
-5. **Limpeza de código legado e polimento de UI:**
+3. **Limpeza de código legado e polimento de UI:**
    - Ocultar nas Configurações as abas/opções exclusivas de Windows (Dock, Desktop cover, HyperGlass, Explorer theme, Velopack/ShellGuard).
    - Remover arquivos-fonte antigos exclusivos de Windows que não são mais compilados e limpar warnings de `dead_code`.
    - Testar e validar atalhos de teclado, colunas de metadados (EXIF/áudio/vídeo em Rust) e propriedades POSIX (dono/grupo/permissões `chmod` editáveis na UI).
-6. **Build otimizado e empacotamento:**
+4. **Build otimizado e empacotamento:**
    - Validar build `--release` / `--profile fast`, criar workflow GitHub Actions para Linux (`x86_64-unknown-linux-gnu`) e gerar pacotes (AppImage / tarball / `.deb`).
 
 ---
@@ -57,11 +58,11 @@ Este branch (`linux`) foca na execução **100% nativa de RustyFiles no Linux**,
 
 ### Build & Execução
 ```bash
-# Build rápido de desenvolvimento
-cargo build -p rf-app --bin rustyfiles
+# Build rápido de desenvolvimento (rustyfiles + directlook)
+cargo build -p rf-app --bins
 ./target/debug/rustyfiles
 
 # Build otimizado (recomendado para uso diário)
-cargo build --profile fast -p rf-app --bin rustyfiles
+cargo build --profile fast -p rf-app --bins
 ./target/fast/rustyfiles
 ```
