@@ -2515,4 +2515,6 @@ pub const EN: &[(&str, &str)] = &[
     ("Yerel diskler", "Local disks"),
     ("Çıkarılabilir sürücüler", "Removable drives"),
     ("Ağ sürücüleri", "Network drives"),
+    ("Yalnızca zil", "Bell only"),
+    ("Uygulamayı yoksay", "Ignore app"),
 ];

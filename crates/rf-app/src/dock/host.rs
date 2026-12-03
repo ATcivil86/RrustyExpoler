@@ -1873,6 +1873,7 @@ pub fn shutdown(cx: &mut App) {
     }
     // the pop-ups of Windows come back first of all: the session may be near its end
     super::banner_life::stop(cx);
+    super::notif_popup_view::shutdown(cx);
     super::corners::stop(cx);
     super::bin_feed::stop(cx);
     let mut host = cx.remove_global::<Host>();
@@ -2057,6 +2058,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
         // (the bell's dot: a count of the notifications, followed only with the setting on)
         super::notif_state::init(right.clone(), cx);
         super::banner_life::start(cx);
+        super::notif_popup_view::start(cx);
         super::sysstate::start(right, cx);
     }
     let dark = env.dark;
