@@ -7,7 +7,7 @@
 - Protótipo: A (cartões no centro, acima do dock, barrinha de 5 s) + botões "Só sino"/"Ignorar app" do C no hover
 - Go: 03/12/2026 16:17 por Renan (clique no card)
 - PROD: não se aplica (app desktop; release automático no merge da `main`)
-- Atualizado: 03/12/2026 16:17
+- Atualizado: 03/12/2026 17:06
 
 ## Decisões
 | Data | Decisão | Por quê | Quem decidiu |
@@ -35,11 +35,11 @@
 ## Tarefas e provas
 | # | Tarefa | Depende de | Cenário (ação → resultado) | Prova | Nível | Resultado |
 |---|---|---|---|---|---|---|
-| 1 | `rf_win::toasts::banners`: ler/gravar `ShowBanner` por AUMID, diário, restaurar; plano puro (o que calar/restaurar) com registro atrás de trait | — | 1, 7, 8, 9 | testes unitários com registro falso (CI Windows) | 4 | construída; CI em andamento; prova no Windows: não provado |
-| 2 | Regras e settings: `dock_own_popups`, `notif_rules`, exceções padrão por AUMID, ciclo de vida no dock (calar ao abrir, restaurar ao sair/stop/fim de sessão, recuperar diário) | 1 | 1, 7, 8, 9, 10, 12 | testes da regra + notebook: `reg query` antes/depois de abrir e de sair | 5 | construída; CI em andamento; prova no Windows: não provado |
-| 3 | Leitor de notificações novas: diferença de ids com os já vistos, 1ª leitura não dispara, caminho rápido sem o intervalo de 3 s; cala AUMID novo | 1, 2 | 2, 3 (tempo), 6 | testes puros + log de latência no notebook | 4/5 | construída; CI em andamento; prova no Windows: não provado |
-| 4 | Janela de pop-up (A + hover C): pilha de 3, 5 s, pausa no hover, clique abre app, X/Esc, botões de regra | 2, 3 | 3, 4, 5 | print e gravação no notebook com notificação de teste (`toast_post`/PowerShell) | 5 | construída; CI em andamento; prova no Windows: não provado |
-| 5 | Sino respeita "ignorar"; tela de configurações com a lista de apps e regras; textos tr/en | 2 | 6, 11 | testes de `dock_page` + print no notebook | 5 | construída; CI em andamento; prova no Windows: não provado |
+| 1 | `rf_win::toasts::banners`: ler/gravar `ShowBanner` por AUMID, diário, restaurar; plano puro (o que calar/restaurar) com registro atrás de trait | — | 1, 7, 8, 9 | testes unitários com registro falso (CI Windows) | 4 | construída; CI verde (testes unitários); prova no Windows: não provado |
+| 2 | Regras e settings: `dock_own_popups`, `notif_rules`, exceções padrão por AUMID, ciclo de vida no dock (calar ao abrir, restaurar ao sair/stop/fim de sessão, recuperar diário) | 1 | 1, 7, 8, 9, 10, 12 | testes da regra + notebook: `reg query` antes/depois de abrir e de sair | 5 | construída; CI verde (testes unitários); prova no Windows: não provado |
+| 3 | Leitor de notificações novas: diferença de ids com os já vistos, 1ª leitura não dispara, caminho rápido sem o intervalo de 3 s; cala AUMID novo | 1, 2 | 2, 3 (tempo), 6 | testes puros + log de latência no notebook | 4/5 | construída; CI verde (testes unitários); prova no Windows: não provado |
+| 4 | Janela de pop-up (A + hover C): pilha de 3, 5 s, pausa no hover, clique abre app, X/Esc, botões de regra | 2, 3 | 3, 4, 5 | print e gravação no notebook com notificação de teste (`toast_post`/PowerShell) | 5 | construída; CI verde (testes unitários); prova no Windows: não provado |
+| 5 | Sino respeita "ignorar"; tela de configurações com a lista de apps e regras; textos tr/en | 2 | 6, 11 | testes de `dock_page` + print no notebook | 5 | construída; CI verde (testes unitários); prova no Windows: não provado |
 
 ## Pendências e fora de escopo
 - Esc não fecha o pop-up: a janela nunca recebe teclado (não rouba foco). Saídas reais: X, clique e 5 s.
@@ -47,6 +47,8 @@
 - Lista de apps nas configurações mostra também AUMIDs de sistema (`Windows.SystemToast.*`); avaliar filtro após ver no notebook.
 - Sem blur de vidro por cartão (fundo sólido 94 %); escala 0,96 virou largura 4 % menor (GPUI sem transform).
 - Revisão Opus: 8 achados corrigidos em 15f3e7f5 (corrida no fim de sessão, acesso na página, diário corrompido, pânico, recuperação sem ilha direita, app já calado vira "só sino", acesso oscilante, exceções Vincular ao Celular/Zoom/Discord).
+- Qualidade antes do PR: 2 passadas de simplificação (ee561dd3: código morto, `put_back`/`save_remaining`, `now_ticks`); sem skill de framework para Rust/GPUI; code-review high: 2 achados corrigidos (pop-up repetido após falha de acesso; "Limpar tudo" apagava apps ignorados do Windows).
+- Code-review (nit, aberto): após uma leitura sem acesso, só a próxima leitura (nova notificação) restaura os banners; sem timer de reconferência. Avaliar no notebook.
 - Histórico guardado e agrupamento avançado (fora do 1º PR).
 
 ## Retro
