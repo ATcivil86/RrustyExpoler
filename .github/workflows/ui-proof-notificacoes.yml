@@ -17,6 +17,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       RENANDOCK_CONFIG_DIR: D:\rdcfg
       RENANDOCK_NO_DOCK: "1"
+      RUST_LOG: warn,rf_app::dock=debug,rf_win::toasts=debug
       OUT: D:\proof
     steps:
       - uses: actions/checkout@v4
@@ -71,7 +72,8 @@ jobs:
             $g.Dispose(); $bmp.Dispose()
             "shot $name ($($b.Width)x$($b.Height))"
           }
-          function Reg($name) { reg query $key /s /v ShowBanner > "$env:OUT\reg-$name.txt" 2>&1; "reg $name" }
+          # (não "Reg": a função esconderia o reg.exe e chamaria a si mesma)
+          function Snap($name) { reg.exe query $key /s > "$env:OUT\reg-$name.txt" 2>&1; "reg $name" }
           function Toast($title, $body) {
             [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
             $x = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
@@ -94,7 +96,7 @@ jobs:
           # o PowerShell já notificou uma vez (a chave dele existe antes de o dock abrir)
           Toast 'Aquecimento' 'primeira notificação do PowerShell'; Start-Sleep 3
           Shot '00-pop-up-do-windows'
-          Reg '1-antes'
+          Snap '1-antes'
 
           @"
           language = "pt-BR"
@@ -104,30 +106,44 @@ jobs:
 
           $d = Dock; Start-Sleep 15
           Shot '01-dock-ligado'
-          Reg '2-ligado'
+          Snap '2-ligado'
           Copy-Item "$env:RENANDOCK_CONFIG_DIR\banners.json" "$env:OUT\banners-ligado.json" -ErrorAction SilentlyContinue
 
-          Toast 'Reunião às 14h' 'Pauta em anexo. Confirme presença.'; Start-Sleep 2
+          # espera uma janela nova do dock (o cartão) por até $secs s; devolve o retângulo
+          function Wait-Card($p, $base, $secs) {
+            $end = (Get-Date).AddSeconds($secs)
+            while ((Get-Date) -lt $end) {
+              $new = [W]::Rects($p.Id) | Where-Object { $base -notcontains ($_ -join ',') }
+              if ($new) { "cartão em $((Get-Date).ToString('HH:mm:ss.fff')): $(($new | % { $_ -join ',' }) -join ' ')" | Write-Host; return ,($new | Select-Object -First 1) }
+              Start-Sleep -Milliseconds 200
+            }
+            Write-Host "nenhum cartão em $secs s"; $null
+          }
+          $base = Windows $d
+          Toast 'Reunião às 14h' 'Pauta em anexo. Confirme presença.'
+          $c = Wait-Card $d $base 10
+          Start-Sleep -Milliseconds 600
           Shot '02-cartao-simples'
-          "janelas: $(Windows $d)"
-          Start-Sleep 6
-          Shot '03-cartao-sumiu'
-
-          Toast 'Mensagem 1' 'Primeira de três'; Start-Sleep 1
-          Toast 'Mensagem 2' 'Segunda de três'; Start-Sleep 1
-          Toast 'Mensagem 3' 'Terceira de três'; Start-Sleep 1
-          Shot '04-cartoes-empilhados'
-          $rects = [W]::Rects($d.Id)
-          "janelas: $(Windows $d)"
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          # o cartão: a janela do dock mais próxima de 360 px de largura e que não encosta no pé da tela
-          $card = $rects | Where-Object { ($_[2] - $_[0]) -ge 250 -and ($_[2] - $_[0]) -le 700 -and $_[3] -lt ($b.Height - 20) } | Select-Object -First 1
-          if ($card) { [W]::SetCursorPos([int](($card[0] + $card[2]) / 2), [int]($card[3] - 40)) | Out-Null }
-          else { [W]::SetCursorPos([int]($b.Width / 2), [int]($b.Height - 160)) | Out-Null }
           Start-Sleep 7
-          Shot '05-mouse-em-cima-depois-de-7s'
-          [W]::SetCursorPos(5, 5) | Out-Null; Start-Sleep 7
-          Shot '06-mouse-fora'
+          Shot '03-cartao-sumiu'
+          "janelas: $(Windows $d)"
+
+          $base = Windows $d
+          Toast 'Mensagem 1' 'Primeira de três'
+          $c = Wait-Card $d $base 10
+          Toast 'Mensagem 2' 'Segunda de três'; Start-Sleep -Milliseconds 700
+          Toast 'Mensagem 3' 'Terceira de três'; Start-Sleep -Milliseconds 1500
+          Shot '04-cartoes-empilhados'
+          "janelas: $(Windows $d)"
+          $r = [W]::Rects($d.Id) | Where-Object { $base -notcontains ($_ -join ',') } | Select-Object -First 1
+          if ($r) {
+            [W]::SetCursorPos([int](($r[0] + $r[2]) / 2), [int](($r[1] + $r[3]) / 2)) | Out-Null
+            Start-Sleep 8
+            Shot '05-mouse-em-cima-depois-de-8s'
+            [W]::SetCursorPos(5, 5) | Out-Null; Start-Sleep 8
+            Shot '06-mouse-fora-depois-de-8s'
+          }
+          & $probe > "$env:OUT\toasts-probe-depois.txt" 2>&1
 
           # Configurações > Dock (outro processo, o app principal)
           $s = Start-Process $exe -ArgumentList '--settings=dock' -NoNewWindow -PassThru -RedirectStandardError "$env:OUT\settings.log"
@@ -136,17 +152,17 @@ jobs:
           Stop-Process -Id $s.Id -Force -ErrorAction SilentlyContinue
 
           Stop-Dock
-          Reg '3-depois-de-sair'
+          Snap '3-depois-de-sair'
           "banners.json depois de sair: $(Test-Path "$env:RENANDOCK_CONFIG_DIR\banners.json")"
 
           # processo morto com tudo calado: na próxima abertura volta e cala de novo; ao sair, volta ao original
           $d = Dock; Start-Sleep 12
           Stop-Process -Id $d.Id -Force; Start-Sleep 2
-          Reg '4-processo-morto'
+          Snap '4-processo-morto'
           $d = Dock; Start-Sleep 12
-          Reg '5-reaberto'
+          Snap '5-reaberto'
           Stop-Dock
-          Reg '6-final'
+          Snap '6-final'
           Copy-Item "$env:RENANDOCK_CONFIG_DIR\*" $env:OUT -Recurse -Force -ErrorAction SilentlyContinue
 
           foreach ($n in '3-depois-de-sair', '6-final') {
