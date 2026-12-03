@@ -907,5 +907,6 @@
 "just now": "Току-що",
 "{n} min ago": "преди {n} мин",
 "{n} h ago": "преди {n} ч",
-"{n} d ago": "преди {n} дни"
+"{n} d ago": "преди {n} дни",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Някои мишки (например Logitech MX Master) изпращат събития за плъзгане вместо необработени събития от страничните бутони. Ако страничните бутони не работят, включете тази опция."
 }

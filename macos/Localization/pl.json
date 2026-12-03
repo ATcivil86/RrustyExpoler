@@ -908,5 +908,6 @@
 "just now": "Przed chwilą",
 "{n} min ago": "{n} min temu",
 "{n} h ago": "{n} godz. temu",
-"{n} d ago": "{n} dni temu"
+"{n} d ago": "{n} dni temu",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Niektóre myszy (np. Logitech MX Master) wysyłają zdarzenia gestów przesunięcia zamiast surowych zdarzeń przycisków bocznych. Jeśli przyciski boczne nie działają, włącz tę opcję."
 }

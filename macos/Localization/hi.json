@@ -907,5 +907,6 @@
 "just now": "अभी-अभी",
 "{n} min ago": "{n} मि. पहले",
 "{n} h ago": "{n} घं. पहले",
-"{n} d ago": "{n} दिन पहले"
+"{n} d ago": "{n} दिन पहले",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "कुछ माउस (जैसे Logitech MX Master) साइड बटन के मूल इवेंट के बजाय स्वाइप इवेंट भेजते हैं। यदि साइड बटन काम नहीं करते हैं, तो यह विकल्प चालू करें।"
 }

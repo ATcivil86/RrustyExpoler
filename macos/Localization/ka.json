@@ -907,5 +907,6 @@
 "just now": "ახლახან",
 "{n} min ago": "{n} წთ წინ",
 "{n} h ago": "{n} სთ წინ",
-"{n} d ago": "{n} დღის წინ"
+"{n} d ago": "{n} დღის წინ",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "ზოგიერთი მაუსი (მაგალითად, Logitech MX Master) გვერდითი ღილაკების დაუმუშავებელი მოვლენების ნაცვლად გადასმის მოვლენებს აგზავნის. თუ გვერდითი ღილაკები არ მუშაობს, ჩართეთ ეს პარამეტრი."
 }

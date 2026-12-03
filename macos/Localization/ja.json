@@ -907,5 +907,6 @@
 "just now": "たった今",
 "{n} min ago": "{n} 分前",
 "{n} h ago": "{n} 時間前",
-"{n} d ago": "{n} 日前"
+"{n} d ago": "{n} 日前",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "一部のマウス（Logitech MX Master など）は、サイドボタンの入力をスワイプイベントとして送信します。サイドボタンが動作しない場合は、このオプションをオンにしてください。"
 }

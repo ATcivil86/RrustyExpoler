@@ -907,5 +907,6 @@
 "just now": "Только что",
 "{n} min ago": "{n} мин назад",
 "{n} h ago": "{n} ч назад",
-"{n} d ago": "{n} дн. назад"
+"{n} d ago": "{n} дн. назад",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Некоторые мыши (например, Logitech MX Master) отправляют события смахивания вместо исходных событий боковых кнопок. Если боковые кнопки не работают, включите эту опцию."
 }

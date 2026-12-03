@@ -907,5 +907,6 @@
 "just now": "Tikko",
 "{n} min ago": "{n} min atpakaļ",
 "{n} h ago": "{n} h atpakaļ",
-"{n} d ago": "{n} dienas atpakaļ"
+"{n} d ago": "{n} dienas atpakaļ",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Dažas peles (piemēram, Logitech MX Master) neapstrādātu sānu pogu notikumu vietā nosūta vilkšanas žestu notikumus. Ja sānu pogas nedarbojas, ieslēdziet šo opciju."
 }

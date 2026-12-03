@@ -907,5 +907,6 @@
 "just now": "Vừa xong",
 "{n} min ago": "{n} phút trước",
 "{n} h ago": "{n} giờ trước",
-"{n} d ago": "{n} ngày trước"
+"{n} d ago": "{n} ngày trước",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Một số chuột (như Logitech MX Master) gửi sự kiện vuốt thay vì sự kiện gốc của nút bên. Nếu nút bên không hoạt động, hãy bật tùy chọn này."
 }

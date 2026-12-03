@@ -907,5 +907,6 @@
 "just now": "Ką tik",
 "{n} min ago": "{n} min. atgal",
 "{n} h ago": "{n} val. atgal",
-"{n} d ago": "{n} dienų atgal"
+"{n} d ago": "{n} dienų atgal",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Kai kurios pelės (pvz., „Logitech MX Master“) vietoj neapdorotų šoninių mygtukų įvykių siunčia braukimo įvykius. Jei šoniniai mygtukai neveikia, įjunkite šią parinktį."
 }

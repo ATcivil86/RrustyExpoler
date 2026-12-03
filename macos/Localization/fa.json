@@ -907,5 +907,6 @@
 "just now": "همین الان",
 "{n} min ago": "{n} دقیقه پیش",
 "{n} h ago": "{n} ساعت پیش",
-"{n} d ago": "{n} روز پیش"
+"{n} d ago": "{n} روز پیش",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "بعضی ماوس‌ها (مانند Logitech MX Master) به‌جای رویدادهای خام دکمه‌های کناری، رویدادهای کشیدن ارسال می‌کنند. اگر دکمه‌های کناری کار نمی‌کنند، این گزینه را روشن کنید."
 }

@@ -908,5 +908,6 @@
 "just now": "az önce",
 "{n} min ago": "{n} dakika önce",
 "{n} h ago": "{n} saat önce",
-"{n} d ago": "{n} gün önce"
+"{n} d ago": "{n} gün önce",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Bazı fareler (Logitech MX Master gibi) ham yan düğme olayları yerine kaydırma olayları gönderir. Yan düğmeler çalışmıyorsa bu seçeneği açın."
 }

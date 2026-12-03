@@ -907,5 +907,6 @@
 "just now": "الآن",
 "{n} min ago": "منذ {n} دقيقة",
 "{n} h ago": "منذ {n} ساعة",
-"{n} d ago": "منذ {n} يوم"
+"{n} d ago": "منذ {n} يوم",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "ترسل بعض أجهزة الماوس (مثل Logitech MX Master) أحداث السحب بدلاً من أحداث الأزرار الجانبية الأصلية. فعّل هذا الخيار إذا لم تعمل الأزرار الجانبية."
 }

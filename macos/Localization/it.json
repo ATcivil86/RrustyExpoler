@@ -907,5 +907,6 @@
 "just now": "Adesso",
 "{n} min ago": "{n} min fa",
 "{n} h ago": "{n} h fa",
-"{n} d ago": "{n} giorni fa"
+"{n} d ago": "{n} giorni fa",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Alcuni mouse (come Logitech MX Master) inviano eventi di scorrimento invece degli eventi originali dei pulsanti laterali. Se i pulsanti laterali non funzionano, attiva questa opzione."
 }

@@ -907,5 +907,6 @@
 "just now": "இப்போதுதான்",
 "{n} min ago": "{n} நிமி முன்",
 "{n} h ago": "{n} மணி முன்",
-"{n} d ago": "{n} நாள் முன்"
+"{n} d ago": "{n} நாள் முன்",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "சில மவுஸ்கள் (Logitech MX Master போன்றவை) பக்கப் பொத்தான்களின் நேரடி நிகழ்வுகளுக்குப் பதிலாக ஸ்வைப் நிகழ்வுகளை அனுப்புகின்றன. பக்கப் பொத்தான்கள் செயல்படவில்லை என்றால், இந்த விருப்பத்தை இயக்கவும்."
 }

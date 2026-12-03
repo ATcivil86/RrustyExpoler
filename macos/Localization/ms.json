@@ -907,5 +907,6 @@
 "just now": "Baru sahaja",
 "{n} min ago": "{n} min lalu",
 "{n} h ago": "{n} j lalu",
-"{n} d ago": "{n} hari lalu"
+"{n} d ago": "{n} hari lalu",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Sesetengah tetikus (seperti Logitech MX Master) menghantar peristiwa leretan dan bukannya peristiwa asal butang sisi. Jika butang sisi tidak berfungsi, hidupkan pilihan ini."
 }

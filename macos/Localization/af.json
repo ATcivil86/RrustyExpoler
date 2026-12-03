@@ -907,5 +907,6 @@
 "just now": "Sopas",
 "{n} min ago": "{n} min gelede",
 "{n} h ago": "{n} u gelede",
-"{n} d ago": "{n} dae gelede"
+"{n} d ago": "{n} dae gelede",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Sommige muise (soos Logitech MX Master) stuur swiepgebeurtenisse in plaas van rou syknoppiegebeurtenisse. Skakel dié opsie aan as jou syknoppies nie werk nie."
 }

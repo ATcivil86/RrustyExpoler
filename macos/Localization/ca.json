@@ -907,5 +907,6 @@
 "just now": "Ara mateix",
 "{n} min ago": "fa {n} min",
 "{n} h ago": "fa {n} h",
-"{n} d ago": "fa {n} dies"
+"{n} d ago": "fa {n} dies",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Alguns ratolins (com el Logitech MX Master) envien esdeveniments de lliscament en lloc dels esdeveniments originals dels botons laterals. Si els botons laterals no funcionen, activeu aquesta opció."
 }

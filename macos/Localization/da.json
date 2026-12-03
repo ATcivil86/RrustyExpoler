@@ -907,5 +907,6 @@
 "just now": "Lige nu",
 "{n} min ago": "{n} min siden",
 "{n} h ago": "{n} t siden",
-"{n} d ago": "{n} dage siden"
+"{n} d ago": "{n} dage siden",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Nogle mus (f.eks. Logitech MX Master) sender strygehændelser i stedet for rå hændelser fra sideknapperne. Slå denne indstilling til, hvis sideknapperne ikke virker."
 }

@@ -907,5 +907,6 @@
 "just now": "Հենց նոր",
 "{n} min ago": "{n} ր առաջ",
 "{n} h ago": "{n} ժ առաջ",
-"{n} d ago": "{n} օր առաջ"
+"{n} d ago": "{n} օր առաջ",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Որոշ մկներ (օրինակ՝ Logitech MX Master-ը) կողային կոճակների չմշակված իրադարձությունների փոխարեն ուղարկում են սահեցման իրադարձություններ։ Եթե կողային կոճակները չեն աշխատում, միացրեք այս ընտրանքը։"
 }

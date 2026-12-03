@@ -907,5 +907,6 @@
 "just now": "Управо сада",
 "{n} min ago": "{n} мин раније",
 "{n} h ago": "{n} ч раније",
-"{n} d ago": "{n} дана раније"
+"{n} d ago": "{n} дана раније",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Неки мишеви (попут Logitech MX Master) шаљу догађаје превлачења уместо изворних догађаја бочних тастера. Ако бочни тастери не раде, укључите ову опцију."
 }

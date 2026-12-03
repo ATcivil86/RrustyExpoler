@@ -907,5 +907,6 @@
 "just now": "Zojuist",
 "{n} min ago": "{n} min geleden",
 "{n} h ago": "{n} u geleden",
-"{n} d ago": "{n} dagen geleden"
+"{n} d ago": "{n} dagen geleden",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Sommige muizen (zoals de Logitech MX Master) sturen veeggebeurtenissen in plaats van onbewerkte gebeurtenissen van de zijknoppen. Schakel deze optie in als de zijknoppen niet werken."
 }

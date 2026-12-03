@@ -907,5 +907,6 @@
 "just now": "방금",
 "{n} min ago": "{n}분 전",
 "{n} h ago": "{n}시간 전",
-"{n} d ago": "{n}일 전"
+"{n} d ago": "{n}일 전",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "일부 마우스(예: Logitech MX Master)는 측면 버튼의 원시 이벤트 대신 스와이프 이벤트를 보냅니다. 측면 버튼이 작동하지 않으면 이 옵션을 켜세요."
 }

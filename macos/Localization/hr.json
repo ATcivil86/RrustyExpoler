@@ -907,5 +907,6 @@
 "just now": "Upravo sada",
 "{n} min ago": "prije {n} min",
 "{n} h ago": "prije {n} h",
-"{n} d ago": "prije {n} dana"
+"{n} d ago": "prije {n} dana",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Neki miševi (poput Logitech MX Mastera) šalju događaje povlačenja umjesto izvornih događaja bočnih tipki. Ako bočne tipke ne rade, uključite ovu opciju."
 }

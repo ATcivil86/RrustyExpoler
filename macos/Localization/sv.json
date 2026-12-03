@@ -907,5 +907,6 @@
 "just now": "Alldeles nyss",
 "{n} min ago": "{n} min sedan",
 "{n} h ago": "{n} t sedan",
-"{n} d ago": "{n} dagar sedan"
+"{n} d ago": "{n} dagar sedan",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Vissa möss (till exempel Logitech MX Master) skickar svephändelser i stället för råa sidoknappshändelser. Aktivera det här alternativet om sidoknapparna inte fungerar."
 }

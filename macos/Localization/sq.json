@@ -907,5 +907,6 @@
 "just now": "Pikërisht tani",
 "{n} min ago": "{n} min më parë",
 "{n} h ago": "{n} o më parë",
-"{n} d ago": "{n} ditë më parë"
+"{n} d ago": "{n} ditë më parë",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Disa mausë (si Logitech MX Master) dërgojnë ngjarje rrëshqitjeje në vend të ngjarjeve origjinale të butonave anësorë. Nëse butonat anësorë nuk funksionojnë, aktivizojeni këtë mundësi."
 }

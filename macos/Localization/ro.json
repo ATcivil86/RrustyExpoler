@@ -907,5 +907,6 @@
 "just now": "Chiar acum",
 "{n} min ago": "{n} min în urmă",
 "{n} h ago": "{n} h în urmă",
-"{n} d ago": "{n} zile în urmă"
+"{n} d ago": "{n} zile în urmă",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Unele mouse-uri (cum ar fi Logitech MX Master) trimit evenimente de glisare în locul evenimentelor brute ale butoanelor laterale. Dacă butoanele laterale nu funcționează, activați această opțiune."
 }

@@ -907,5 +907,6 @@
 "just now": "Μόλις τώρα",
 "{n} min ago": "πριν από {n} λεπ.",
 "{n} h ago": "πριν από {n} ώρ.",
-"{n} d ago": "πριν από {n} ημέρες"
+"{n} d ago": "πριν από {n} ημέρες",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Ορισμένα ποντίκια (όπως το Logitech MX Master) στέλνουν συμβάντα σάρωσης αντί για τα αρχικά συμβάντα των πλευρικών κουμπιών. Αν τα πλευρικά κουμπιά δεν λειτουργούν, ενεργοποιήστε αυτήν την επιλογή."
 }

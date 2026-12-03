@@ -907,5 +907,6 @@
 "just now": "À l'instant",
 "{n} min ago": "il y a {n} min",
 "{n} h ago": "il y a {n} h",
-"{n} d ago": "il y a {n} jours"
+"{n} d ago": "il y a {n} jours",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Certaines souris (comme la Logitech MX Master) envoient des événements de balayage plutôt que les événements bruts des boutons latéraux. Si les boutons latéraux ne fonctionnent pas, activez cette option."
 }

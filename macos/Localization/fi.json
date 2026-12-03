@@ -907,5 +907,6 @@
 "just now": "Juuri nyt",
 "{n} min ago": "{n} min sitten",
 "{n} h ago": "{n} t sitten",
-"{n} d ago": "{n} päivää sitten"
+"{n} d ago": "{n} päivää sitten",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Jotkin hiiret (kuten Logitech MX Master) lähettävät pyyhkäisytapahtumia sivupainikkeiden raakatapahtumien sijaan. Ota tämä asetus käyttöön, jos sivupainikkeet eivät toimi."
 }

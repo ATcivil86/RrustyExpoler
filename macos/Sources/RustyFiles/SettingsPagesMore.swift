@@ -447,8 +447,9 @@ extension SettingsContent {
                 icon: "keyboard",
                 control: .buttons([(String(localized: "Reset all"), { Shortcuts.overrides = [:] })])),
             .card(
-                title: String(localized: "Enable macOS swipe navigation"),
-                detail: String(localized: "Swipe horizontally to go back or forward. Raw mouse side buttons and custom swipe shortcuts still work when this is off."),
+                title: String(localized: "Swipe to go back and forward"),
+                detail: String(localized: "Two fingers left or right on the trackpad, as in Finder. Follows Trackpad › Swipe between pages in System Settings.")
+                    + "\n" + String(localized: "Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option."),
                 icon: "move-horizontal",
                 control: .toggle(get: { AppSettings.swipeNavigation }, set: { AppSettings.swipeNavigation = $0 })),
         ] + rows

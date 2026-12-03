@@ -907,5 +907,6 @@
 "just now": "เมื่อครู่",
 "{n} min ago": "{n} นาทีที่แล้ว",
 "{n} h ago": "{n} ชม.ที่แล้ว",
-"{n} d ago": "{n} วันที่แล้ว"
+"{n} d ago": "{n} วันที่แล้ว",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "เมาส์บางรุ่น (เช่น Logitech MX Master) ส่งเหตุการณ์การปัดแทนเหตุการณ์ดิบจากปุ่มด้านข้าง หากปุ่มด้านข้างไม่ทำงาน ให้เปิดตัวเลือกนี้"
 }

@@ -907,5 +907,6 @@
 "just now": "Ngayon lang",
 "{n} min ago": "{n} min ang nakalipas",
 "{n} h ago": "{n} h ang nakalipas",
-"{n} d ago": "{n} araw ang nakalipas"
+"{n} d ago": "{n} araw ang nakalipas",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "May ilang mouse (gaya ng Logitech MX Master) na nagpapadala ng mga swipe event sa halip na mga direktang event mula sa mga side button. Kung hindi gumagana ang mga side button, i-on ang opsyong ito."
 }
