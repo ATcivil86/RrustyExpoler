@@ -201,20 +201,10 @@ fn sync_now(cx: &mut App) {
 
 /// The window, made now if it was not. `None` when it cannot be made.
 fn ensure_window(cx: &mut App) -> Option<WindowHandle<PopupView>> {
-    if let Some(m) = cx.try_global::<PopupHost>().and_then(|h| h.made.as_ref()) {
-        return Some(m.handle);
-    }
     let (scale, _, glass) = popup_win::anchor_basis(cx)?;
     let display = cx.primary_display().map(|d| d.id());
     let handle = popup_win::open_hidden(window_size(1), display, glass, scale, on_window_close, |_, cx| PopupView::new(cx), cx)?;
-    let hwnd = handle
-        .update(cx, |v, window, _| {
-            let h = crate::look::window::hwnd_of(window);
-            v.hwnd = h;
-            h
-        })
-        .ok()
-        .filter(|h| *h != 0)?;
+    let hwnd = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).ok().filter(|h| *h != 0)?;
     // never activated, no frame: what is drawn is all there is (the same styling as the hover preview)
     if let Err(e) = island::make_popup(hwnd) {
         log::warn!("dock: the notification pop-up window could not be styled: {e:#}");
@@ -290,7 +280,6 @@ impl Slot {
 }
 
 pub struct PopupView {
-    hwnd: isize,
     slots: Vec<Slot>,
     /// The window's place on the screen, device px (to read the pointer against).
     rect: Rect,
@@ -305,7 +294,7 @@ pub struct PopupView {
 
 impl PopupView {
     fn new(cx: &mut Context<Self>) -> Self {
-        PopupView { hwnd: 0, slots: Vec::new(), rect: Rect::default(), paused: false, hover: None, icons: IconCache::default(), focus: cx.focus_handle(), ticker: None }
+        PopupView { slots: Vec::new(), rect: Rect::default(), paused: false, hover: None, icons: IconCache::default(), focus: cx.focus_handle(), ticker: None }
     }
 
     /// The queue's newest items (at most [`MAX_SHOWN`]) are the cards: new ones come in, ones that are gone fade out.

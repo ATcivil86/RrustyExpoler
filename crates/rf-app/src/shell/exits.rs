@@ -101,11 +101,9 @@ pub fn after_run() {
     if crate::background::DOCK_PROCESS.load(std::sync::atomic::Ordering::Relaxed) {
         // (the catch-all end too: a pop-up banner switched off by the dock never outlives it)
         rf_win::toasts::banners::restore_armed();
-    }
-    if crate::background::DOCK_PROCESS.load(std::sync::atomic::Ordering::Relaxed)
-        && let Some(l) = catch_all_line(WRITTEN.load(std::sync::atomic::Ordering::Relaxed))
-    {
-        log::warn!("{l}");
+        if let Some(l) = catch_all_line(WRITTEN.load(std::sync::atomic::Ordering::Relaxed)) {
+            log::warn!("{l}");
+        }
     }
 }
 

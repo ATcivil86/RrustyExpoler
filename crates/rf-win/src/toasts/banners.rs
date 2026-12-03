@@ -241,6 +241,25 @@ pub fn silence_report_with<S: BannerStore, A: AsRef<str>, E: AsRef<str>>(store: 
     Report { written: todo.into_iter().filter(|a| store.set(a, 0)).count(), already_off }
 }
 
+/// Puts one program back to what the journal says it was (`None`: the value is deleted). `true` when it is done.
+fn put_back<S: BannerStore>(store: &S, e: &Entry) -> bool {
+    match e.before {
+        Some(v) => store.set(&e.aumid, v),
+        None => store.delete(&e.aumid),
+    }
+}
+
+/// What is left to restore goes back to the journal; with nothing left the journal is deleted.
+fn save_remaining(journal: &Path, left: &[Entry]) {
+    if left.is_empty() {
+        if let Err(e) = std::fs::remove_file(journal) {
+            log::warn!("banners: removing the journal failed: {e}");
+        }
+    } else if let Err(e) = write_journal(journal, left) {
+        log::warn!("banners: rewriting the journal failed: {e}");
+    }
+}
+
 /// Puts every program in the journal back to its old value and deletes the journal. What could not be put back stays in the journal
 /// for the next try. Returns how many were restored.
 pub fn restore_all_with<S: BannerStore>(store: &S, journal: &Path) -> usize {
@@ -255,23 +274,13 @@ pub fn restore_all_with<S: BannerStore>(store: &S, journal: &Path) -> usize {
     let mut left = Vec::new();
     let mut done = 0;
     for e in entries {
-        let ok = match e.before {
-            Some(v) => store.set(&e.aumid, v),
-            None => store.delete(&e.aumid),
-        };
-        if ok {
+        if put_back(store, &e) {
             done += 1;
         } else {
             left.push(e);
         }
     }
-    if left.is_empty() {
-        if let Err(e) = std::fs::remove_file(journal) {
-            log::warn!("banners: removing the journal failed: {e}");
-        }
-    } else if let Err(e) = write_journal(journal, &left) {
-        log::warn!("banners: rewriting the journal failed: {e}");
-    }
+    save_remaining(journal, &left);
     done
 }
 
@@ -296,21 +305,11 @@ pub fn restore_one_with<S: BannerStore>(store: &S, journal: &Path, aumid: &str) 
         Journal::Entries(v) => v,
     };
     let Some(i) = entries.iter().position(|e| same(&e.aumid, aumid)) else { return false };
-    let ok = match entries[i].before {
-        Some(v) => store.set(&entries[i].aumid, v),
-        None => store.delete(&entries[i].aumid),
-    };
-    if !ok {
+    if !put_back(store, &entries[i]) {
         return false;
     }
     entries.remove(i);
-    if entries.is_empty() {
-        if let Err(e) = std::fs::remove_file(journal) {
-            log::warn!("banners: removing the journal failed: {e}");
-        }
-    } else if let Err(e) = write_journal(journal, &entries) {
-        log::warn!("banners: rewriting the journal failed: {e}");
-    }
+    save_remaining(journal, &entries);
     true
 }
 
@@ -399,11 +398,6 @@ pub fn journal_path(dir: &Path) -> PathBuf {
 /// The AUMIDs Windows has a notification setting for.
 pub fn list_aumids() -> Vec<String> {
     RegistryStore.list()
-}
-
-/// `ShowBanner` of one program (`None`: absent, Windows shows the banner).
-pub fn show_banner(aumid: &str) -> Option<u32> {
-    RegistryStore.get(aumid)
 }
 
 /// The programs whose own pop-up stays (spec, scenario 7): Teams, WhatsApp, Zoom, Discord, Phone Link (calls), the clock and alarms, and the dock itself (its Ferry

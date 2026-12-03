@@ -2812,8 +2812,6 @@ dock_own_notifications = 3
         assert!(wrong.dock_own_calendar && wrong.dock_own_notifications, "wrong values fall back to the default");
     }
 
-    /// The weather from the PC's position is a mode nobody gets without asking: off by default, off for a file from before it, and a
-    /// wrong value costs nothing.
     #[test]
     fn popups_are_off_by_default_and_rules_round_trip_in_lowercase() {
         use super::{NotifRule, rule_for};
@@ -2844,6 +2842,8 @@ dock_own_notifications = 3
         assert_eq!(rule_for(&r, "MSTeams_8wekyb3d8bbwe!MSTeams"), NotifRule::Show, "a saved rule beats the default exception");
     }
 
+    /// The weather from the PC's position is a mode nobody gets without asking: off by default, off for a file from before it, and a
+    /// wrong value costs nothing.
     #[test]
     fn the_weather_from_the_position_is_off_unless_asked_for() {
         assert!(!Settings::default().dock_weather_location);

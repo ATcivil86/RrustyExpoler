@@ -587,17 +587,19 @@ pub fn unix_from_ticks(ticks: i64) -> i64 {
 
 /// Now, seconds since 1970 (UTC).
 pub fn now_unix() -> i64 {
+    unix_from_ticks(now_ticks())
+}
+
+/// Now as a Windows tick count (100 ns since 1601).
+fn now_ticks() -> i64 {
     use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
     let ft = unsafe { GetSystemTimeAsFileTime() };
-    unix_from_ticks((i64::from(ft.dwHighDateTime) << 32) | i64::from(ft.dwLowDateTime))
+    (i64::from(ft.dwHighDateTime) << 32) | i64::from(ft.dwLowDateTime)
 }
 
 /// Now, milliseconds since 1970 (UTC): for the latency log.
 pub fn now_unix_ms() -> i64 {
-    use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
-    let ft = unsafe { GetSystemTimeAsFileTime() };
-    let ticks = (i64::from(ft.dwHighDateTime) << 32) | i64::from(ft.dwLowDateTime);
-    ticks.div_euclid(10_000) - EPOCH_GAP_SECS * 1000
+    now_ticks().div_euclid(10_000) - EPOCH_GAP_SECS * 1000
 }
 
 /// The local date and time of a moment (the user's time zone at that moment, daylight saving included).

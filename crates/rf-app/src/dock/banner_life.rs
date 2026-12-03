@@ -127,7 +127,7 @@ static STOPPED: AtomicBool = AtomicBool::new(false);
 
 /// FIRST thing at the dock's start, with or without the right island: arms the end-of-session restore and puts back what a crash left.
 /// Called once from `host::run`, before [`start`].
-pub fn recover(_cx: &mut App) {
+pub fn recover() {
     let Some(dir) = crate::settings::app_dir() else { return };
     banners::arm(&dir);
     // synchronous on purpose: it is a file check and, only after a crash, a few registry writes; it must come before the first silence
