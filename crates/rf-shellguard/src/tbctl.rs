@@ -50,6 +50,10 @@ pub const RESTORE_RETRY_LIMIT: u32 = 12;
 pub const EDGE_DOCK_WAIT_MS: u64 = 3_000;
 /// Waits before the next try to take the edge after one that failed (the state file, or a dock that did not let go).
 pub const EDGE_RETRY_MS: [u64; 3] = [5_000, 15_000, 60_000];
+/// Explorer taking a held work area back sooner than this after our last set is a fight (answered with growing pauses); later than
+/// this it is a single recompute of its own (a panel of the dock opened over a maximised window, a flyout, a theme change) and is
+/// answered at once, with the pauses started over. The tests' fight retakes every second.
+pub const FIGHT_MS: u64 = 1_500;
 
 /// What the controller needs from the outside. Every method is cheap to fake; the real ones are in `rf-win`.
 pub trait HideWorld {
@@ -158,6 +162,9 @@ pub struct Controller {
     held: Vec<(String, [i32; 4])>,
     /// The "set too often" warning was written for the present stretch of refusals (it is said once, not every second).
     throttle_said: bool,
+    /// When this controller last set a work area, until Explorer is first seen to have taken one back after it (then it is used up:
+    /// the timer's later looks at the same taken-back area are not new retakes). Tells a fight from a single recompute (`FIGHT_MS`).
+    last_set_ms: Option<u64>,
     /// The dock changed its band and the work area has not followed yet. A set that follows the dock's own word is not held back by
     /// the throttle (which is there against Explorer taking the work area back), and does not use up one of its slots.
     band_owed: bool,
@@ -202,6 +209,7 @@ impl Controller {
             throttle: Backoff::new(2_000, 60_000),
             held: Vec::new(),
             throttle_said: false,
+            last_set_ms: None,
             band_owed: false,
             band_px: None,
             position: tbwork::DockEdge::Bottom,
@@ -790,6 +798,12 @@ impl Controller {
         let band_changed = std::mem::take(&mut self.band_owed);
         // A changing dock band is exempt only when Explorer has not also reset a previously held work area.
         let explorer_reset = changes.iter().any(|c| self.held.iter().any(|(id, rect)| *id == c.id && *rect != c.from));
+        // A retake long after our last set is no fight: the pauses start over and it is answered now. Without this, a dock panel opened
+        // every few seconds over a maximised window used up the slots, and the timer's own looks kept the pauses growing to a minute,
+        // with the maximised window over the dock all that time.
+        if explorer_reset && let Some(set_at) = self.last_set_ms.take() && now.saturating_sub(set_at) >= FIGHT_MS {
+            self.throttle.reset();
+        }
         if !(band_changed && !explorer_reset) && !self.throttle.allow(now) {
             if !self.throttle_said {
                 self.throttle_said = true;
@@ -803,6 +817,7 @@ impl Controller {
                 Ok(()) => {
                     self.held.retain(|(id, _)| *id != c.id);
                     self.held.push((c.id.clone(), c.to));
+                    self.last_set_ms = Some(now);
                 }
                 Err(e) => w.warn(&format!("taskbar: a work area could not be set: {e}")),
             }
