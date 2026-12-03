@@ -49,7 +49,7 @@ jobs:
         shell: bash
         run: cargo fetch --locked --offline || cargo fetch --locked
       - name: Save the crates.io index
-        if: github.ref == 'refs/heads/main' && steps.index.outputs.cache-hit != 'true'
+        if: steps.index.outputs.cache-hit != 'true'  # TEMPORÁRIO: medir no branch
         uses: actions/cache/save@v4
         with:
           path: ~/.cargo/registry/index
@@ -92,7 +92,7 @@ jobs:
         shell: bash
         run: cargo fetch --locked --offline || cargo fetch --locked
       - name: Save the crates.io index
-        if: github.ref == 'refs/heads/main' && steps.index.outputs.cache-hit != 'true'
+        if: steps.index.outputs.cache-hit != 'true'  # TEMPORÁRIO: medir no branch
         uses: actions/cache/save@v4
         with:
           path: ~/.cargo/registry/index
