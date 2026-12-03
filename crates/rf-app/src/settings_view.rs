@@ -4281,7 +4281,7 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         Some(if has_dll {
             t!("Uygulamaların dosya açma, kaydetme ve klasör seçme pencereleri RenanDock ile açılır. Pencereye kendi seçeneklerini ekleyen uygulamalarda Windows'un penceresi açılır. Açık uygulamalarda, yeniden başlatınca geçerli olur.")
         } else {
-            t!("RenanDock_dialog.dll bulunamadı: RenanDock'ı kurulum betiğiyle kurun.")
+            t!("renandock_dialog.dll bulunamadı: RenanDock'ı kurulum betiğiyle kurun.")
         }),
         switch("dlg", p, dialogs_on, move |window, _| {
             if !has_dll && !dialogs_on {
@@ -4404,7 +4404,7 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             p,
             L::ScrollText,
             t!("Günlük dosyası"),
-            Some(t!("Uyarılar ve hatalar RenanDock.log dosyasına yazılır (en çok 1 MB; dolunca eskisi .old olur). Bir sorunu bildirirken eklenebilir.")),
+            Some(t!("Uyarılar ve hatalar renandock.log dosyasına yazılır (en çok 1 MB; dolunca eskisi .old olur). Bir sorunu bildirirken eklenebilir.")),
             button("log-open", p, t!("Klasörde göster"), |_, cx| {
                 if let Some(path) = crate::logfile::path() {
                     crate::workspace::route_ipc(format!("{}{}", crate::workspace::SELECT_PREFIX, path.display()), cx);

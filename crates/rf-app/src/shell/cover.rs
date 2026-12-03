@@ -447,7 +447,7 @@ fn on_event(ev: Event, cx: &mut App) {
             let protected = backend.read_only && !backend.is_scratch();
             let note = layout_note
                 .or(note.map(|_| crate::t!("İstenen klasör kullanılmadı; gerçek masaüstü korumalı gösteriliyor").to_string()))
-                .or(protected.then(|| crate::t!("Gerçek masaüstü korumalı: deneme kopyasına RenanDock_DESKTOP_DIR verilmedi").to_string()));
+                .or(protected.then(|| crate::t!("Gerçek masaüstü korumalı: deneme kopyasına RENANDOCK_DESKTOP_DIR verilmedi").to_string()));
             let host = cx.global_mut::<CoverHost>();
             host.shared = Some(Shared { template: backend, store: SharedStore::new(store), peers: Peers::default(), note, names });
             reconcile(cx);
