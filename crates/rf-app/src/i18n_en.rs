@@ -1892,6 +1892,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Uygulama sesleri", "App volumes"),
     ("Monitörde aç", "Open on monitor"),
     ("Ekrana sığdır", "Fit to screen"),
+    ("{n}. ekrana taşı", "Move to Display {n}"),
+    ("Ana ekran", "Primary"),
     ("Sıkışık tepsi", "Compact tray"),
     ("Sağ adadaki tepsi simgeleri birbirine daha yakın durur; aynı yere daha çok simge sığar. Yalnızca adada gösterilen program simgelerine uygulanır: ^ panelindekilere ve Windows'un kendi göstergelerine (ağ, ses, güvenlik) uygulanmaz.", "The tray icons of the right island stand closer together; more icons fit in the same room. Applies only to the program icons shown on the island, not to those in the ^ panel or Windows' own indicators (network, sound, security)."),
     ("Şu an ses çalan uygulama yok", "No app is playing sound right now"),
