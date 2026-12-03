@@ -255,23 +255,124 @@ pub mod ctxmenu {
 
 pub mod default_fm {
     use std::path::PathBuf;
+    use std::process::Command;
+
     pub const APP_NAME: &str = "rustyfiles";
     pub const CLASSES: &str = "";
+    const DESKTOP_ID: &str = "rustyfiles.desktop";
+
     #[derive(Debug, Clone)]
     pub struct OtherHandler {
         pub command: String,
         pub program: Option<PathBuf>,
         pub program_exists: bool,
     }
-    pub fn is_enabled(_classes: &str) -> bool { false }
-    pub fn enable(_exe: &str, _classes: &str) -> anyhow::Result<()> { Ok(()) }
-    pub fn disable(_classes: &str) -> anyhow::Result<()> { Ok(()) }
+
+    fn query_default() -> Option<String> {
+        let out = Command::new("xdg-mime").args(["query", "default", "inode/directory"]).output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (!s.is_empty()).then_some(s)
+    }
+
+    fn prev_handler_path() -> Option<PathBuf> {
+        dirs::config_dir().map(|d| d.join("rustyfiles").join("previous_fm.txt"))
+    }
+
+    fn ensure_desktop_entry(exe: &str) -> anyhow::Result<()> {
+        let Some(data) = dirs::data_local_dir() else {
+            anyhow::bail!("could not locate XDG data dir");
+        };
+        let apps = data.join("applications");
+        std::fs::create_dir_all(&apps)?;
+        let exec = if exe.trim().is_empty() { "rustyfiles" } else { exe.trim() };
+        let desktop = format!(
+            "[Desktop Entry]\n\
+             Type=Application\n\
+             Name=RustyFiles\n\
+             GenericName=File Manager\n\
+             Comment=Fast native file manager written in Rust\n\
+             Exec={exec} %U\n\
+             Icon=rustyfiles\n\
+             Terminal=false\n\
+             Categories=System;FileTools;FileManager;Utility;\n\
+             MimeType=inode/directory;\n\
+             StartupNotify=true\n\
+             StartupWMClass=rustyfiles\n"
+        );
+        std::fs::write(apps.join(DESKTOP_ID), desktop)?;
+        let _ = Command::new("update-desktop-database").arg(&apps).status();
+        Ok(())
+    }
+
+    pub fn is_enabled(_classes: &str) -> bool {
+        query_default().is_some_and(|d| d == DESKTOP_ID)
+    }
+
+    pub fn enable(exe: &str, _classes: &str) -> anyhow::Result<()> {
+        ensure_desktop_entry(exe)?;
+        if let Some(prev) = query_default().filter(|d| d != DESKTOP_ID) {
+            if let Some(p) = prev_handler_path() {
+                if let Some(parent) = p.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = std::fs::write(p, prev);
+            }
+        }
+        let st = Command::new("xdg-mime").args(["default", DESKTOP_ID, "inode/directory"]).status()?;
+        if !st.success() {
+            anyhow::bail!("xdg-mime default failed with {st}");
+        }
+        Ok(())
+    }
+
+    pub fn disable(_classes: &str) -> anyhow::Result<()> {
+        let saved = prev_handler_path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty() && s != DESKTOP_ID);
+        let fallback = saved.or_else(|| {
+            let candidates = [
+                "org.kde.dolphin.desktop",
+                "org.gnome.Nautilus.desktop",
+                "thunar.desktop",
+                "nemo.desktop",
+                "caja.desktop",
+                "pcmanfm-qt.desktop",
+                "pcmanfm.desktop",
+            ];
+            let dirs: Vec<PathBuf> = [
+                dirs::data_local_dir().map(|d| d.join("applications")),
+                Some(PathBuf::from("/usr/local/share/applications")),
+                Some(PathBuf::from("/usr/share/applications")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            candidates
+                .into_iter()
+                .find(|id| dirs.iter().any(|d| d.join(id).is_file()))
+                .map(str::to_string)
+        });
+        if let Some(target) = fallback {
+            let st = Command::new("xdg-mime").args(["default", &target, "inode/directory"]).status()?;
+            if !st.success() {
+                anyhow::bail!("xdg-mime restore {target} failed with {st}");
+            }
+        }
+        Ok(())
+    }
+
     pub fn heal(_exe: &str, _classes: &str) -> bool { false }
     pub fn add_archives(_exe: &str, _classes: &str) -> bool { false }
     pub fn forwarded_recently(_arg: &str) -> bool { false }
     pub fn note_forward(_arg: &str) {}
     pub fn other_folder_handler(_classes: &str) -> Option<OtherHandler> { None }
-    pub fn take_over_folders(_exe: &str, _classes: &str) -> anyhow::Result<()> { Ok(()) }
+    pub fn take_over_folders(exe: &str, classes: &str) -> anyhow::Result<()> {
+        enable(exe, classes)
+    }
 }
 
 pub mod desktop {}
@@ -306,8 +407,21 @@ pub mod dnd {
     }
     pub fn drag_out(_owner: isize, _ui_thread: u32, _paths: &[PathBuf]) -> anyhow::Result<()> { Ok(()) }
     pub fn drag_out_copy_only(_owner: isize, _ui_thread: u32, _paths: &[PathBuf]) -> anyhow::Result<()> { Ok(()) }
-    pub fn is_invalid_drop(_sources: &[PathBuf], _dest: &Path) -> bool { false }
-    pub fn is_invalid_drop_as(_sources: &[PathBuf], _dest: &Path, _kind: Transfer) -> bool { false }
+    pub fn is_invalid_drop(sources: &[PathBuf], dest: &Path) -> bool {
+        if sources.is_empty() {
+            return true;
+        }
+        sources.iter().any(|s| dest == s || dest.starts_with(s) || s.parent() == Some(dest))
+    }
+    pub fn is_invalid_drop_as(sources: &[PathBuf], dest: &Path, kind: Transfer) -> bool {
+        if sources.is_empty() {
+            return true;
+        }
+        if sources.iter().any(|s| dest == s || dest.starts_with(s)) {
+            return true;
+        }
+        kind == Transfer::Move && sources.iter().all(|s| s.parent() == Some(dest))
+    }
     pub fn set_plain_drag(_mode: u8) {}
     pub fn sweep_drag_images() {}
 }

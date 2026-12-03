@@ -19,6 +19,15 @@ Este branch (`linux`) foca na execução **100% nativa de RustyFiles no Linux**,
   - Player em Rust puro (FilmCraft + `cpal`) integrado ao painel de pré-visualização (lateral, inferior e Quick Look) com renderização de quadros de vídeo direto na interface GPUI, barra de progresso/seek, retomada de posição e leitura nativa de metadados (duração, dimensões e FPS).
 - **DirectLook nativo no Linux (`directlook`)**:
   - Removido o sufixo `.exe` nas chamadas IPC entre `rustyfiles` e `directlook` (`look/ipc.rs`, `look/app.rs`), fundo opaco garantido no Wayland (`look/mod.rs`) e compilação nativa de ambos os binários (`cargo build -p rf-app --bins`).
+- **Arrastar e soltar (Drag-and-Drop) nativo no Linux/Wayland**:
+  - Arrastar arquivos (único ou seleção múltipla) em qualquer modo de visualização (Detalhes, Grade e Colunas) funciona tanto **dentro do RustyFiles** (pastas, barra lateral, barra de favoritos, Shelf) quanto **para fora da janela** para outros aplicativos Linux (Chrome, Firefox, Dolphin, Discord, VS Code, etc.) via `gpui` `ExternalDragPayload::Files` → `wl_data_device::start_drag` (`text/uri-list`), com validação POSIX contra drops inválidos (`is_invalid_drop` / `is_invalid_drop_as`).
+- **Ícones Freedesktop do sistema por padrão no Linux**:
+  - `icon_theme.rs` agora descobre automaticamente pacotes instalados em `~/.local/share/icons`, `~/.icons`, `/usr/local/share/icons` e `/usr/share/icons` (Breeze, Breeze-Dark, Papirus, Adwaita, etc.), filtrando pacotes apenas de cursor e detectando automaticamente o tema ativo do desktop (`kdeglobals` / `gtk-3.0/settings.ini`) como padrão no Linux.
+- **Integração de Desktop Linux & Gerenciador Padrão (`xdg-mime`)**:
+  - Criados [assets/linux/rustyfiles.desktop](assets/linux/rustyfiles.desktop) e [install-linux.sh](install-linux.sh) (instala `rustyfiles`, `directlook`, ícones SVG/PNG em `~/.local/share/icons/hicolor`, `.desktop` em `~/.local/share/applications` e suporta `--default` / `--uninstall`).
+  - A opção **Definir como gerenciador de arquivos padrão** em Configurações → Avançado agora usa `xdg-mime` nativamente no Linux (salvando e restaurando o gerenciador anterior ao desativar).
+- **Configurações limpas para Linux**:
+  - Ocultadas abas exclusivas de Windows (`Dock`, `Masaüstü`/Desktop Cover e `Hız testi`/Explorer benchmark) e cartões exclusivos de DWM/COM (`HyperGlass`/Mica, tema Explorer, `rustyfiles_dialog.dll`, `catch_explorer_windows`).
 
 ### Integrações nativas de sistema (`crates/rf-win`)
 - **Arquivos e Diretórios:** listagem POSIX em streaming (`listing.rs`), metadados/permissões/MIME (`fileinfo.rs`), diretórios XDG via `dirs` (`known.rs`), monitoramento em tempo real via `inotify` (`watch.rs`).
@@ -35,17 +44,11 @@ Este branch (`linux`) foca na execução **100% nativa de RustyFiles no Linux**,
 
 ## O que ainda precisa fazer (Roadmap Linux)
 
-1. **Drag-and-drop externo (Wayland / X11):**
-   - Implementar arrastar arquivos de dentro do RustyFiles para outros aplicativos Linux (`wl_data_device` / `text/uri-list`).
-2. **Integração de desktop completa:**
-   - Criar arquivo `.desktop`, ícone instalado em `~/.local/share/icons`, script de instalação (`install-linux.sh`) e opção para registrar como gerenciador de arquivos padrão via `xdg-mime default rustyfiles.desktop inode/directory`.
-   - Ativar ícones Freedesktop (Breeze/Papirus/Adwaita do sistema em `/usr/share/icons`) por padrão no Linux.
-3. **Limpeza de código legado e polimento de UI:**
-   - Ocultar nas Configurações as abas/opções exclusivas de Windows (Dock, Desktop cover, HyperGlass, Explorer theme, Velopack/ShellGuard).
+1. **Polimento adicional e código legado:**
    - Remover arquivos-fonte antigos exclusivos de Windows que não são mais compilados e limpar warnings de `dead_code`.
-   - Testar e validar atalhos de teclado, colunas de metadados (EXIF/áudio/vídeo em Rust) e propriedades POSIX (dono/grupo/permissões `chmod` editáveis na UI).
-4. **Build otimizado e empacotamento:**
-   - Validar build `--release` / `--profile fast`, criar workflow GitHub Actions para Linux (`x86_64-unknown-linux-gnu`) e gerar pacotes (AppImage / tarball / `.deb`).
+   - Propriedades POSIX editáveis na UI (dono/grupo/`chmod` na aba Segurança/Permissões de Propriedades) e colunas extras de metadados (EXIF/áudio/vídeo em Rust).
+2. **Build otimizado, CI e empacotamento:**
+   - Criar workflow GitHub Actions para Linux (`x86_64-unknown-linux-gnu`) e gerar pacotes distribuíveis (AppImage / tarball / `.deb`).
 
 ---
 
@@ -65,4 +68,10 @@ cargo build -p rf-app --bins
 # Build otimizado (recomendado para uso diário)
 cargo build --profile fast -p rf-app --bins
 ./target/fast/rustyfiles
+
+# Instalar no sistema do usuário (~/.local/bin, ícones e .desktop)
+./install-linux.sh
+
+# Instalar e definir como gerenciador de arquivos padrão (xdg-mime)
+./install-linux.sh --default
 ```
