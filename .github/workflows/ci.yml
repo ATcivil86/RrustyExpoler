@@ -53,7 +53,7 @@ jobs:
           cargo test --offline "${a[@]}" || cargo test "${a[@]}"
       - name: Save the crates.io index
         # (after the build: an online build is what brings the index up to date)
-        if: steps.index.outputs.cache-hit != 'true'  # TEMPORÁRIO: medir no branch
+        if: github.ref == 'refs/heads/main' && steps.index.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/.cargo/registry/index
@@ -99,7 +99,7 @@ jobs:
           cargo check --offline "${a[@]}" || cargo check "${a[@]}"
       - name: Save the crates.io index
         # (after the build: an online build is what brings the index up to date)
-        if: steps.index.outputs.cache-hit != 'true'  # TEMPORÁRIO: medir no branch
+        if: github.ref == 'refs/heads/main' && steps.index.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/.cargo/registry/index

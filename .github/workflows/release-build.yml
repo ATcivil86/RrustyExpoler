@@ -36,7 +36,7 @@ jobs:
         with:
           shared-key: release-${{ matrix.arch }}
           # (only main's cache is readable by the tags that release.yml builds and by pull requests)
-          save-if: true  # TEMPORÁRIO: medir cache quente no branch
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Restore the crates.io index
         # (rust-cache leaves the registry index out, so cargo revalidated it online on every run: ~30 s)
         id: index
@@ -53,7 +53,7 @@ jobs:
           cargo build --offline "${a[@]}" || cargo build "${a[@]}"
       - name: Save the crates.io index
         # (after the build: an online build is what brings the index up to date)
-        if: steps.index.outputs.cache-hit != 'true'  # TEMPORÁRIO: medir no branch
+        if: github.ref == 'refs/heads/main' && steps.index.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/.cargo/registry/index
