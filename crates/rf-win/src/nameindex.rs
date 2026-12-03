@@ -31,7 +31,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 use rf_core::attrs;
 
@@ -500,6 +500,8 @@ struct Build<'a> {
     chunks: &'a Mutex<Vec<Chunk>>,
     names: &'a Mutex<Names>,
     cancel: &'a AtomicBool,
+    /// Entries listed so far, while the build runs (the settings' status line shows it).
+    progress: &'a AtomicUsize,
 }
 
 /// Folders left out of the index: app data, caches, version-control internals and Windows
@@ -555,6 +557,7 @@ fn walk<'s>(sc: &rayon::Scope<'s>, b: &'s Build<'s>, dir: PathBuf, id: u32) {
     }
     let frns: Vec<(u32, u64)> = flags.iter().zip(&file_ids).enumerate().filter(|(_, (f, id))| **f & DIR != 0 && **id != 0).map(|(k, (_, id))| (k as u32, *id)).collect();
     let base = b.next.fetch_add(lens.len() as u32, Ordering::Relaxed);
+    b.progress.fetch_add(lens.len(), Ordering::Relaxed);
     let ids: Vec<u32> = {
         // one lock per folder
         let mut table = b.names.lock().unwrap();
@@ -654,6 +657,13 @@ impl Index {
 
     /// Walks `root` (blocking; `cancel` stops it, returning what was found so far).
     pub fn build(root: &Path, cancel: &AtomicBool) -> Index {
+        Self::build_counting(root, cancel, &AtomicUsize::new(0))
+    }
+
+    /// [`Self::build`] that counts the entries listed so far in `progress` (a fresh counter per build).
+    /// The root counts as the first entry: it is known before the walk starts.
+    pub fn build_counting(root: &Path, cancel: &AtomicBool, progress: &AtomicUsize) -> Index {
+        progress.store(1, Ordering::Relaxed);
         // the journal position before walking: whatever changes during the walk is read again
         let journal = crate::usn::query(root).map(|j| (j.id, j.next));
         let next = AtomicU32::new(1);
@@ -661,7 +671,7 @@ impl Index {
         let mut table = Names::new();
         table.intern(b"");
         let names = Mutex::new(table);
-        let b = Build { next: &next, chunks: &chunks, names: &names, cancel };
+        let b = Build { next: &next, chunks: &chunks, names: &names, cancel, progress };
         let spinning = crate::drives::seek_penalty(root) == Some(true);
         let _one_at_a_time = spinning.then(|| SPINNING_WALK.lock().unwrap_or_else(|e| e.into_inner()));
         if spinning {
@@ -1478,6 +1488,17 @@ mod tests {
         // the full path comes back
         let p = ix.search("main", None, false, 10).unwrap();
         assert_eq!(p, [root.join("Proje").join("main.rs")]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The build counts the entries it lists as it goes: the settings' status line reads the
+    /// counter while a slow build (a big share) runs.
+    #[test]
+    fn the_build_counts_its_entries() {
+        let root = tree("count");
+        let progress = AtomicUsize::new(0);
+        let ix = Index::build_counting(&root, &AtomicBool::new(false), &progress);
+        assert_eq!(progress.load(Ordering::Relaxed), ix.live());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
