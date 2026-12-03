@@ -198,6 +198,8 @@ pub type ItemTipKey = (isize, String);
 
 #[derive(Clone)]
 pub struct ItemTipData {
+    /// The list to tell when the card opens for a folder whose size should be measured then (`FolderView::hover_card_opened`).
+    pub measure: Option<gpui::WeakEntity<crate::folder_view::FolderView>>,
     pub entry: Entry,
     pub path: Option<PathBuf>,
     pub folder_size: Option<String>,
@@ -281,6 +283,30 @@ pub fn update_media(path: &PathBuf, media: Vec<(&'static str, String)>, cx: &mut
         return;
     };
     data.media = media;
+    let Some(key) = h.machine.shown().cloned() else { return };
+    host_g(cx).shown_data = Some(data);
+    cx.defer(move |cx| show_now(key, true, cx));
+}
+
+/// A folder's size changed while its card is up or about to be (Settings › "Calculate a folder's size on hover"): the running total
+/// goes into the card as it grows, as in the Size column. Nothing happens when the text is the one the card has.
+pub fn update_folder_size(path: &PathBuf, size: Option<String>, cx: &mut App) {
+    if !cx.has_global::<HoverTipHost>() {
+        return;
+    }
+    if let Some((_, ref mut d)) = cx.global_mut::<HoverTipHost>().anchor
+        && d.path.as_ref() == Some(path)
+    {
+        d.folder_size = size.clone();
+    }
+    let Some(h) = cx.try_global::<HoverTipHost>() else { return };
+    if !h.shown {
+        return;
+    }
+    let Some(mut data) = h.shown_data.clone().filter(|d| d.path.as_ref() == Some(path) && d.folder_size != size) else {
+        return;
+    };
+    data.folder_size = size;
     let Some(key) = h.machine.shown().cloned() else { return };
     host_g(cx).shown_data = Some(data);
     cx.defer(move |cx| show_now(key, true, cx));
@@ -448,6 +474,9 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
     };
     let owner_hwnd = data.owner_hwnd;
     let dark = data.dark;
+    if !is_swap && let (Some(list), Some(path)) = (data.measure.clone(), data.path.clone()) {
+        let _ = list.update(cx, |v, cx| v.hover_card_opened(&path, cx));
+    }
     let _ = handle.update(cx, |v, _, cx| v.set_data(data, cx));
     cx.spawn(async move |cx| {
         if !was_shown {

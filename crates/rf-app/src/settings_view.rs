@@ -3815,6 +3815,16 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         Some(t!("İşaretçi bir öğenin üzerinde durunca boyutu, tarihleri ve resmin boyutlarını gösteren kutu")),
         sw("hover-details", p, s.item_hover_details, |s, v| s.item_hover_details = v),
     ));
+    // (only with the box it measures for)
+    if s.item_hover_details {
+        v.push(card(
+            p,
+            L::MousePointer,
+            t!("Üzerine gelince klasör boyutlarını hesapla"),
+            Some(t!("Boyutu henüz bilinmiyorsa klasörün boyutunu üzerine gelince ayrıntı kutusunda otomatik olarak hesaplar")),
+            sw("calc-size-hover", p, s.folder_size_on_hover, |s, v| s.folder_size_on_hover = v),
+        ));
+    }
     // what typing in a folder's list does: select (Explorer), filter (issue 106), or the search box (Discord, 2026-11-30)
     let typing = |s: &Settings| if s.type_to_search { 2 } else if s.type_to_filter && s.filter_arrow_navigation { 3 } else if s.type_to_filter { 1 } else { 0 };
     let typing_label = |n: u8| match n {

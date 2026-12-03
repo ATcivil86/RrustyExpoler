@@ -1199,6 +1199,10 @@ pub struct Settings {
     /// Folders show their size on disk (files rounded up to whole clusters) instead of the sum
     /// of their file sizes.
     pub folder_size_on_disk: bool,
+    /// A folder whose hover details card opens is measured, as if its "Calculate size" link were clicked, and the card's Size line
+    /// shows the running total. The card's own wait (`ITEM_TIP_DELAY`) is the only one, so passing over folders measures nothing;
+    /// with `item_hover_details` off the switch is not shown.
+    pub folder_size_on_hover: bool,
     /// Our own parallel engine for copies, moves to other drives and permanent deletes
     /// (off: Windows' engine for everything, like Explorer).
     pub fast_file_ops: bool,
@@ -1777,6 +1781,7 @@ impl Default for Settings {
             folder_sizes_on_network: true,
             folder_sizes_everything: false,
             folder_size_on_disk: false,
+            folder_size_on_hover: true,
             fast_file_ops: true,
             copy_disk_kinds: Default::default(),
             fast_recycle: true,

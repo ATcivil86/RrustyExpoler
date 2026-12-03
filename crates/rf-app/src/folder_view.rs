@@ -172,6 +172,25 @@ pub(crate) fn item_tip_card(
     v_flex().min_w(px(220.)).max_w(px(360.)).py(px(2.)).gap(px(8.)).child(title).child(div().h(px(1.)).bg(p.divider)).child(table).into_any_element()
 }
 
+/// What a folder's hover card shows as its size, from where the folder's measurement stands: with Settings › "Calculate a folder's
+/// size on hover" (`live`) the line is always there ("Calculating size…" until the walk has counted something, then the running
+/// total as in the Size column); without it only a finished size is.
+fn tip_size_text(size: Option<DirSize>, on_disk: bool, live: bool) -> Option<String> {
+    if !live {
+        return size.and_then(|z| z.measured_text(on_disk));
+    }
+    Some(match size {
+        Some(z @ (DirSize::Done(_) | DirSize::Partial(1..))) => z.text(on_disk),
+        _ => t!("Boyut hesaplanıyor…").to_string(),
+    })
+}
+
+/// Whether a hover measurement is due for a folder whose size stands at `size`: never asked for, or Everything did not know it
+/// (as the "Calculate size" link, which shows for those too).
+fn hover_wants_size(size: Option<DirSize>) -> bool {
+    size.is_none_or(|z| z == DirSize::Unknown)
+}
+
 /// "Today / yesterday / this week / last week ..." of a time, newest first.
 ///
 /// (Discussion 1095: "when grouping by date, there are no these groups: in the future, last week, last month, last year", as
@@ -787,8 +806,44 @@ impl DirSize {
 
 #[cfg(test)]
 mod folder_tooltip_size_tests {
-    use super::DirSize;
+    use super::{DirSize, hover_wants_size, tip_size_text};
     use rf_core::format;
+
+    fn done(bytes: u64, allocated: u64) -> DirSize {
+        DirSize::Done(rf_win::foldersize::FolderSize { bytes, allocated: Some(allocated), ..Default::default() })
+    }
+
+    #[test]
+    fn hover_card_without_hover_sizes_shows_finished_sizes_only() {
+        assert_eq!(tip_size_text(None, false, false), None);
+        assert_eq!(tip_size_text(Some(DirSize::Partial(0)), false, false), None);
+        assert_eq!(tip_size_text(Some(DirSize::Partial(5000)), false, false), None);
+        assert_eq!(tip_size_text(Some(DirSize::Unknown), false, false), None);
+        assert_eq!(tip_size_text(Some(done(1000, 4096)), false, false), Some(format::size(1000)));
+        assert_eq!(tip_size_text(Some(done(1000, 4096)), true, false), Some(format::size(4096)));
+    }
+
+    #[test]
+    fn hover_card_with_hover_sizes_always_has_a_size_line() {
+        let calculating = Some(crate::i18n::t("Boyut hesaplanıyor…").to_string());
+        // the card just opened, the walk just started, or Everything did not know it: "Calculating size…"
+        assert_eq!(tip_size_text(None, false, true), calculating);
+        assert_eq!(tip_size_text(Some(DirSize::Partial(0)), false, true), calculating);
+        assert_eq!(tip_size_text(Some(DirSize::Unknown), false, true), calculating);
+        // the running total, as the Size column shows it
+        assert_eq!(tip_size_text(Some(DirSize::Partial(5000)), false, true), Some(format!("{}…", format::size(5000))));
+        assert_eq!(tip_size_text(Some(done(1000, 4096)), false, true), Some(format::size(1000)));
+        assert_eq!(tip_size_text(Some(done(1000, 4096)), true, true), Some(format::size(4096)));
+    }
+
+    #[test]
+    fn hover_measures_folders_the_link_would() {
+        assert!(hover_wants_size(None));
+        assert!(hover_wants_size(Some(DirSize::Unknown)));
+        assert!(!hover_wants_size(Some(DirSize::Partial(0))));
+        assert!(!hover_wants_size(Some(DirSize::Partial(5000))));
+        assert!(!hover_wants_size(Some(done(1000, 4096))));
+    }
 
     #[test]
     fn folder_tooltip_uses_completed_sizes_only() {
@@ -4975,7 +5030,7 @@ impl FolderView {
         }
     }
 
-    /// Loads supported file metadata after a brief hover and feeds the item hover card popup; folder sizes are read only from completed measurements.
+    /// Loads supported file metadata after a brief hover and feeds the item hover card popup; a folder is measured once its card opens (`hover_card_opened`).
     fn item_hover(&mut self, vi: usize, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.menu_prefetch_hover(vi, on, cx);
         if !on {
@@ -5001,8 +5056,7 @@ impl FolderView {
         let s = cx.global::<crate::settings::Settings>();
         if s.item_hover_details && !crate::fluent_menu::is_open(cx) && !self.native_menu && !self.pointer_away && self.renaming.is_none() {
             let entry = self.entries[ei as usize].clone();
-            let on_disk = s.folder_size_on_disk;
-            let folder_size = path.as_ref().and_then(|p| self.known_folder_size(p, on_disk));
+            let folder_size = path.as_ref().filter(|_| entry.is_dir()).and_then(|p| self.hover_size_text(p, cx));
             let media: HoverMedia = path
                 .as_ref()
                 .and_then(|p| hover_media_cache().lock().get(p).cloned())
@@ -5027,7 +5081,10 @@ impl FolderView {
             let dark = Palette::for_window(window).dark;
             let key_name = path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| entry.name.to_string());
             let key = (owner_hwnd, key_name);
+            // (the card opening starts the measurement: `hover_tip::show_now`)
+            let measure = (entry.is_dir() && s.folder_size_on_hover).then(|| cx.entity().downgrade());
             let data = crate::hover_tip::ItemTipData {
+                measure,
                 entry,
                 path: path.clone(),
                 folder_size,
@@ -5048,9 +5105,11 @@ impl FolderView {
         self.hover_detail_serial += 1;
         let serial = self.hover_detail_serial;
         self.hover_detail_target = Some((path.clone(), serial));
+        if self.entries[ei as usize].is_dir() {
+            return;
+        }
         let entry = &self.entries[ei as usize];
-        if entry.is_dir()
-            || entry.is_cloud_placeholder()
+        if entry.is_cloud_placeholder()
             || !matches!(
                 icons::category(entry),
                 Category::Image | Category::Video | Category::Audio | Category::Pdf | Category::Document | Category::Spreadsheet
@@ -5093,6 +5152,20 @@ impl FolderView {
             });
         })
         .detach();
+    }
+
+    /// Settings › "Measure a folder's size in the details box": the hover card of the folder at `path` has just opened (the card's own
+    /// wait is the only one), so it is measured as if its "Calculate size" link were clicked and the card's Size line follows the walk
+    /// (`push_hover_size`). Not when the pointer has moved on since, nor for a size already known or being walked.
+    pub(crate) fn hover_card_opened(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let on = self.hover_detail_target.as_ref().is_some_and(|(t, _)| t == path);
+        if !on || !hover_wants_size(self.folder_sizes.get(path).copied()) || self.size_walk_only.contains(path) {
+            return;
+        }
+        // as a click on the folder's "Calculate size" link, which folders inside an archive do not have
+        if !crate::archive_view::is_browsable_path_by_name(path) {
+            self.measure_by_hand(path.to_path_buf(), cx);
+        }
     }
 
     /// Settings → "Select on hover": the pointer came onto (or left) the item at `vi`. Like Explorer's "point to select" the item is
@@ -5823,8 +5896,32 @@ impl FolderView {
         }
     }
 
-    fn known_folder_size(&self, path: &Path, on_disk: bool) -> Option<String> {
-        self.folder_sizes.get(path).copied().and_then(|size| size.measured_text(on_disk))
+    /// The size line of a folder's hover card now (`tip_size_text`).
+    fn hover_size_text(&self, path: &Path, cx: &App) -> Option<String> {
+        let s = cx.global::<crate::settings::Settings>();
+        tip_size_text(self.folder_sizes.get(path).copied(), s.folder_size_on_disk, s.folder_size_on_hover)
+    }
+
+    /// The folder under the pointer got a new size (the walk's running total, or its end): the open hover card shows it.
+    fn push_hover_size(&self, cx: &mut Context<Self>) {
+        if !cx.global::<crate::settings::Settings>().folder_size_on_hover {
+            return;
+        }
+        let Some((path, _)) = self.hover_detail_target.clone() else { return };
+        if !self.folder_sizes.contains_key(&path) {
+            return;
+        }
+        let text = self.hover_size_text(&path, cx);
+        crate::hover_tip::update_folder_size(&path, text, cx);
+    }
+
+    /// The "Calculate size" link of a folder (or Settings › "Calculate a folder's size on hover"): the disk is walked, whatever
+    /// Everything said, network drives included.
+    fn measure_by_hand(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        self.size_walk_only.insert(dir.clone());
+        self.folder_sizes.remove(&dir);
+        self.folder_size(dir, cx);
+        cx.notify();
     }
 
     fn start_size_batch(&mut self, cx: &mut Context<Self>) {
@@ -5909,6 +6006,7 @@ impl FolderView {
                         }
                         v.size_batches.retain(|(b, _)| !b.finished());
                         if changed {
+                            v.push_hover_size(cx);
                             // running totals only redraw; a finished size goes into the entries
                             // (a pass over every folder of the listing), not ten times a second
                             if finished {
@@ -7432,11 +7530,7 @@ impl FolderView {
                                     MouseButton::Left,
                                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                                         cx.stop_propagation();
-                                        // asked for by hand: the disk is walked, whatever Everything said
-                                        this.size_walk_only.insert(dir.clone());
-                                        this.folder_sizes.remove(&dir);
-                                        this.folder_size(dir.clone(), cx);
-                                        cx.notify();
+                                        this.measure_by_hand(dir.clone(), cx);
                                     }),
                                 ),
                         ),
