@@ -11,16 +11,20 @@
 //!
 //! THE FAST PATH (`dock_own_popups`): the same worker, the same signal, but with [`Dot::full`] on it reads the WHOLE list instead of
 //! counting it, paced by [`Pacing::FAST`] (settle 150 ms, at most one read per 250 ms, and a read every 2 s when the folder says nothing:
-//! on some Windows a new notification never touches it) and hands the app a [`FullRead`]: only the
+//! on some Windows a new notification never touches it) and hands the app a [`FullRead`]. The folder's signal is not enough for a
+//! person waiting: measured on the notebook (04/12/2026), `wpndatabase.db-wal` grows 2 to 4 ms after a toast is shown, but Windows keeps
+//! it open and the folder reports nothing until someone else opens the file, so every pop-up waited for the 2 s read. So the fast path
+//! also looks at that file every [`super::FAST_PROBE`] through a handle of its own ([`wal_stamp`]: open, size and time, close; no
+//! read of the database) and takes a change as a hint. A [`FullRead`] holds only the
 //! notifications that are new ([`super::fresh`]) plus the program of every notification of the list (for the count, which the app
 //! filters by its rules). One worker rather than a sibling because the folder watch, the pause while the panel is open and the
 //! channel already exist here, and two workers would watch the same folder and read the same list twice.
 //!
 //! Only a COUNT is kept (fast path off): the notifications read for it are dropped on the spot, with their texts.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use super::{Access, HintTimer, Pacing, SeenSet, Toast};
 use crate::sysstatus::{Subscription, init_mta};
@@ -59,6 +63,15 @@ enum Msg {
 pub fn notifications_dir() -> Option<PathBuf> {
     let local = std::env::var_os("LOCALAPPDATA")?;
     Some(PathBuf::from(local).join(r"Microsoft\Windows\Notifications"))
+}
+
+/// Size and last write of the database's write-ahead log, read through a handle of our own: the folder's entry for a file Windows
+/// keeps open is not updated until another handle is opened and closed, so `std::fs::metadata` (which reads that entry) would not see
+/// a new toast either. `None` when the file is not there or cannot be opened (the backstop read still runs).
+fn wal_stamp(path: &Path) -> Option<(u64, Option<SystemTime>)> {
+    let f = std::fs::File::open(path).ok()?;
+    let m = f.metadata().ok()?;
+    Some((m.len(), m.modified().ok()))
 }
 
 /// The dot's worker. Dropping it ends the thread and the folder watch.
@@ -106,6 +119,7 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static, on_full: impl Fn(Full
         .ok()
     });
     let hinted = watch.is_some();
+    let wal = notifications_dir().map(|d| d.join("wpndatabase.db-wal"));
     let spawned = std::thread::Builder::new().name("rf-toast-dot".into()).spawn(move || {
         init_mta();
         let mut last: Option<DotCount> = None;
@@ -129,8 +143,17 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static, on_full: impl Fn(Full
         let mut seen = SeenSet::default();
         // (the first read after the fast path began, or after a pause that skipped changes, only fills `seen`)
         let mut first_read = true;
+        // (the log's last stamp; the outer `None` until the first look, which only takes note)
+        let mut stamp: Option<Option<(u64, Option<SystemTime>)>> = None;
+        let mut paused = false;
+        let mut next_probe = Instant::now();
         loop {
-            let msg = match timer.due(last_read) {
+            let probing = full && !paused && wal.is_some();
+            let wake = match (timer.due(last_read), probing.then_some(next_probe)) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            let msg = match wake {
                 None => match rx.recv() {
                     Ok(m) => Some(m),
                     Err(_) => break,
@@ -149,6 +172,8 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static, on_full: impl Fn(Full
                     timer.hint(Instant::now());
                 }
                 Some(Msg::Pause(p)) => {
+                    paused = p;
+                    stamp = None;
                     timer.set_paused(p, Instant::now());
                     // (while the panel is open nothing is read: what arrives meanwhile is seen in the panel, not announced after)
                     if p {
@@ -162,11 +187,26 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static, on_full: impl Fn(Full
                     // (the count told before may no longer be the one the app shows: tell the next one even when equal)
                     last = None;
                     timer.set_pacing(if on { Pacing::FAST } else { Pacing::SLOW });
+                    stamp = None;
+                    next_probe = Instant::now();
                     // (one read now: the first one of the fast path, or the count again)
                     timer.hint(Instant::now());
                 }
                 Some(Msg::Full(_)) => {}
                 None => {
+                    let now = Instant::now();
+                    if probing && now >= next_probe {
+                        next_probe = now + super::FAST_PROBE;
+                        let s = wal.as_deref().and_then(wal_stamp);
+                        if stamp.is_some_and(|old| old != s) {
+                            log::trace!("notifications: the database's log changed");
+                            timer.hint(now);
+                        }
+                        stamp = Some(s);
+                    }
+                    if !timer.due(last_read).is_some_and(|at| at <= now) {
+                        continue;
+                    }
                     timer.read_done();
                     if full {
                         last_read = Some(Instant::now());
@@ -203,5 +243,29 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static, on_full: impl Fn(Full
         _end: Subscription::new(move || {
             let _ = quit.send(Msg::Quit);
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wal_stamp;
+    use std::io::Write;
+
+    /// The writer keeps the file open, as Windows does with the database's log: the stamp must still see each write.
+    #[test]
+    fn the_logs_stamp_changes_with_each_write_while_the_writer_keeps_it_open() {
+        let dir = std::env::temp_dir().join(format!("rf-wal-stamp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("wpndatabase.db-wal");
+        let mut w = std::fs::File::create(&path).unwrap();
+        let before = wal_stamp(&path).expect("the file is there");
+        w.write_all(b"a toast").unwrap();
+        w.flush().unwrap();
+        let after = wal_stamp(&path).expect("the file is there");
+        assert_ne!(before, after);
+        assert_eq!(after.0, 7);
+        assert_eq!(wal_stamp(&dir.join("missing")), None);
+        drop(w);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
