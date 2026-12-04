@@ -744,6 +744,16 @@ fn is_default_preview_height(h: &f32) -> bool {
     *h == rf_core::previewpane::BOTTOM_DEFAULT_H
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DialogPlacement {
+    /// Centered on the monitor of the app that asked (the old behavior).
+    #[default]
+    Center,
+    /// Top-left of the app's monitor's work area.
+    TopLeft,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -769,6 +779,9 @@ pub struct Settings {
     /// the file selection window ... is too large for a standard 1920x1080 px laptop screen".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picker_size: Option<[u16; 2]>,
+    /// Where the Open/Save window of other apps opens (issue 1022): centered on the monitor of the app that asked, or at the
+    /// top-left of that monitor's work area.
+    pub dialog_placement: DialogPlacement,
     pub sidebar_open: bool,
     /// The sidebar as a narrow strip of icons (drag it narrow to get there).
     pub sidebar_rail: bool,
@@ -1594,6 +1607,7 @@ impl Default for Settings {
             picker_sidebar_rail: true,
             picker_see_through: false,
             picker_size: None,
+            dialog_placement: DialogPlacement::default(),
             sidebar_open: true,
             sidebar_rail: false,
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
