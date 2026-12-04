@@ -1722,6 +1722,9 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
     let ch = changes(&host.prefs, &new);
     rf_win::dock::layout::set_radius(new.radius as f32);
     rf_win::dock::layout::set_icon_gap(new.icon_gap as f32);
+    if host.prefs.icon_gap != new.icon_gap {
+        log::info!("dock: icon gap {} -> {} (apps refresh {})", host.prefs.icon_gap, new.icon_gap, ch.apps && !ch.monitors);
+    }
     host.prefs = new.clone();
     let left = host.home().left.clone();
     if ch.size {
