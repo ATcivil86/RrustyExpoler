@@ -941,6 +941,8 @@ pub struct Settings {
     /// Background tint color (0xRRGGBB), `None` = the backdrop as is.
     pub tint: Option<u32>,
     pub background_image: Option<PathBuf>,
+    #[serde(default)]
+    pub folder_background: crate::folder_background::BackgroundSettings,
     /// 0.05 … 0.6
     pub background_opacity: f32,
     /// HyperGlass look (Settings > Appearance, shown while the backdrop is Glass), each 0..=100; a value outside is cut to that when it is
@@ -1493,6 +1495,7 @@ impl Default for Settings {
             solid_cleartype: false,
             tint: None,
             background_image: None,
+            folder_background: Default::default(),
             background_opacity: 0.2,
             hg_frost: HG_DEFAULT[0],
             hg_tint: HG_DEFAULT[1],

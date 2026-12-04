@@ -929,6 +929,7 @@ pub struct FolderView {
     recycle: Option<Entity<crate::recycle_view::RecycleView>>,
     /// The disk usage page of this tab (kept while the tab stays on that folder).
     disk_usage: Option<Entity<crate::disk_usage::DiskUsageView>>,
+    folder_background: Option<Entity<crate::folder_background::BackgroundView>>,
     /// HyperDownload's page, while this view shows it.
     downloads: Option<Entity<crate::downloads_view::DownloadsView>>,
     /// Git status of the repository containing this folder (if any).
@@ -1202,6 +1203,7 @@ impl FolderView {
             typeahead: (String::new(), Instant::now()),
             recycle: None,
             disk_usage: None,
+            folder_background: None,
             downloads: None,
             git: None,
             git_commits: None,
@@ -8347,6 +8349,17 @@ impl Render for FolderView {
             }
             _ => self.render_details(&p, window, cx),
         };
+        let background = if let Location::Path(path) = self.location() {
+            let mut settings = cx.global::<crate::settings::Settings>().folder_background.clone();
+            settings.enabled &= !self.picking || settings.in_dialogs;
+            let path = path.clone();
+            let view = self.folder_background.get_or_insert_with(|| cx.new(|_| crate::folder_background::BackgroundView::new())).clone();
+            view.update(cx, |v, cx| v.configure(path, settings, cx));
+            Some(view)
+        } else {
+            self.folder_background = None;
+            None
+        };
         div()
             .id("folder-view")
             .key_context(FOLDER_CTX)
@@ -8529,6 +8542,7 @@ impl Render for FolderView {
                 cx.listener(|this, _: &MouseDownEvent, _, cx| this.forward(cx)),
             )
             .relative()
+            .children(background)
             .child(content)
             .when_some(self.autoscroll.as_ref().map(|a| a.anchor), |d, anchor| d.child(autoscroll_layer(anchor, &p, cx)))
     }

@@ -44,6 +44,7 @@ mod i18n;
 mod i18n_en;
 mod folder_history;
 mod folder_view;
+mod folder_background;
 mod icons;
 mod icon_theme;
 mod keymap_editor;
