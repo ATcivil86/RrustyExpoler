@@ -1155,7 +1155,7 @@ impl FolderView {
                 v.push(item(MENU_TERMINAL_ADMIN, t!("Terminalde yönetici olarak aç")));
             }
             v.push(item(MENU_COPY_PATH, t!("Yolu kopyala\tCtrl+Shift+C")));
-            if items.len() > 1 && !self.is_search() {
+            if !self.is_search() && crate::bulk_rename::can_bulk_rename(&items) {
                 v.push(item(MENU_BULK_RENAME, t!("Toplu yeniden adlandır…\tF2")));
             }
             if !items.is_empty() && items.iter().all(|p| rf_archive::is_supported(p)) {
