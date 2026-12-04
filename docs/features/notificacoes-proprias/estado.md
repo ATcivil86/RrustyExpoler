@@ -1,13 +1,13 @@
 # Notificações próprias (silenciar o Windows + pop-up do RenanDock)
 
 - Nível: 2 (mexe no registro do Windows e cria uma janela nova de pop-up; não cabe numa sessão)
-- Etapa: 7 de 7 Entregar e retro
-- Próximo passo: QA e merge do PR das correções da prova · com você
-- Branch e PR: PR #6 mergeado em 03/12/2026 19:28 (v1.0.11), antes da prova · correções da prova em `fix/notificacoes-prova-ui`
+- Etapa: 7 de 7 Entregar e retro (rodada 2: menu ⋯, aba Notificações, correções)
+- Próximo passo: QA e merge do PR da rodada 2 · com você
+- Branch e PR: PR #6 (v1.0.11), correções da prova e PRs #12–#18 mesclados até v1.0.22 (04/12/2026) · rodada 2 em `claude/14f2d954-ky6m42`
 - Protótipo: A (cartões no centro, acima do dock, barrinha de 5 s) + botões "Só sino"/"Ignorar app" do C no hover
 - Go: 03/12/2026 16:17 por Renan (clique no card)
 - PROD: não se aplica (app desktop; release automático no merge da `main`)
-- Atualizado: 03/12/2026 21:04
+- Atualizado: 04/12/2026
 
 ## Decisões
 | Data | Decisão | Por quê | Quem decidiu |
@@ -19,6 +19,9 @@
 | 03/12/2026 | Pop-up acima do dock, empilha até 3, some em 5 s, pausa no hover; clique abre o app; X ou Esc fecha; depois vai para o sino | Comportamento conhecido, sem prender a tela | Renan |
 | 03/12/2026 | App sem regra recebe "mostrar pop-up" | Igual ao Windows hoje; o usuário rebaixa depois | Renan |
 | 03/12/2026 | Protótipo A + botões de regra do C no hover | Escolha no card | Renan |
+| 04/12/2026 | Botões "Só sino"/"Ignorar app" atrás de um ⋯ ao lado do X; o texto do cartão fica no hover | Eram clicados sem querer: tomavam o lugar do texto no hover, onde se clica para abrir o app | Renan (card) |
+| 04/12/2026 | Aba própria Configurações > Notificações com tempo na tela, tamanho, tema e máximo empilhado; sino, pop-ups, posição e lista de apps saem da aba Dock | Pedido do Renan | Renan (card) |
+| 04/12/2026 | Tema claro/escuro = cartão sólido sem vidro; vidro continua o padrão | O vidro segue o fundo; forçar a cor do texto sobre ele daria contraste ruim | Claude (assumido) |
 | 03/12/2026 | Assumi: switch `dock_own_popups` desligado por padrão; "ignorar" = sem pop-up e fora do sino do RenanDock | Não calar o Windows de quem só atualizou; ignorar precisa diferir de só sino | Claude (assumido) |
 
 ## Base existente (lida)
@@ -42,13 +45,15 @@
 | 5 | Sino respeita "ignorar"; tela de configurações com a lista de apps e regras; textos tr/en | 2 | 6, 11 | testes de `dock_page` + print no notebook | 5 | tela de Configurações > Dock provada no runner; textos pt-BR faltavam (corrigido) |
 
 ## Pendências e fora de escopo
-- Esc não fecha o pop-up: a janela nunca recebe teclado (não rouba foco). Saídas reais: X, clique e 5 s.
-- Notificação que chega entre fechar o painel do sino e a leitura seguinte não vira pop-up (a 1ª leitura só preenche o conjunto).
-- Lista de apps nas configurações mostra também AUMIDs de sistema (`Windows.SystemToast.*`); avaliar filtro após ver no notebook.
+- Esc não fecha o pop-up: a janela nunca recebe teclado (não rouba foco). Saídas reais: X, clique e o tempo. Spec corrigida (cenário 4).
+- Resolvido na rodada 2: notificação que chegava logo após fechar o painel do sino não virava pop-up (`toasts::fresh_since`).
+- Resolvido na rodada 2: com o painel aberto, app novo ficava com o pop-up do Windows (o painel agora chama `banner_life::silence_new`, uma vez por app).
+- Resolvido na rodada 2: lista de apps sem `Windows.SystemToast.*` (salvo se tiver regra).
 - Sem blur de vidro por cartão (fundo sólido 94 %); escala 0,96 virou largura 4 % menor (GPUI sem transform).
 - Revisão Opus: 8 achados corrigidos em 15f3e7f5 (corrida no fim de sessão, acesso na página, diário corrompido, pânico, recuperação sem ilha direita, app já calado vira "só sino", acesso oscilante, exceções Vincular ao Celular/Zoom/Discord).
 - Qualidade antes do PR: 2 passadas de simplificação (ee561dd3: código morto, `put_back`/`save_remaining`, `now_ticks`); sem skill de framework para Rust/GPUI; code-review high: 2 achados corrigidos (pop-up repetido após falha de acesso; "Limpar tudo" apagava apps ignorados do Windows).
-- Code-review (nit, aberto): após uma leitura sem acesso, só a próxima leitura (nova notificação) restaura os banners; sem timer de reconferência. Avaliar no notebook.
+- Code-review (nit): após uma leitura sem acesso, só a próxima leitura restaura os banners. Já coberto: com os pop-ups ligados há leitura de segurança a cada 2 s (`FAST_BACKSTOP`), e o painel lê a cada 2 s; a 2ª leitura sem acesso restaura. Sem mudança.
+- Ponto fraco aberto: dock travado (sem morrer) mantém os banners calados; o diário só restaura na próxima abertura. Alternativa: watchdog. Fora desta rodada.
 - Histórico guardado e agrupamento avançado (fora do 1º PR).
 
 - Teste no notebook Betinhos-Renan (1.0.13, sem as correções) em andamento por agente.

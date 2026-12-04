@@ -569,6 +569,14 @@ impl SeenSet {
 ///   (`created` 0, "Windows did not say", counts as new: its age is unknown);
 /// - only the newest [`MAX_SEEN`] of the list are followed.
 pub fn fresh(seen: &mut SeenSet, read: &[Toast], first_read: bool, now: i64) -> Vec<Toast> {
+    fresh_since(seen, read, first_read, None, now)
+}
+
+/// [`fresh`], but a first reading still announces what was created at or after `since` (seconds since 1970): the bell's panel
+/// closed at `since`, and a notification that came after that was never in the panel, so it must not be swallowed by the reading that
+/// only fills the set (what came while the panel was open is older and stays quiet). `created` has a resolution of one second: one
+/// that came in the second the panel closed is announced, as missing one is worse than showing it once more.
+pub fn fresh_since(seen: &mut SeenSet, read: &[Toast], first_read: bool, since: Option<i64>, now: i64) -> Vec<Toast> {
     let mut list: Vec<&Toast> = read.iter().collect();
     list.sort_by_key(|t| (t.created, t.id));
     if list.len() > MAX_SEEN {
@@ -578,7 +586,10 @@ pub fn fresh(seen: &mut SeenSet, read: &[Toast], first_read: bool, now: i64) -> 
     seen.ids.retain(|id| listed.contains(id));
     let mut out = Vec::new();
     for t in list {
-        if !seen.ids.insert(t.id) || first_read {
+        if !seen.ids.insert(t.id) {
+            continue;
+        }
+        if first_read && !since.is_some_and(|s| t.created > 0 && t.created >= s) {
             continue;
         }
         if t.created > 0 && now - t.created > FRESH_MAX_AGE_SECS {
@@ -926,6 +937,12 @@ mod tests {
         assert!(fresh(&mut s, &list, true, 1000).is_empty(), "what was there is not announced");
         assert_eq!(s.len(), 2);
         assert!(fresh(&mut s, &list, false, 1001).is_empty(), "and it is not new afterwards either");
+        // the first reading after the bell's panel closed at 1000: what came after it is announced, what came before is not
+        let mut s = SeenSet::default();
+        let list = [toast(1, "a", "A", 995), toast(2, "b", "B", 1000), toast(3, "c", "C", 1002), toast(4, "d", "D", 0)];
+        let got: Vec<u32> = fresh_since(&mut s, &list, true, Some(1000), 1003).iter().map(|t| t.id).collect();
+        assert_eq!(got, [2, 3], "after the panel closed (an unknown time stays quiet on a first reading)");
+        assert!(fresh_since(&mut s, &list, false, Some(1000), 1004).is_empty(), "all of them are seen now");
     }
 
     #[test]

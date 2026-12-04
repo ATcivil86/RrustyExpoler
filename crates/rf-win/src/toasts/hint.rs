@@ -146,6 +146,8 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static, on_full: impl Fn(Full
         // (the log's last stamp; the outer `None` until the first look, which only takes note)
         let mut stamp: Option<Option<(u64, Option<SystemTime>)>> = None;
         let mut paused = false;
+        // (when the bell's panel last closed, seconds since 1970: the first read after it still announces what came after it)
+        let mut since: Option<i64> = None;
         let mut next_probe = Instant::now();
         loop {
             let probing = full && !paused && wal.is_some();
@@ -175,15 +177,20 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static, on_full: impl Fn(Full
                     paused = p;
                     stamp = None;
                     timer.set_paused(p, Instant::now());
-                    // (while the panel is open nothing is read: what arrives meanwhile is seen in the panel, not announced after)
+                    // (while the panel is open nothing is read: what arrives meanwhile is seen in the panel, not announced after; what
+                    // arrives after it closed is, see `fresh_since`)
                     if p {
                         first_read = true;
+                        since = None;
+                    } else if first_read {
+                        since = Some(super::now_unix());
                     }
                 }
                 Some(Msg::Full(on)) if on != full => {
                     full = on;
                     seen = SeenSet::default();
                     first_read = true;
+                    since = None;
                     // (the count told before may no longer be the one the app shows: tell the next one even when equal)
                     last = None;
                     timer.set_pacing(if on { Pacing::FAST } else { Pacing::SLOW });
@@ -214,11 +221,13 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static, on_full: impl Fn(Full
                             // (an unreadable list is empty, not gone: it must not empty `seen`, or the notifications still there would
                             // count as new, and pop up again, when the access comes back)
                             let fresh = if s.access.may_read() {
-                                let f = super::fresh(&mut seen, &s.toasts, first_read, super::now_unix());
+                                let f = super::fresh_since(&mut seen, &s.toasts, first_read, since, super::now_unix());
                                 first_read = false;
+                                since = None;
                                 f
                             } else {
                                 first_read = true;
+                                since = None;
                                 Vec::new()
                             };
                             log::debug!("notifications: full read, access {:?}, {} in the list, {} new", s.access, s.toasts.len(), fresh.len());
