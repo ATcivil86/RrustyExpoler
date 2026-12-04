@@ -1,29 +1,35 @@
 //! The dock's own notification pop-ups (the cards above the dock). The logic that decides WHAT is shown is `notif_popups.rs`
 //! ([`PopupQueue`]); this file is the window and the cards.
 //!
-//! THE CARDS: glass cards 360 px wide, centred on the dock's middle island and sitting just above it, at most [`MAX_SHOWN`] (the
-//! newest; the newest is the one nearest the dock, older ones are dimmer and a little narrower). Each shows the app's picture (a letter
-//! box until it arrives), "App · now" with an x, the title, the body (two lines at most) and a 2 px bar at the bottom with the time
-//! that is left of [`LIFETIME`]. A card goes by itself when its time is up; the pointer on the window pauses the time of ALL cards
+//! THE CARDS: separate glass cards 360 px wide, each in its own window with the islands' own glass ([`IslandGlass`]: the dock's
+//! radius, its shadow, the tone that follows what is behind it, no wash over it), [`GAP`] apart, centred on the dock's middle island
+//! and sitting just above it, or in a corner (`Settings::dock_popup_place`). At most [`MAX_SHOWN`], the newest nearest the dock (on
+//! top in the top corner). Each card shows the app's picture (a letter box until it arrives), the title with "now" and a round x, the
+//! app's name, the body (two lines at most) and a thin line with the time that is left of [`LIFETIME`]. A card goes by itself when its time is up; the pointer on any card pauses the time of ALL cards
 //! ([`remaining`]) and shows, on the card under it, the two rule buttons ("Bell only", "Ignore app").
 //!
 //! WHAT A CLICK DOES: the card starts the app by its AUMID (as the bell's panel does) and leaves; the x only leaves; "Bell only" and
 //! "Ignore app" save the program's rule in `notif_rules` (`settings::update`, which writes `settings.toml`) and drop every card of
 //! that program. A card that leaves is still in the bell (the pop-up never removes the notification from Windows' list).
 //!
-//! THE WINDOW is made when the first card is due ([`popup_win::open_hidden`]) and kept hidden afterwards; it is sized to the cards it
-//! holds (a transparent window bigger than its cards would take the clicks of what is under it), shown and moved with
-//! `geo::show_at` (never activated: `island::make_popup`, `SWP_NOACTIVATE`, `focus: false`) and hidden when the last card has left.
-//! It is placed from `popup_win::anchor_basis`, i.e. against the dock of the ACTIVE monitor, and replaced when the cards' number
-//! changes. On a vertical dock the cards stand to the side of it.
+//! THE WINDOWS: one per card, made when a card needs one ([`popup_win::open_hidden`]) and kept hidden while free; each is exactly as
+//! big as its card (a transparent window bigger than its card would take the clicks of what is under it), shown and moved with
+//! `geo::show_at` (never activated: `island::make_popup`, `SWP_NOACTIVATE`, `focus: false`) and hidden when its card has left. The
+//! stack is placed from `popup_win::anchor_basis`, i.e. against the dock of the ACTIVE monitor, and laid out again when the cards'
+//! number changes. On a vertical dock the cards stand to the side of it.
 //!
 //! ESCAPE: the window never takes the keyboard (the program in front keeps it, as with the hover preview), so Escape does not reach
 //! it while the user types elsewhere. The handler is there for the moments the window does have the focus; the x and the timeout are
 //! the ways out otherwise.
 //!
-//! MOTION: a card comes in with [`ENTER_MS`] of fade and an 8 px rise and leaves with [`LEAVE_MS`] of fade and an 8 px drop; with
-//! animations off (`settings::animations`) it just appears and disappears. The pointer is also read in the 16 ms tick, because
-//! Windows sends a window no last move when the pointer leaves it (the same reason the hover preview reads it).
+//! MOTION: a card's content comes in with [`ENTER_MS`] of fade and an 8 px rise and leaves with [`LEAVE_MS`] of fade and an 8 px drop
+//! (the glass cannot fade: a card that goes gives it up for the islands' own fill, which fades with it); with
+//! animations off (`settings::animations`) it just appears and disappears.
+//!
+//! THE POINTER is read in the 16 ms tick against the cards' places ([`pointer_on`]), not taken from the windows' own hover: Windows
+//! sends a window no last move when the pointer leaves it, so a window went on thinking the pointer was still on it, and coming back
+//! to that card from another one was never seen (the buttons stayed on the other card). The gaps between the cards count as the
+//! stack, so going from one card to the next neither restarts the clock nor makes the buttons blink.
 //!
 //! WITH A FULL-SCREEN PROGRAM in front the queue is emptied instead of drawn (the notifications are in the bell).
 
@@ -43,6 +49,9 @@ use rf_win::dock::preview;
 use rf_win::dock::startapps;
 use rf_win::toasts::Toast;
 
+use rf_win::dock::layout::px as dpx;
+
+use super::backdrop::{self, IslandGlass};
 use super::cc_model::Words;
 use super::icons::{self, IconCache};
 use super::look::{Env, Palette, Tint};
@@ -58,19 +67,32 @@ pub const MAX_SHOWN: usize = 3;
 const CARD_W: f32 = 360.0;
 const CARD_H: f32 = 92.0;
 /// The space between two cards.
-const GAP: f32 = 6.0;
-/// How far a card moves while it comes in or goes (the window keeps this much room under the newest card).
+const GAP: f32 = 10.0;
+/// The card's inner margin, left and right.
+const PAD: f32 = 14.0;
+/// How far a card's content moves while it comes in or goes (inside its own window, which clips it).
 const SHIFT: f32 = 8.0;
 const ENTER_MS: u64 = 160;
 const LEAVE_MS: u64 = 120;
-const RADIUS: f32 = 14.0;
-const APP_ICON: f32 = 28.0;
+const APP_ICON: f32 = 34.0;
 const TICK: Duration = Duration::from_millis(16);
-/// The older cards: how see-through and how much narrower (a width, not a true scale: the toolkit has no transform).
-const OLD_OPACITY: f32 = 0.55;
-const OLD_SCALE: f32 = 0.96;
+/// How often a card's glass is looked at (the engine's state, the brightness behind it).
+const GLASS_TICK: Duration = Duration::from_millis(100);
 
 // ---------------------------------------------------------------- the pure parts
+
+/// Where the pointer `at` is on the stack of cards (`rects`, device px): the card under it, or the one it came from, `current`, while it
+/// crosses a gap between two cards; and whether it is on the stack at all (the cards and the gaps between them), which pauses the clock.
+pub fn pointer_on(rects: &[(u32, Rect)], at: Option<(i32, i32)>, current: Option<u32>) -> (Option<u32>, bool) {
+    let Some((x, y)) = at else { return (None, false) };
+    if let Some(&(id, _)) = rects.iter().find(|(_, r)| r.contains(x, y)) {
+        return (Some(id), true);
+    }
+    let mut all = rects.iter().map(|(_, r)| *r);
+    let Some(first) = all.next() else { return (None, false) };
+    let stack = all.fold(first, |a, r| Rect { left: a.left.min(r.left), top: a.top.min(r.top), right: a.right.max(r.right), bottom: a.bottom.max(r.bottom) });
+    if stack.contains(x, y) { (current.filter(|c| rects.iter().any(|(id, _)| id == c)), true) } else { (None, false) }
+}
 
 /// The time a card has left: `shown_at` is when it appeared, `paused_total` the time it spent paused before, `paused_since` when the
 /// current pause began (`None` when not paused), `now` the moment asked. A pause counts from `paused_since` to `now` without being
@@ -102,23 +124,85 @@ pub fn ids_of_app(items: &[Toast], aumid: &str) -> Vec<u32> {
     items.iter().filter(|t| t.app_id.eq_ignore_ascii_case(aumid)).map(|t| t.id).collect()
 }
 
-/// The size of the window for `n` cards, logical px.
+/// The distance of a corner pop-up from the screen's edges, logical px.
+const EDGE: f32 = 12.0;
+
+/// Where the cards show (`Settings::dock_popup_place`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PopupPlace {
+    /// Above the dock's middle island (beside a vertical dock): the newest card nearest the dock.
+    #[default]
+    Dock,
+    /// The bottom right corner of the dock's monitor, kept off the dock.
+    BottomRight,
+    /// The top right corner: the newest card on top, the older ones under it.
+    TopRight,
+}
+
+impl PopupPlace {
+    /// The setting's number; one this version does not know is the default.
+    pub fn from_setting(v: u8) -> Self {
+        match v {
+            1 => PopupPlace::BottomRight,
+            2 => PopupPlace::TopRight,
+            _ => PopupPlace::Dock,
+        }
+    }
+
+    /// The newest card is the top one and a card comes in from above (else it is the bottom one and comes in from below).
+    fn newest_on_top(self) -> bool {
+        self == PopupPlace::TopRight
+    }
+}
+
+/// The top of the card in slot `i` of `n` (oldest first), logical px from the stack's top: the newest card is the bottom one, or the
+/// top one in the top corner.
+fn card_top(place: PopupPlace, i: usize, n: usize) -> f32 {
+    let row = if place.newest_on_top() { n - 1 - i } else { i };
+    row as f32 * (CARD_H + GAP)
+}
+
+/// How far a card's content is from its place while it comes in or goes (`shift` from 0 to [`SHIFT`]): from below at the dock, from
+/// above in the top corner.
+fn content_shift(place: PopupPlace, shift: f32) -> f32 {
+    if place.newest_on_top() { -shift } else { shift }
+}
+
+/// The rectangle (device px) of a pop-up of `size` logical px in a right corner (`top`, else the bottom one) of the monitor's `work`
+/// area, [`EDGE`] from its edges and off the dock's `glass`: a bottom dock's top edge is the lowest it goes, a right (vertical) dock's
+/// left edge the furthest right. Too big for the room, it is narrowed and shortened to it.
+pub fn corner_rect(top: bool, size: (f32, f32), scale: f32, work: Rect, glass: Rect, vertical: bool, dock: f32) -> Rect {
+    let gap = dpx(preview::icon_gap(dock), scale);
+    let edge = dpx(EDGE, scale);
+    let right = if vertical { (glass.left - gap).min(work.right - edge) } else { work.right - edge };
+    let bottom = if vertical { work.bottom - edge } else { (glass.top - gap).min(work.bottom - edge) };
+    let w = dpx(size.0, scale).clamp(1, (right - work.left).max(1));
+    let h = dpx(size.1, scale).clamp(1, (bottom - work.top - edge).max(1));
+    let y = if top { work.top + edge } else { bottom - h };
+    Rect::from_xywh(right - w, y, w, h)
+}
+
+/// The size of the stack of `n` cards, logical px (each card's window is its part of it).
 pub fn window_size(n: usize) -> (f32, f32) {
     let n = n.max(1) as f32;
-    (CARD_W, n * CARD_H + (n - 1.0) * GAP + SHIFT)
+    (CARD_W, n * CARD_H + (n - 1.0) * GAP)
 }
 
 // ---------------------------------------------------------------- the host side
 
-struct Made {
-    handle: WindowHandle<PopupView>,
+/// One card's window. A window is not tied to a card for good: when its card has gone it is hidden and the next card takes it.
+struct Win {
+    handle: WindowHandle<CardView>,
     hwnd: isize,
+    /// The card it shows; `None` while it is free (and hidden).
+    id: Option<u32>,
 }
 
 #[derive(Default)]
 struct PopupHost {
-    made: Option<Made>,
-    shown: bool,
+    /// The cards' state, shared by the windows; made with the first card.
+    cards: Option<Entity<Cards>>,
+    wins: Vec<Win>,
     /// Keeps the queue's observer alive.
     observer: Option<Subscription>,
 }
@@ -142,20 +226,23 @@ pub fn start(cx: &mut App) {
     host_g(cx).observer = Some(sub);
 }
 
-/// The dock ends: the window goes with it.
+/// The dock ends: the windows go with it.
 pub fn shutdown(cx: &mut App) {
     if !cx.has_global::<PopupHost>() {
         return;
     }
     let host = cx.remove_global::<PopupHost>();
-    if let Some(m) = host.made {
-        let _ = m.handle.update(cx, |_, window, _| window.remove_window());
+    for w in host.wins {
+        let _ = w.handle.update(cx, |v, window, _| {
+            v.glass_off();
+            window.remove_window();
+        });
     }
 }
 
-/// The toolkit's id of the window, when it has been made.
+/// The toolkit's ids of the windows made so far.
 pub fn window_ids(cx: &App) -> Vec<WindowId> {
-    cx.try_global::<PopupHost>().and_then(|h| h.made.as_ref().map(|m| m.handle.window_id())).into_iter().collect()
+    cx.try_global::<PopupHost>().map(|h| h.wins.iter().map(|w| w.handle.window_id()).collect()).unwrap_or_default()
 }
 
 /// The queue changed. The work is done from the message loop (a window is made and shown from there, not from the effect that asked).
@@ -186,59 +273,107 @@ fn sync_now(cx: &mut App) {
         // (the dismissal changes the queue again, which brings this function back with the trimmed list)
         return;
     }
-    let existing = cx.try_global::<PopupHost>().and_then(|h| h.made.as_ref().map(|m| m.handle));
-    let handle = match existing {
-        Some(h) => h,
+    let cards = match host_g(cx).cards.clone() {
+        Some(c) => c,
         None if items.is_empty() => return,
-        None => match ensure_window(cx) {
-            Some(h) => h,
-            None => return,
-        },
+        None => {
+            let c = cx.new(|_| Cards::new());
+            host_g(cx).cards = Some(c.clone());
+            c
+        }
     };
-    let _ = handle.update(cx, |v, _, cx| v.set_items(&items, cx));
+    cards.update(cx, |c, cx| c.set_items(&items, cx));
     place(cx);
 }
 
-/// The window, made now if it was not. `None` when it cannot be made.
-fn ensure_window(cx: &mut App) -> Option<WindowHandle<PopupView>> {
+/// A new card window, hidden. `None` when it cannot be made.
+fn make_window(cards: Entity<Cards>, cx: &mut App) -> Option<Win> {
     let (scale, _, glass) = popup_win::anchor_basis(cx)?;
     let display = cx.primary_display().map(|d| d.id());
-    let handle = popup_win::open_hidden(window_size(1), display, glass, scale, on_window_close, |_, cx| PopupView::new(cx), cx)?;
+    let handle = popup_win::open_hidden((CARD_W, CARD_H), display, glass, scale, on_window_close, move |_, cx| CardView::new(cards, cx), cx)?;
     let hwnd = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).ok().filter(|h| *h != 0)?;
     // never activated, no frame: what is drawn is all there is (the same styling as the hover preview)
     if let Err(e) = island::make_popup(hwnd) {
-        log::warn!("dock: the notification pop-up window could not be styled: {e:#}");
+        log::warn!("dock: a notification pop-up window could not be styled: {e:#}");
     }
-    host_g(cx).made = Some(Made { handle, hwnd });
-    Some(handle)
+    let _ = handle.update(cx, |v, _, _| v.hwnd = hwnd);
+    Some(Win { handle, hwnd, id: None })
 }
 
-/// Puts the window where the cards are: sized to them, above the dock's middle island (or beside a vertical dock) on the dock's own
-/// monitor, shown without activating it; hidden when no card is left.
+/// Puts every card in its own window: the stack is laid out as one block (above the dock's middle island, beside a vertical dock or in
+/// a corner, on the dock's own monitor) and each card's window is its part of it. A window whose card has gone is hidden and freed.
 fn place(cx: &mut App) {
-    let Some((handle, hwnd)) = cx.try_global::<PopupHost>().and_then(|h| h.made.as_ref()).map(|m| (m.handle, m.hwnd)) else { return };
-    let count = handle.update(cx, |v, _, _| v.slots.len()).unwrap_or(0);
-    if count == 0 {
-        if std::mem::replace(&mut host_g(cx).shown, false) {
-            // (hiding makes Windows send the window messages at once: outside any update, as the hover preview does)
-            cx.spawn(async move |_| geo::hide(hwnd)).detach();
+    let Some(cards) = cx.try_global::<PopupHost>().and_then(|h| h.cards.clone()) else { return };
+    let ids: Vec<u32> = cards.read(cx).slots.iter().map(|s| s.toast.id).collect();
+    let mut gone = Vec::new();
+    for w in &mut host_g(cx).wins {
+        if w.id.is_some_and(|id| !ids.contains(&id)) {
+            w.id = None;
+            gone.push((w.handle, w.hwnd));
         }
+    }
+    for (handle, hwnd) in gone {
+        let _ = handle.update(cx, |v, _, _| {
+            v.id = None;
+            v.glass_off();
+        });
+        // (hiding makes Windows send the window messages at once: outside any update, as the hover preview does)
+        cx.spawn(async move |_| geo::hide(hwnd)).detach();
+    }
+    if ids.is_empty() {
+        cards.update(cx, |c, _| c.rects.clear());
         return;
     }
     let Some((scale, work, glass)) = popup_win::anchor_basis(cx) else { return };
     let dock = super::host::size_on(super::host::active(cx), cx);
-    let size = window_size(count);
-    let rect = if super::host::vertical(cx) {
-        preview::beside_icon((glass.top + glass.bottom) / 2, glass.left, size, scale, dock, work)
-    } else {
-        preview::above_icon((glass.left + glass.right) / 2, glass.top, size, scale, dock, work)
+    let n = ids.len();
+    let size = window_size(n);
+    let at = cx.try_global::<Settings>().map(|s| PopupPlace::from_setting(s.dock_popup_place)).unwrap_or_default();
+    let vertical = super::host::vertical(cx);
+    let stack = match at {
+        PopupPlace::Dock if vertical => preview::beside_icon((glass.top + glass.bottom) / 2, glass.left, size, scale, dock, work),
+        PopupPlace::Dock => preview::above_icon((glass.left + glass.right) / 2, glass.top, size, scale, dock, work),
+        corner => corner_rect(corner == PopupPlace::TopRight, size, scale, work, glass, vertical, dock),
     };
-    let _ = handle.update(cx, |v, _, _| v.rect = rect);
-    host_g(cx).shown = true;
-    cx.spawn(async move |_| {
-        geo::show_at(hwnd, rect);
-    })
-    .detach();
+    let mut rects = Vec::with_capacity(n);
+    for (i, &id) in ids.iter().enumerate() {
+        let top = stack.top + dpx(card_top(at, i, n), scale);
+        let rect = Rect::from_xywh(stack.left, top, stack.width(), dpx(CARD_H, scale).min(stack.bottom - top).max(1));
+        let wins = &host_g(cx).wins;
+        let k = match wins.iter().position(|w| w.id == Some(id)).or_else(|| wins.iter().position(|w| w.id.is_none())) {
+            Some(k) => k,
+            None => match make_window(cards.clone(), cx) {
+                Some(w) => {
+                    host_g(cx).wins.push(w);
+                    host_g(cx).wins.len() - 1
+                }
+                None => continue,
+            },
+        };
+        let w = &mut host_g(cx).wins[k];
+        w.id = Some(id);
+        let (handle, hwnd) = (w.handle, w.hwnd);
+        let _ = handle.update(cx, |v, _, cx| {
+            if v.id != Some(id) {
+                v.id = Some(id);
+                cx.notify();
+            }
+        });
+        rects.push((id, rect));
+        cx.spawn(async move |cx| {
+            geo::show_at(hwnd, rect);
+            // the glass goes on once the window is on the screen (as the islands' and the hover preview's)
+            cx.update(|cx| {
+                let _ = handle.update(cx, |v, _, cx| v.glass_on(rect, scale, cx));
+            });
+        })
+        .detach();
+    }
+    cards.update(cx, |c, cx| {
+        c.rects = rects;
+        c.place = at;
+        cx.notify();
+    });
 }
 
 /// A rule was chosen on a card: saved with the other settings, and every card of that program goes.
@@ -255,7 +390,7 @@ fn choose_rule(aumid: String, rule: NotifRule, cx: &mut App) {
     }
 }
 
-// ---------------------------------------------------------------- the view
+// ---------------------------------------------------------------- the cards' state
 
 struct Slot {
     toast: Toast,
@@ -279,22 +414,24 @@ impl Slot {
     }
 }
 
-pub struct PopupView {
+/// What the card windows share: the cards, their clock, the pause and the pictures.
+pub struct Cards {
     slots: Vec<Slot>,
-    /// The window's place on the screen, device px (to read the pointer against).
-    rect: Rect,
-    /// The pointer is on the window: every card's time is paused.
+    /// Each card window's place on the screen, device px (to read the pointer against).
+    rects: Vec<(u32, Rect)>,
+    /// Where the stack is, which decides from which side a card comes in.
+    place: PopupPlace,
+    /// The pointer is on a card: every card's time is paused.
     paused: bool,
     /// The card whose rule buttons show (the one under the pointer).
     hover: Option<u32>,
     icons: IconCache,
-    focus: FocusHandle,
     ticker: Option<Task<()>>,
 }
 
-impl PopupView {
-    fn new(cx: &mut Context<Self>) -> Self {
-        PopupView { slots: Vec::new(), rect: Rect::default(), paused: false, hover: None, icons: IconCache::default(), focus: cx.focus_handle(), ticker: None }
+impl Cards {
+    fn new() -> Self {
+        Cards { slots: Vec::new(), rects: Vec::new(), place: PopupPlace::default(), paused: false, hover: None, icons: IconCache::default(), ticker: None }
     }
 
     /// The queue's newest items (at most [`MAX_SHOWN`]) are the cards: new ones come in, ones that are gone fade out.
@@ -337,10 +474,10 @@ impl PopupView {
     /// Returns whether the ticking goes on.
     fn tick(&mut self, cx: &mut Context<Self>) -> bool {
         let now = Instant::now();
-        if self.paused && !self.pointer_inside() {
-            self.set_paused(false, now);
-            self.hover = None;
-        }
+        let (hover, inside) = pointer_on(&self.rects, geo::cursor(), self.hover);
+        let moved = hover != self.hover || inside != self.paused;
+        self.hover = hover;
+        self.set_paused(inside, now);
         let before = self.slots.len();
         self.slots.retain(|s| s.leaving.is_none_or(|at| now.saturating_duration_since(at).as_millis() < u128::from(LEAVE_MS)));
         let due: Vec<u32> = self.slots.iter().filter(|s| s.leaving.is_none() && s.left(now).is_zero()).map(|s| s.toast.id).collect();
@@ -351,7 +488,12 @@ impl PopupView {
             self.hover = None;
             self.paused = false;
         }
-        cx.notify();
+        // (a redraw only when something on the cards moves: the time line runs while not paused, a card comes in or goes, the pointer
+        // went to another card; three windows redrawn every 16 ms for nothing made the hover stutter)
+        let moving = self.slots.iter().any(|s| s.leaving.is_some() || now.saturating_duration_since(s.shown_at).as_millis() < u128::from(ENTER_MS));
+        if !self.paused || moving || moved || changed {
+            cx.notify();
+        }
         if !due.is_empty() {
             cx.defer(move |cx| {
                 for id in due {
@@ -360,14 +502,10 @@ impl PopupView {
             });
         }
         if changed {
-            // (fewer cards: the window gets smaller, or goes when none is left)
+            // (a card has gone: its window is hidden and the others close up, or all go when none is left)
             cx.defer(place);
         }
         !empty
-    }
-
-    fn pointer_inside(&self) -> bool {
-        geo::cursor().is_some_and(|(x, y)| self.rect.contains(x, y))
     }
 
     fn set_paused(&mut self, on: bool, now: Instant) {
@@ -384,22 +522,12 @@ impl PopupView {
         }
     }
 
-    fn hover_window(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.set_paused(on, Instant::now());
-        if !on {
-            self.hover = None;
-        }
-        cx.notify();
-    }
-
+    /// The pointer came onto a card: shown at once, without waiting for the tick (which alone decides when it has left, see
+    /// [`pointer_on`]).
     fn hover_card(&mut self, id: u32, on: bool, cx: &mut Context<Self>) {
-        if on {
-            if self.hover != Some(id) {
-                self.hover = Some(id);
-                cx.notify();
-            }
-        } else if self.hover == Some(id) {
-            self.hover = None;
+        if on && self.hover != Some(id) {
+            self.hover = Some(id);
+            self.set_paused(true, Instant::now());
             cx.notify();
         }
     }
@@ -421,12 +549,12 @@ impl PopupView {
                 })
                 .detach();
         }
-        notif_popups::dismiss(id, cx);
+        cx.defer(move |cx| notif_popups::dismiss(id, cx));
     }
 
     fn rule(&mut self, id: u32, rule: NotifRule, cx: &mut Context<Self>) {
         let Some(aumid) = self.toast_of(id).map(|t| t.app_id.clone()) else { return };
-        // (written from the message loop, outside this view's update: saving the settings refreshes the windows)
+        // (written from the message loop, outside this update: saving the settings refreshes the windows)
         cx.defer(move |cx| choose_rule(aumid, rule, cx));
     }
 
@@ -436,7 +564,7 @@ impl PopupView {
         let key = format!("p:{app_id}@{px_size}");
         if !app_id.is_empty() {
             if let Some(img) = self.icons.get(&key) {
-                return gpui_kit::img(img).size(px(APP_ICON)).into_any_element();
+                return gpui_kit::img(img).size(px(APP_ICON)).flex_shrink_0().into_any_element();
             }
             if self.icons.start_loading(&key, Instant::now()) {
                 let (k, src) = (key.clone(), IconSource::Packaged(app_id.to_string()));
@@ -470,167 +598,230 @@ impl PopupView {
     }
 }
 
-fn white(alpha: f32) -> Hsla {
-    Tint::new(0xFFFFFF, alpha).hsla()
+// ---------------------------------------------------------------- one card's window
+
+pub struct CardView {
+    cards: Entity<Cards>,
+    /// The card shown; `None` while the window is free.
+    id: Option<u32>,
+    hwnd: isize,
+    /// The island glass while the window is on the screen; `None` (or its fallback) paints the islands' own fill.
+    glass: Option<IslandGlass>,
+    /// Looks at the engine and at the brightness behind the glass a few times a second, while the glass is on.
+    glass_ticker: Option<Task<()>>,
+    focus: FocusHandle,
+    _cards: Subscription,
 }
 
-impl Render for PopupView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut root = div()
-            .id("notif-popups")
-            .relative()
-            .size_full()
-            .track_focus(&self.focus)
-            .on_hover(cx.listener(|this, on: &bool, _, cx| this.hover_window(*on, cx)))
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
-                if ev.keystroke.key == "escape"
-                    && let Some(id) = this.slots.iter().rev().find(|s| s.leaving.is_none()).map(|s| s.toast.id)
-                {
+impl CardView {
+    fn new(cards: Entity<Cards>, cx: &mut Context<Self>) -> Self {
+        let sub = cx.observe(&cards, |_, _, cx| cx.notify());
+        CardView { cards, id: None, hwnd: 0, glass: None, glass_ticker: None, focus: cx.focus_handle(), _cards: sub }
+    }
+
+    /// The window is on the screen at `rect` (device px): the island glass fills it, with the dock's radius and shadow and the tone
+    /// that follows what is behind it. Called again when the window moves: only a new size is told to the engine.
+    fn glass_on(&mut self, rect: Rect, scale: f32, cx: &mut Context<Self>) {
+        if self.hwnd == 0 || self.id.is_none() {
+            return;
+        }
+        let shape = [0.0, 0.0, rect.width() as f32, rect.height() as f32];
+        if let Some(g) = self.glass.as_mut() {
+            g.set_shape(shape);
+            return;
+        }
+        let dark = cx.try_global::<Env>().is_none_or(|e| e.dark);
+        let mut g = IslandGlass::new();
+        g.set_shape(shape);
+        g.start(self.hwnd, dark, scale, backdrop::now_ms());
+        self.glass = Some(g);
+        self.glass_ticker = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(GLASS_TICK).await;
+                let more = this.update(cx, |v, cx| {
+                    let Some(g) = v.glass.as_mut() else { return false };
+                    let now = backdrop::now_ms();
+                    let (a, b) = (g.tick(now), g.poll_tone(now));
+                    if a || b {
+                        cx.notify();
+                    }
+                    true
+                });
+                if !matches!(more, Ok(true)) {
+                    break;
+                }
+            }
+        }));
+        cx.notify();
+    }
+
+    /// The window is hidden: the glass comes off (a new one goes on when it shows again).
+    fn glass_off(&mut self) {
+        if let Some(mut g) = self.glass.take() {
+            g.release();
+        }
+        self.glass_ticker = None;
+    }
+}
+
+impl Render for CardView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let root = div().id("notif-card").relative().size_full().track_focus(&self.focus);
+        let Some(id) = self.id else { return root.into_any_element() };
+        let now = Instant::now();
+        let (toast, born, left, leaving, hot) = {
+            let c = self.cards.read(cx);
+            let Some(s) = c.slots.iter().find(|s| s.toast.id == id) else { return root.into_any_element() };
+            (s.toast.clone(), s.shown_at, s.left(now), s.leaving, c.hover == Some(id) && s.leaving.is_none())
+        };
+        let place = self.cards.read(cx).place;
+        let (env_dark, accent, scale) = cx.try_global::<Env>().map_or((true, 0x0A84FF, 1.0), |e| (e.dark, e.accent, e.scale));
+        // the island's colours: those that suit what is behind the glass, eased (as `host::frame_palette` gives the islands)
+        let clock = backdrop::now_ms();
+        let (pal, mut fallback) = match self.glass.as_ref() {
+            Some(g) => {
+                if !g.tone_settled(clock) {
+                    window.request_animation_frame();
+                }
+                (g.palette(clock), g.fallback() || g.plain())
+            }
+            None => (Palette { mix: if env_dark { 0.0 } else { 1.0 } }, true),
+        };
+        // a card that goes: the glass cannot fade, so it gives way to the islands' own fill, which fades with the card
+        if leaving.is_some() {
+            if let Some(g) = self.glass.as_mut() {
+                g.set_hidden(true);
+            }
+            fallback = true;
+        }
+        let animate = settings::animations();
+        let (opacity, shift) = match leaving {
+            Some(at) => {
+                let p = progress(now.saturating_duration_since(at).as_millis() as u64, LEAVE_MS, animate);
+                (1.0 - p, p * SHIFT)
+            }
+            None => {
+                let p = progress(now.saturating_duration_since(born).as_millis() as u64, ENTER_MS, animate);
+                (p, (1.0 - p) * SHIFT)
+            }
+        };
+        let shift = content_shift(place, shift);
+        let (text, secondary) = (pal.text().hsla(), pal.text_secondary().hsla());
+        let placeholder = pal.placeholder_fill().hsla();
+        let (button_fill, button_hot) = (pal.field_fill().hsla(), pal.pressed_fill().hsla());
+        let card_hot = pal.hover_fill().hsla();
+        let bar = Tint::new(accent & 0xFF_FFFF, 0.85).hsla();
+        let words = Words::current();
+        let fraction = (left.as_secs_f32() / LIFETIME.as_secs_f32()).clamp(0.0, 1.0);
+        let picture = self.cards.update(cx, |c, cx| c.picture(&toast.app_id, &toast.app, placeholder, scale, cx));
+        let heading: SharedString = toast.app.clone().into();
+        let when: SharedString = (words.tr)("şimdi").into();
+        let cards = self.cards.clone();
+        let buttons = |key: &'static str, rule: NotifRule, n: usize| {
+            let cards = cards.clone();
+            div()
+                .id(("np-rule", n))
+                .flex_1()
+                .h(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .bg(button_fill)
+                .text_size(px(11.5))
+                .text_color(text)
+                .cursor_pointer()
+                .hover(move |s| s.bg(button_hot))
+                .child((words.tr)(key))
+                // the press is the button's: the card under it would take it as its own click and open the app
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                    cx.stop_propagation();
+                    cards.update(cx, |c, cx| c.rule(id, rule, cx));
+                })
+        };
+        let radius = rf_win::dock::layout::radius();
+        let (hover_cards, open_cards) = (self.cards.clone(), self.cards.clone());
+        root.rounded(px(radius))
+            .overflow_hidden()
+            .when(fallback, |d| d.bg(pal.fallback_fill().hsla()))
+            .opacity(opacity)
+            .text_color(text)
+            .cursor_pointer()
+            .on_hover(move |on: &bool, _, cx| hover_cards.update(cx, |c, cx| c.hover_card(id, *on, cx)))
+            .on_click(move |_, _, cx| open_cards.update(cx, |c, cx| c.open(id, cx)))
+            .on_key_down(cx.listener(move |_, ev: &KeyDownEvent, _, cx| {
+                if ev.keystroke.key == "escape" {
                     cx.stop_propagation();
                     notif_popups::dismiss(id, cx);
                 }
-            }));
-        if self.slots.is_empty() {
-            return root.into_any_element();
-        }
-        let (dark, accent, scale) = cx.try_global::<Env>().map_or((true, 0x0A84FF, 1.0), |e| (e.dark, e.accent, e.scale));
-        let pal = Palette { mix: if dark { 0.0 } else { 1.0 } };
-        // (no glass runs behind this window, so the island's own fill is made nearly solid: see through, it would be hard to read)
-        let mut fill = pal.fallback_fill().hsla();
-        fill.a = fill.a.max(0.94);
-        let (text, secondary) = (pal.text().hsla(), pal.text_secondary().hsla());
-        let placeholder = pal.placeholder_fill().hsla();
-        let button_fill = white(0.10);
-        let border = white(0.10);
-        let bar = Tint::new(accent & 0xFF_FFFF, 0.9).hsla();
-        let words = Words::current();
-        let animate = settings::animations();
-        let now = Instant::now();
-        let newest = self.slots.iter().rposition(|s| s.leaving.is_none());
-        for i in 0..self.slots.len() {
-            let (toast, born, left, leaving) = {
-                let s = &self.slots[i];
-                (s.toast.clone(), s.shown_at, s.left(now), s.leaving)
-            };
-            let id = toast.id;
-            let old = Some(i) != newest;
-            let (opacity, shift) = match leaving {
-                Some(at) => {
-                    let p = progress(now.saturating_duration_since(at).as_millis() as u64, LEAVE_MS, animate);
-                    (1.0 - p, p * SHIFT)
-                }
-                None => {
-                    let p = progress(now.saturating_duration_since(born).as_millis() as u64, ENTER_MS, animate);
-                    (p, (1.0 - p) * SHIFT)
-                }
-            };
-            let hot = self.hover == Some(id) && leaving.is_none();
-            // (an older card under the pointer comes forward: its buttons must be readable, and with no glass behind it, as on a
-            // Windows without transparency, 0.55 left them half see-through)
-            let opacity = opacity * if old && !hot { OLD_OPACITY } else { 1.0 };
-            let width = if old && !hot { CARD_W * OLD_SCALE } else { CARD_W };
-            let top = i as f32 * (CARD_H + GAP) + shift;
-            let fraction = (left.as_secs_f32() / LIFETIME.as_secs_f32()).clamp(0.0, 1.0);
-            let picture = self.picture(&toast.app_id, &toast.app, placeholder, scale, cx);
-            let heading: SharedString = format!("{} · {}", toast.app, (words.tr)("şimdi")).into();
-            let buttons = |key: &'static str, rule: NotifRule, n: usize| {
+            }))
+            .child(
                 div()
-                    .id(("np-rule", id as usize * 4 + n))
-                    .px(px(8.))
-                    .h(px(20.))
+                    .size_full()
+                    .relative()
+                    .top(px(shift))
+                    // (rounded as the card: the clip of `overflow_hidden` is square, so a square highlight showed past the corners)
+                    .rounded(px(radius))
+                    .when(hot, |d| d.bg(card_hot))
+                    .px(px(PAD))
+                    .py(px(12.))
                     .flex()
-                    .items_center()
-                    .rounded(px(7.))
-                    .bg(button_fill)
-                    .text_size(px(11.))
-                    .text_color(text)
-                    .cursor_pointer()
-                    .hover(|s| s.bg(white(0.18)))
-                    .child((words.tr)(key))
-                    // the press is the button's: the card under it would take it as its own click and open the app
-                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.rule(id, rule, cx);
-                    }))
-            };
-            let card = div()
-                .id(("np-card", id as usize))
-                .absolute()
-                .left(px((CARD_W - width) / 2.))
-                .top(px(top))
-                .w(px(width))
-                .h(px(CARD_H))
-                .rounded(px(RADIUS))
-                .overflow_hidden()
-                .bg(fill)
-                .border_1()
-                .border_color(border)
-                .opacity(opacity)
-                .text_color(text)
-                .cursor_pointer()
-                .on_hover(cx.listener(move |this, on: &bool, _, cx| this.hover_card(id, *on, cx)))
-                .on_click(cx.listener(move |this, _, _, cx| this.open(id, cx)))
-                .child(
-                    div()
-                        .size_full()
-                        .px(px(12.))
-                        .py(px(10.))
-                        .flex()
-                        .gap(px(10.))
-                        .child(picture)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(px(2.))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .h(px(16.))
-                                        .child(div().flex_1().min_w_0().truncate().text_size(px(11.)).text_color(secondary).child(heading))
-                                        .child(
-                                            div()
-                                                .id(("np-x", id as usize))
-                                                .size(px(16.))
-                                                .flex_shrink_0()
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .rounded_full()
-                                                .cursor_pointer()
-                                                .hover(|s| s.bg(white(0.12)))
-                                                .child(Icon::new(L::X).size(px(11.)).text_color(secondary))
-                                                .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    notif_popups::dismiss(id, cx);
-                                                })),
-                                        ),
-                                )
-                                .child(div().h(px(18.)).truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(toast.title.clone()))
-                                // two lines, or one while the rule buttons take the second
-                                .child(div().text_size(px(12.)).line_height(px(15.)).text_color(secondary).overflow_hidden().when(hot, |d| d.max_h(px(15.))).when(!hot, |d| d.max_h(px(30.))).child(toast.body.clone())),
-                        ),
-                )
-                .when(hot, |d| {
-                    d.child(
+                    .gap(px(12.))
+                    .child(div().pt(px(2.)).child(picture))
+                    .child(
                         div()
-                            .absolute()
-                            .left(px(12. + APP_ICON + 10.))
-                            .bottom(px(8.))
+                            .flex_1()
+                            .min_w_0()
                             .flex()
-                            .gap(px(6.))
-                            .child(buttons("Yalnızca zil", NotifRule::Bell, 0))
-                            .child(buttons("Uygulamayı yoksay", NotifRule::Ignore, 1)),
-                    )
-                })
-                // the time that is left
-                .child(div().absolute().left_0().bottom_0().h(px(2.)).w(px(width * fraction)).bg(bar));
-            root = root.child(card);
-        }
-        root.into_any_element()
+                            .flex_col()
+                            .gap(px(1.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .h(px(18.))
+                                    .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(toast.title.clone()))
+                                    .child(div().flex_shrink_0().text_size(px(11.)).text_color(secondary).child(when))
+                                    .child(
+                                        div()
+                                            .id("np-x")
+                                            .size(px(18.))
+                                            .flex_shrink_0()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded_full()
+                                            .bg(button_fill)
+                                            .cursor_pointer()
+                                            .hover(move |s| s.bg(button_hot))
+                                            .child(Icon::new(L::X).size(px(10.)).text_color(secondary))
+                                            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                                cx.stop_propagation();
+                                                notif_popups::dismiss(id, cx);
+                                            }),
+                                    ),
+                            )
+                            .child(div().h(px(15.)).truncate().text_size(px(11.)).text_color(secondary).child(heading))
+                            // two lines, or none while the rule buttons take their place
+                            .when(!hot, |d| d.child(div().text_size(px(12.)).line_height(px(16.)).max_h(px(32.)).overflow_hidden().child(toast.body.clone())))
+                            .when(hot, |d| {
+                                d.child(div().mt(px(4.)).flex().gap(px(6.)).child(buttons("Yalnızca zil", NotifRule::Bell, 0)).child(buttons("Uygulamayı yoksay", NotifRule::Ignore, 1)))
+                            }),
+                    ),
+            )
+            // the time that is left: a thin line inside the card's bottom edge
+            .child(
+                div()
+                    .absolute()
+                    .left(px(PAD + APP_ICON + 12.))
+                    .bottom(px(7.))
+                    .h(px(2.))
+                    .w(px((CARD_W - 2. * PAD - APP_ICON - 12.) * fraction))
+                    .rounded_full()
+                    .bg(bar),
+            )
+            .into_any_element()
     }
 }
 
@@ -711,9 +902,58 @@ mod tests {
     }
 
     #[test]
+    fn the_pointer_is_read_against_the_cards_and_the_gaps_keep_the_card() {
+        let rects = [(1, Rect::from_xywh(0, 0, 100, 50)), (2, Rect::from_xywh(0, 60, 100, 50))];
+        assert_eq!(pointer_on(&rects, Some((10, 10)), None), (Some(1), true));
+        assert_eq!(pointer_on(&rects, Some((10, 70)), Some(1)), (Some(2), true), "back and forth between cards is always seen");
+        assert_eq!(pointer_on(&rects, Some((10, 55)), Some(1)), (Some(1), true), "in the gap: still the card it came from, still paused");
+        assert_eq!(pointer_on(&rects, Some((10, 55)), Some(9)), (None, true), "a card that has gone is not kept");
+        assert_eq!(pointer_on(&rects, Some((200, 55)), Some(1)), (None, false));
+        assert_eq!(pointer_on(&rects, None, Some(1)), (None, false));
+        assert_eq!(pointer_on(&[], Some((0, 0)), None), (None, false));
+    }
+
+    #[test]
     fn the_window_is_as_tall_as_its_cards_and_the_room_to_move() {
-        assert_eq!(window_size(1), (CARD_W, CARD_H + SHIFT));
-        assert_eq!(window_size(3).1, 3.0 * CARD_H + 2.0 * GAP + SHIFT);
+        assert_eq!(window_size(1), (CARD_W, CARD_H));
+        // (the newest card, the last slot: nearest the dock at the bottom, or on top in the top corner; both fill the window exactly)
+        let (n, h) = (3, window_size(3).1);
+        assert_eq!(card_top(PopupPlace::Dock, n - 1, n) + CARD_H, h);
+        assert_eq!(card_top(PopupPlace::Dock, 0, n), 0.0);
+        assert_eq!(card_top(PopupPlace::TopRight, n - 1, n), 0.0);
+        assert_eq!(card_top(PopupPlace::TopRight, 0, n) + CARD_H, h);
+        // (a row coming in starts SHIFT away from the side it comes from: below at the dock, above in the top corner)
+        assert_eq!(content_shift(PopupPlace::Dock, SHIFT), SHIFT);
+        assert_eq!(content_shift(PopupPlace::TopRight, SHIFT), -SHIFT);
+        assert_eq!(window_size(3).1, 3.0 * CARD_H + 2.0 * GAP);
+        // (the cards do not touch: the next one starts a GAP below)
+        assert_eq!(card_top(PopupPlace::Dock, 1, n) - card_top(PopupPlace::Dock, 0, n), CARD_H + GAP);
         assert_eq!(window_size(0), window_size(1));
+    }
+
+    #[test]
+    fn the_corners_keep_off_the_dock_and_the_edges() {
+        let work = Rect::from_xywh(0, 0, 1920, 1040);
+        let size = window_size(1);
+        let gap = rf_win::dock::layout::px(preview::icon_gap(1.0), 1.0);
+        // a bottom dock: the bottom corner sits above its glass, the top one at the top edge, both EDGE from the right
+        let glass = Rect::from_xywh(700, 980, 520, 56);
+        let b = corner_rect(false, size, 1.0, work, glass, false, 1.0);
+        assert_eq!((b.right, b.bottom), (1920 - 12, 980 - gap));
+        assert_eq!(b.width(), CARD_W as i32);
+        let t = corner_rect(true, size, 1.0, work, glass, false, 1.0);
+        assert_eq!((t.right, t.top), (1920 - 12, 12));
+        assert_eq!(t.height(), b.height());
+        // a dock that reserves its room (its glass under the work area): the work area's own edge is the limit
+        let under = Rect::from_xywh(700, 1046, 520, 30);
+        assert_eq!(corner_rect(false, size, 1.0, work, under, false, 1.0).bottom, 1040 - 12);
+        // a right (vertical) dock: the corners keep to its left
+        let side = Rect::from_xywh(1850, 300, 60, 440);
+        let r = corner_rect(false, size, 1.0, work, side, true, 1.0);
+        assert_eq!((r.right, r.bottom), (1850 - gap, 1040 - 12));
+        // at 150 %: device px
+        assert_eq!(corner_rect(true, size, 1.5, work, glass, false, 1.0).width(), (CARD_W * 1.5).round() as i32);
+        // an unknown number is the default place
+        assert_eq!(PopupPlace::from_setting(9), PopupPlace::Dock);
     }
 }

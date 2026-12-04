@@ -567,6 +567,16 @@ pub(crate) fn entries() -> Vec<Entry> {
             Control::Switch(|s| s.dock_own_popups, |s, v| s.dock_own_popups = v),
         ),
         e(
+            "dock-popup-place",
+            "dock_popup_place",
+            Right,
+            Needs::OwnBell,
+            L::Bell,
+            t!("Pop-up'ların yeri"),
+            Some(t!("RenanDock'ın bildirim kartlarının ekranda göründüğü yer.")),
+            Control::Pick(|s| s.dock_popup_place, |s, v| s.dock_popup_place = v, popup_place_choices),
+        ),
+        e(
             "dock-clock-seconds",
             "dock_clock_seconds",
             Right,
@@ -623,8 +633,8 @@ pub(crate) fn page(p: &Palette, s: &Settings, size_slider: Option<AnyElement>) -
                 out.push(crate::dock::cc_card::card(p, s, live).into_any_element());
             }
             // the programs' notification rules: a list, so a card of its own (`dock/notif_apps_card.rs`) right under the switch of the
-            // dock's pop-ups; inert (with its line) while the dock or its own bell is off
-            if e.field == "dock_own_popups" {
+            // dock's pop-ups and their place; inert (with its line) while the dock or its own bell is off
+            if e.field == "dock_popup_place" {
                 let live = Needs::OwnBell.met(s);
                 out.push(crate::dock::notif_apps_card::card(p, s, live).when(!live, |d| d.child(note_line(p, Needs::OwnBell.reason(), false))).into_any_element());
             }
@@ -701,6 +711,10 @@ fn apps_where_choices() -> Vec<(DockAppsWhere, String)> {
 fn search_choices() -> Vec<(crate::settings::DockSearch, String)> {
     use crate::settings::DockSearch;
     vec![(DockSearch::Field, t!("Arama kutusu").into()), (DockSearch::Icon, t!("Yalnızca simge").into()), (DockSearch::Hidden, t!("Gizle").into())]
+}
+
+fn popup_place_choices() -> Vec<(u8, String)> {
+    vec![(0, t!("Dock'un üstünde, ortada").into()), (1, t!("Sağ alt köşe").into()), (2, t!("Sağ üst köşe").into())]
 }
 
 fn preview_choices() -> Vec<(u8, String)> {
@@ -940,7 +954,7 @@ mod tests {
         assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_position", "dock_size", "dock_icon_gap", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_opaque", "dock_adaptive_tone", "dock_performance", "dock_show_desktop", "dock_tray_compact", "dock_pins_left", "dock_labels", "dock_tray_two_rows", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_start_grow"]);
         assert_eq!(ids(Section::Left), ["dock_own_start", "dock_start_recommended", "dock_search", "dock_search_hypersearch", "dock_weather_city"]);
         assert_eq!(ids(Section::Middle), ["dock_hover_previews", "dock_app_menu", "dock_thin_when_maximized", "dock_apps_where", "dock_hide_places", "dock_running_divider", "dock_app_badges", "dock_ignored_apps"]);
-        assert_eq!(ids(Section::Right), ["dock_own_control_centre", "dock_own_calendar", "dock_own_notifications", "dock_own_popups", "dock_clock_seconds"]);
+        assert_eq!(ids(Section::Right), ["dock_own_control_centre", "dock_own_calendar", "dock_own_notifications", "dock_own_popups", "dock_popup_place", "dock_clock_seconds"]);
     }
 
     #[test]
@@ -989,7 +1003,7 @@ mod tests {
                 assert_eq!(e.needs, Needs::Nothing);
                 assert!(e.needs.met(&off), "the switch that starts the dock must work while the dock is off");
                 assert_eq!(e.state(&off), RowState::Live);
-            } else if e.field == "dock_own_popups" {
+            } else if e.field == "dock_own_popups" || e.field == "dock_popup_place" {
                 // (the pop-ups need the dock's own bell too: they come from the same reading)
                 assert_eq!(e.needs, Needs::OwnBell);
                 let bell_off = Settings { dock_enabled: true, dock_own_notifications: false, ..Default::default() };

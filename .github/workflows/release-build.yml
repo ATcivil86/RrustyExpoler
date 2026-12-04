@@ -58,14 +58,14 @@ jobs:
         with:
           path: ~/.cargo/registry/index
           key: cargo-index-${{ hashFiles('Cargo.lock') }}
+      # (both arches: an x64 machine can then try a pull request's build by swapping the installed files)
       - uses: actions/upload-artifact@v4
-        if: matrix.arch == 'arm64'
         with:
-          name: renandock-arm64
+          name: renandock-${{ matrix.arch }}
           path: |
-            target/aarch64-pc-windows-msvc/release/renandock.exe
-            target/aarch64-pc-windows-msvc/release/directlook.exe
-            target/aarch64-pc-windows-msvc/release/renandock-shellguard.exe
-            target/aarch64-pc-windows-msvc/release/renandock_dialog.dll
+            target/${{ matrix.target }}/release/renandock.exe
+            target/${{ matrix.target }}/release/directlook.exe
+            target/${{ matrix.target }}/release/renandock-shellguard.exe
+            target/${{ matrix.target }}/release/renandock_dialog.dll
             LICENSE
           if-no-files-found: error
