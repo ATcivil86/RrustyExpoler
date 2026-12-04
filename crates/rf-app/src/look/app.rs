@@ -365,6 +365,7 @@ mod tests {
 
     #[test]
     fn it_leaves_when_idle_only_with_nothing_to_do() {
+        use super::{IDLE_QUIT, IDLE_TRIM, leaves_when_idle};
         assert!(leaves_when_idle(true, false, false), "unused, nothing shown, no Space key of its own: leaves");
         assert!(!leaves_when_idle(false, false, false), "used since the wait began: a newer wait decides");
         assert!(!leaves_when_idle(true, true, false), "a preview is open");
