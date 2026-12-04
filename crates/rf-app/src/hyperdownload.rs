@@ -48,6 +48,7 @@ pub fn register_host() {
     if std::env::var_os("RUSTYFILES_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
         return;
     }
+    #[cfg(windows)]
     for key in HOST_KEYS {
         if let Ok(k) = windows_registry::CURRENT_USER.create(format!("{key}\\{HOST_NAME}")) {
             let _ = k.set_string("", manifest_path.to_string_lossy().as_ref());
@@ -89,6 +90,7 @@ pub fn unregister_host() {
             }
         }
     }
+    #[cfg(windows)]
     for key in HOST_KEYS {
         // (opened for writing: `open` alone gives a read-only key, and removing under it failed quietly)
         if let Ok(k) = windows_registry::CURRENT_USER.options().read().write().open(key) {

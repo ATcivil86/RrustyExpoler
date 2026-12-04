@@ -41,3 +41,27 @@ jobs:
             target/aarch64-pc-windows-msvc/release/rustyfiles_dialog.dll
             LICENSE
           if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libclang-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libxcb1-dev \
+            libvulkan-dev \
+            libfontconfig1-dev \
+            libfreetype-dev
+      - name: Build Linux binaries
+        run: cargo build --locked -p rf-app --bins
+      - name: Test shared crates
+        run: cargo test --locked -p rf-core -p rf-archive -p rf-nearby -p rf-jxl -p rf-linux

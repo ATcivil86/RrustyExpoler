@@ -6663,6 +6663,7 @@ dependencies = [
  "gpui-kit",
  "gpui-pre-windows",
  "image",
+ "libc",
  "log",
  "mail-parser",
  "memchr",
@@ -6673,6 +6674,7 @@ dependencies = [
  "rf-archive",
  "rf-core",
  "rf-dialog",
+ "rf-linux",
  "rf-nearby",
  "rf-player",
  "rf-win",
@@ -6755,6 +6757,22 @@ dependencies = [
  "jxl-image-rs-integration",
  "jxl-oxide",
  "ssimulacra2",
+]
+
+[[package]]
+name = "rf-linux"
+version = "1.0.10"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "dirs 6.0.0",
+ "image",
+ "libc",
+ "log",
+ "parking_lot",
+ "rf-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

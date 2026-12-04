@@ -1,12 +1,15 @@
 //! Shared Windows launch path for toolbar commands and file drops.
 
-use std::ffi::{OsStr, OsString};
+#[cfg(windows)]
+use std::ffi::OsStr;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Window};
 
 use crate::i18n::tx;
 
+#[cfg(windows)]
 pub(crate) fn split_arguments(text: &str) -> anyhow::Result<Vec<OsString>> {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use windows::Win32::Foundation::{HLOCAL, LocalFree};
@@ -28,6 +31,31 @@ pub(crate) fn split_arguments(text: &str) -> anyhow::Result<Vec<OsString>> {
         let _ = LocalFree(Some(HLOCAL(argv.cast())));
         Ok(args)
     }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn split_arguments(text: &str) -> anyhow::Result<Vec<OsString>> {
+    anyhow::ensure!(!text.contains('\0'), "Invalid command arguments");
+    let mut args = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    for ch in text.chars() {
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(_) => cur.push(ch),
+            None if ch == '"' || ch == '\'' => quote = Some(ch),
+            None if ch.is_whitespace() => {
+                if !cur.is_empty() {
+                    args.push(OsString::from(std::mem::take(&mut cur)));
+                }
+            }
+            None => cur.push(ch),
+        }
+    }
+    if !cur.is_empty() {
+        args.push(OsString::from(cur));
+    }
+    Ok(args)
 }
 
 pub(crate) fn accepts_program(path: &Path) -> bool {
