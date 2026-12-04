@@ -59,7 +59,7 @@ jobs:
           }
           '@
 
-          function Measure($label, $secs) {
+          function Measure-DL($label, $secs) {
             $p = Get-Process directlook -ErrorAction SilentlyContinue | Select-Object -First 1
             if (-not $p) { "[$label] directlook.exe não está rodando" | Tee-Object -Append "$env:OUT\cpu.txt"; return }
             $a = [T]::Snap($p); $cpu0 = $p.TotalProcessorTime; $t0 = Get-Date
@@ -79,14 +79,14 @@ jobs:
           'look_system_wide = false' | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\directlook.toml"
           Start-Process $dl -ArgumentList '--background' -RedirectStandardError "$env:OUT\dl-1.log"
           Start-Sleep 25
-          Measure '1 sozinho, atalho desligado' 60
+          Measure-DL '1 sozinho, atalho desligado' 60
           Stop-DL
 
           # 2) atalho global do Espaço ligado (gancho de teclado do sistema)
           'look_system_wide = true' | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\directlook.toml"
           Start-Process $dl -ArgumentList '--background' -RedirectStandardError "$env:OUT\dl-2.log"
           Start-Sleep 25
-          Measure '2 atalho global ligado' 60
+          Measure-DL '2 atalho global ligado' 60
           Stop-DL
 
           # 3) aberto pelo RenanDock (pré-aquecimento), com o RenanDock em segundo plano
@@ -97,7 +97,7 @@ jobs:
           "@ | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\settings.toml"
           $r = Start-Process $exe -PassThru -RedirectStandardError "$env:OUT\renandock.log"
           Start-Sleep 30
-          Measure '3 aberto pelo RenanDock' 60
+          Measure-DL '3 aberto pelo RenanDock' 60
           Stop-Process -Id $r.Id -Force -ErrorAction SilentlyContinue
           Stop-DL
           Get-Content "$env:OUT\cpu.txt"
