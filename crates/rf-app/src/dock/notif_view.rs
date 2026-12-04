@@ -454,7 +454,10 @@ impl NotifView {
             .items_center()
             .justify_center()
             .text_size(px(ICON * 0.5))
-            .child(super::plan::initial(name))
+            .map(|d| match super::notif_popup_view::unnamed(name) {
+                true => d.child(Icon::new(L::Bell).size(px(ICON * 0.55)).text_color(look.pal.text_secondary().hsla())),
+                false => d.child(super::plan::initial(name)),
+            })
             .into_any_element()
     }
 
@@ -525,7 +528,7 @@ impl NotifView {
         let at = Instant::now();
         for g in &groups {
             let name = if g.app.trim().is_empty() { notif_model::unknown_app(words).to_string() } else { g.app.clone() };
-            let picture = self.picture(&g.app_id, &name, look, cx);
+            let picture = self.picture(&g.app_id, &g.app, look, cx);
             // (a program's heading goes with the last of its notifications)
             let heading = g.items.iter().map(|&i| self.leave_state(snap.toasts[i].id, at).0).fold(0.0f32, f32::max);
             column = column.child(

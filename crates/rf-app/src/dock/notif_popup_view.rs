@@ -696,9 +696,18 @@ impl Cards {
             .items_center()
             .justify_center()
             .text_size(px(icon * 0.5))
-            .child(super::plan::initial(name))
+            .map(|d| match unnamed(name) {
+                // (Windows gave neither the program nor its name: a bell, not a "?")
+                true => d.child(Icon::new(L::Bell).size(px(icon * 0.55))),
+                false => d.child(super::plan::initial(name)),
+            })
             .into_any_element()
     }
+}
+
+/// A program Windows told nothing about (no AppUserModelID registered, so no name): its picture is a bell.
+pub(super) fn unnamed(name: &str) -> bool {
+    !name.chars().any(char::is_alphanumeric)
 }
 
 // ---------------------------------------------------------------- one card's window
@@ -831,7 +840,7 @@ impl Render for CardView {
         let fraction = look.lifetime.map(|l| (left.as_secs_f32() / l.as_secs_f32()).clamp(0.0, 1.0));
         let icon = APP_ICON * k;
         let picture = self.cards.update(cx, |c, cx| c.picture(&toast.app_id, &toast.app, placeholder, icon, scale, cx));
-        let heading: SharedString = toast.app.clone().into();
+        let heading: SharedString = if toast.app.trim().is_empty() { super::notif_model::unknown_app(words).into() } else { toast.app.clone().into() };
         let when: SharedString = (words.tr)("şimdi").into();
         let cards = self.cards.clone();
         // the rule buttons, behind the "more" button: shown only once its menu was opened on purpose
@@ -960,6 +969,14 @@ mod tests {
     // Named, so it wins over the glob: `gpui_kit::*` (through `super::*`) brings GPUI's own `test` attribute, which would take the
     // place of the built-in one (see the note in `cal_view.rs`).
     use std::prelude::v1::test;
+
+    #[test]
+    fn a_program_windows_names_nothing_about_gets_the_bell_and_a_named_one_its_letter() {
+        assert!(unnamed(""));
+        assert!(unnamed("  "));
+        assert!(!unnamed("Posta"));
+        assert_eq!(super::super::plan::initial("Posta"), "P");
+    }
 
     fn at(base: Instant, ms: u64) -> Instant {
         base + Duration::from_millis(ms)
