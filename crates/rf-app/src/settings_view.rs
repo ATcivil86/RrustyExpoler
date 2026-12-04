@@ -2295,6 +2295,32 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         },
         cx,
     )));
+    let folder_bg = s.folder_background.clone();
+    let pp = *p;
+    let desc = folder_bg.source.as_ref().map(|p| p.display().to_string());
+    v.push((AppearanceGroup::Theme, expander(
+        "folder-bg", p, L::Image, t!("Klasör arka planı"), Some(desc.as_deref().unwrap_or(t!("Yok"))),
+        Some(switch("folder-bg-enabled", p, folder_bg.enabled, |_, cx| settings::update(cx, |s| s.folder_background.enabled = !s.folder_background.enabled))),
+        move || vec![
+            sub(&pp, t!("Resim seç"), None, button("folder-bg-image", &pp, t!("Gözat"), |w, cx| pick_into(w, cx, t!("Resim seç"), PickTarget::FolderBackgroundImage))),
+            sub(&pp, t!("Resim klasörü"), None, button("folder-bg-gallery", &pp, t!("Gözat"), |w, cx| pick_into(w, cx, t!("Resim klasörü"), PickTarget::FolderBackgroundDirectory))),
+            sub(&pp, t!("Alt klasörlerdeki resimleri tara"), None, switch("folder-bg-recursive", &pp, folder_bg.recursive, |_, cx| settings::update(cx, |s| s.folder_background.recursive = !s.folder_background.recursive))),
+            folder_background_sources(&pp, &folder_bg),
+            sub(&pp, t!("Klasöre özel arka plan"), Some(t!("Alt klasörler de bu kuralı kullanır")), button("folder-bg-rule-add", &pp, t!("Ekle"), |_, cx| add_background_rule(cx))),
+            folder_background_rules(&pp, &folder_bg),
+            sub(&pp, t!("Rastgele resim"), None, switch("folder-bg-random", &pp, folder_bg.random, |_, cx| settings::update(cx, |s| s.folder_background.random = !s.folder_background.random))),
+            sub(&pp, t!("Resim konumu"), None, dropdown("folder-bg-position", &pp, folder_bg.position,
+                vec![(0, t!("Sol üst").into()), (1, t!("Sağ üst").into()), (2, t!("Sol alt").into()), (3, t!("Sağ alt").into()),
+                    (4, t!("Ortala").into()), (5, t!("Uzat").into()), (6, t!("Doldur").into())], |s, v| s.folder_background.position = v)),
+            sub(&pp, t!("Görünürlük"), None, dropdown("folder-bg-opacity", &pp, (folder_bg.opacity * 100.).round() as u32,
+                vec![(0, "0%".into()), (10, "10%".into()), (31, "31%".into()), (50, "50%".into()), (75, "75%".into()), (100, "100%".into())], |s, v| s.folder_background.opacity = v as f32 / 100.)),
+            sub(&pp, t!("Otomatik resim boyutu"), None, switch("folder-bg-auto-size", &pp, folder_bg.auto_size, |_, cx| settings::update(cx, |s| s.folder_background.auto_size = !s.folder_background.auto_size))),
+            sub(&pp, t!("Resim boyutu"), None, dropdown("folder-bg-size", &pp, folder_bg.width,
+                vec![(200, "200 × 300".into()), (400, "400 × 600".into()), (600, "600 × 900".into())], |s, v| { s.folder_background.width = v; s.folder_background.height = v * 3 / 2; })),
+            sub(&pp, t!("Dosya iletişim kutularında göster"), None, switch("folder-bg-dialogs", &pp, folder_bg.in_dialogs, |_, cx| settings::update(cx, |s| s.folder_background.in_dialogs = !s.folder_background.in_dialogs))),
+            sub(&pp, t!("Resmi kaldır"), None, button("folder-bg-clear", &pp, t!("Kaldır"), |_, cx| settings::update(cx, |s| { s.folder_background.source = None; s.folder_background.sources.clear(); s.folder_background.enabled = false; }))),
+        ], cx,
+    )));
     // the theme folder: colours and icons of the user's own (issues 93 and 94)
     let themes = crate::themes::list();
     let cur_theme = s.theme_folder.clone();
@@ -4687,8 +4713,65 @@ fn show_section(s: &mut Settings, key: &str, show: bool) {
     }
 }
 
+fn folder_background_sources(p: &Palette, bg: &crate::folder_background::BackgroundSettings) -> AnyElement {
+    let mut rows = v_flex();
+    for (i, path) in bg.source.iter().chain(bg.sources.iter()).enumerate() {
+        let path = path.clone();
+        let shown = path.display().to_string();
+        rows = rows.child(sub(p, &shown, None, button(("bg-source-remove", i), p, t!("Kaldır"), move |_, cx| {
+            settings::update(cx, |s| {
+                if s.folder_background.source.as_ref() == Some(&path) { s.folder_background.source = None; }
+                s.folder_background.sources.retain(|p| p != &path);
+            });
+        })));
+    }
+    rows.into_any_element()
+}
+
+fn folder_background_rules(p: &Palette, bg: &crate::folder_background::BackgroundSettings) -> AnyElement {
+    let mut rows = v_flex();
+    for (i, rule) in bg.rules.iter().enumerate() {
+        let folder = rule.folder.clone();
+        let shown = format!("{} → {}", folder.display(), rule.source.display());
+        let inherit = rule.descendants;
+        rows = rows.child(sub(p, &shown, None, h_flex().gap_2()
+            .child(switch(("bg-rule-inherit", i), p, inherit, move |_, cx| settings::update(cx, |s| {
+                if let Some(r) = s.folder_background.rules.get_mut(i) { r.descendants = !r.descendants; }
+            })))
+            .child(button(("bg-rule-remove", i), p, t!("Kaldır"), move |_, cx| settings::update(cx, |s| {
+                s.folder_background.rules.retain(|r| r.folder != folder);
+            }))).into_any_element()));
+    }
+    rows.into_any_element()
+}
+
+fn add_background_rule(cx: &mut App) {
+    let (tx, rx) = futures::channel::oneshot::channel();
+    let folder_title = t!("Arka planın uygulanacağı klasör").to_string();
+    let image_title = t!("Resim seç").to_string();
+    rf_win::sta::run(move |owner| {
+        use rf_win::dialogs::{Pick, pick};
+        let result = pick(owner, &folder_title, Pick::Folder).and_then(|folder| {
+            pick(owner, &image_title, Pick::File { filters: &[("Images", "*.png;*.jpg;*.jpeg;*.webp;*.bmp")] })
+                .map(|source| crate::folder_background::FolderRule { folder, source, descendants: true })
+        });
+        let _ = tx.send(result);
+    });
+    cx.spawn(async move |cx| {
+        if let Ok(Some(rule)) = rx.await {
+            let _ = cx.update(|cx| settings::update(cx, |s| {
+                s.folder_background.rules.retain(|r| r.folder != rule.folder);
+                s.folder_background.rules.push(rule);
+                s.folder_background.enabled = true;
+            }));
+        }
+    }).detach();
+}
+
 enum PickTarget {
     BackgroundImage,
+    FolderBackgroundImage,
+    FolderBackgroundDirectory,
     Ide,
     Export,
     Import,
@@ -4711,6 +4794,8 @@ fn pick_into(_window: &mut Window, cx: &mut App, title: &str, target: PickTarget
     );
     let kind = match target {
         PickTarget::BackgroundImage => 0,
+        PickTarget::FolderBackgroundImage => 7,
+        PickTarget::FolderBackgroundDirectory => 8,
         PickTarget::Ide => 1,
         PickTarget::Export => 2,
         PickTarget::Import => 3,
@@ -4724,7 +4809,8 @@ fn pick_into(_window: &mut Window, cx: &mut App, title: &str, target: PickTarget
             v.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect()
         }
         let r = match kind {
-            0 => pick(owner, &title, Pick::File { filters: &f(&images) }),
+            0 | 7 => pick(owner, &title, Pick::File { filters: &f(&images) }),
+            8 => pick(owner, &title, Pick::Folder),
             1 | 4 | 5 | 6 => pick(owner, &title, Pick::File { filters: &f(&exe) }),
             2 => pick(owner, &title, Pick::Save { filters: &f(&toml), default_name: "rustyfiles-ayarlar.toml" }),
             _ => pick(owner, &title, Pick::File { filters: &f(&toml) }),
@@ -4735,6 +4821,13 @@ fn pick_into(_window: &mut Window, cx: &mut App, title: &str, target: PickTarget
         let Ok(Some(path)) = rx.await else { return };
         let _ = cx.update(|cx| match kind {
             0 => settings::update(cx, |s| s.background_image = Some(path)),
+            7 => settings::update(cx, |s| { s.folder_background.source = Some(path); s.folder_background.enabled = true; }),
+            8 => settings::update(cx, |s| {
+                if s.folder_background.source.as_ref() != Some(&path) && !s.folder_background.sources.contains(&path) {
+                    s.folder_background.sources.push(path);
+                }
+                s.folder_background.enabled = true;
+            }),
             1 => settings::update(cx, |s| s.ide_path = path.display().to_string()),
             4 => settings::update(cx, |s| s.terminal_path = path.display().to_string()),
             5 => settings::update(cx, |s| s.text_editor_path = path.display().to_string()),
