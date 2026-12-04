@@ -342,6 +342,7 @@ impl SwitcherView {
         }
     }
 
+    /// The pointer is over the card at `i`, or has left the card at `left`: the card under it is lit (`Session::hover`).
     fn hover(&mut self, i: usize, cx: &mut Context<Self>) {
         if !self.pointer_moved {
             if pointer_still(self.pointer_at_open, rf_win::dock::panel::cursor()) {
@@ -349,7 +350,13 @@ impl SwitcherView {
             }
             self.pointer_moved = true;
         }
-        if !self.closing && self.session.hover(i) == Step::Redraw {
+        if !self.closing && self.session.hover(Some(i)) == Step::Redraw {
+            cx.notify();
+        }
+    }
+
+    fn unhover(&mut self, left: usize, cx: &mut Context<Self>) {
+        if self.session.hovered() == Some(left) && self.session.hover(None) == Step::Redraw {
             cx.notify();
         }
     }
@@ -376,6 +383,8 @@ impl Render for SwitcherView {
         let scale = self.layout.scale;
         let lg = move |v: i32| px(v as f32 / scale);
         let wash = if self.dark { with_alpha(rgb(0xFFFFFF).into(), 0.07) } else { with_alpha(rgb(0x000000).into(), 0.06) };
+        // (the card under the pointer: a lighter wash, no ring; the ring is the selection's)
+        let hover_wash = if self.dark { with_alpha(rgb(0xFFFFFF).into(), 0.14) } else { with_alpha(rgb(0x000000).into(), 0.11) };
         let letterbox = if self.dark { with_alpha(rgb(0x000000).into(), 0.28) } else { with_alpha(rgb(0x000000).into(), 0.10) };
         let selected = self.session.selected();
         let font = (12.0 * self.layout.factor).max(10.0);
@@ -405,6 +414,7 @@ impl Render for SwitcherView {
             let pic = self.layout.picture(i);
             let label = self.layout.label(i);
             let is_selected = selected == Some(i);
+            let is_hovered = self.session.hovered() == Some(i);
             let icon = self.icons.get(&item.icon_key(self.icon_px)).cloned();
             let live = matches!(self.pictures.get(i), Some(Some(Picture::Live(_))));
             let icon_side = self.layout.small_icon();
@@ -434,7 +444,7 @@ impl Render for SwitcherView {
                 .gap(px(6.))
                 .child(div().size(lg(icon_side)).flex_shrink_0().when_some(icon, |d, img| d.child(gpui_kit::img(img).size(lg(icon_side)))))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(font)).child(title))
-                // The close button, in the card's upper right corner, on the selected card (which is the one under the pointer).
+                // The close button, in the card's upper right corner, on the selected card and on the one under the pointer.
                 // Its room is kept on every card, so that a title does not move when the selection does.
                 .child(
                     div()
@@ -445,7 +455,7 @@ impl Render for SwitcherView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .when(is_selected, |d| {
+                        .when(is_selected || is_hovered, |d| {
                             d.text_color(theme.text_secondary)
                                 .hover(|s| s.bg(theme.danger).text_color(gpui_kit::white()))
                                 .child(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::X).size(lg((icon_side * 7 / 10).max(8))))
@@ -466,9 +476,14 @@ impl Render for SwitcherView {
                     .w(lg(card.width()))
                     .h(lg(card.height()))
                     .rounded(px(12.))
-                    .bg(if is_selected { with_alpha(theme.accent, 0.22) } else { wash })
+                    .bg(if is_selected { with_alpha(theme.accent, 0.22) } else if is_hovered { hover_wash } else { wash })
                     .cursor_pointer()
                     .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.hover(i, cx)))
+                    .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                        if !*on {
+                            this.unhover(i, cx);
+                        }
+                    }))
                     .on_click(cx.listener(move |this, _, _, cx| this.click(i, cx)))
                     .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, _, cx| this.close_card(i, cx)))
                     .child(picture_box)

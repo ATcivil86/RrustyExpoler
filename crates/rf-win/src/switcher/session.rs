@@ -26,6 +26,10 @@ pub struct Session {
     items: Vec<SwitchItem>,
     selection: Selection,
     scope: Scope,
+    /// The card under the pointer, which is lit and shows its close button. It is not the selection: as in Windows' own switcher,
+    /// the pointer only points, and Tab, the arrows or a click choose (a small slip of the mouse while switching with the keys
+    /// took the selection to the card under it).
+    hovered: Option<usize>,
 }
 
 impl Session {
@@ -41,7 +45,7 @@ impl Session {
         let items = keep_scope(all, scope, |i| i.group.clone());
         // (the columns are not known until the layout is: `fit` sets them)
         let selection = Selection::opened_from(items.len(), 1, backwards, first_is_current);
-        Session { items, selection, scope }
+        Session { items, selection, scope, hovered: None }
     }
 
     /// The layout was worked out for these items: the columns for the arrow keys, and the cards that did not fit are dropped (the
@@ -65,6 +69,10 @@ impl Session {
 
     pub fn selected(&self) -> Option<usize> {
         self.selection.index()
+    }
+
+    pub fn hovered(&self) -> Option<usize> {
+        self.hovered
     }
 
     pub fn is_empty(&self) -> bool {
@@ -98,12 +106,13 @@ impl Session {
         if self.selection.index() != before { Step::Redraw } else { Step::Nothing }
     }
 
-    /// The pointer moved over a card.
-    pub fn hover(&mut self, i: usize) -> Step {
-        if self.selection.index() == Some(i) || i >= self.items.len() {
+    /// The pointer moved over the card at `i`, or off the cards (`None`): the card it is over is lit, the selection stays.
+    pub fn hover(&mut self, i: Option<usize>) -> Step {
+        let i = i.filter(|&i| i < self.items.len());
+        if self.hovered == i {
             return Step::Nothing;
         }
-        self.selection.set(i);
+        self.hovered = i;
         Step::Redraw
     }
 
@@ -116,6 +125,8 @@ impl Session {
         }
         let selected = self.selection.index().map(|s| if s > i { s - 1 } else { s });
         let gone = self.items.remove(i);
+        // (the cards after it move up a place: the pointer is over another one now, which it tells with its next move)
+        self.hovered = None;
         // (the columns are the new layout's: `fit` sets them, as after `open`)
         self.selection = Selection::opened(self.items.len(), 1, false);
         if let Some(s) = selected.filter(|_| !self.items.is_empty()) {
@@ -234,13 +245,23 @@ mod tests {
     }
 
     #[test]
-    fn the_pointer_selects_and_a_click_chooses() {
+    fn the_pointer_lights_a_card_without_selecting_it_and_a_click_chooses() {
         let mut s = Session::open(four(), Scope::AllWindows, false);
-        assert_eq!(s.hover(1), Step::Nothing, "already selected");
-        assert_eq!(s.hover(3), Step::Redraw);
-        assert_eq!(s.selected(), Some(3));
-        assert_eq!(s.hover(99), Step::Nothing);
-        assert_eq!(s.click(0), Step::Choose(1));
+        assert_eq!(s.hover(Some(3)), Step::Redraw);
+        assert_eq!((s.hovered(), s.selected()), (Some(3), Some(1)), "lit, the selection where Tab put it");
+        assert_eq!(s.hover(Some(3)), Step::Nothing, "the same card");
+        assert_eq!(s.apply(Effect::Step { backwards: false }), Step::Redraw);
+        assert_eq!((s.hovered(), s.selected()), (Some(3), Some(2)), "Tab goes on from the selection, not from the lit card");
+        assert_eq!(s.apply(Effect::Choose), Step::Choose(3), "letting go of Alt picks the selection");
+        let mut s = Session::open(four(), Scope::AllWindows, false);
+        s.hover(Some(2));
+        assert_eq!(s.hover(None), Step::Redraw, "off the cards");
+        assert_eq!(s.hovered(), None);
+        assert_eq!(s.hover(Some(99)), Step::Nothing, "no such card");
+        s.hover(Some(2));
+        s.close_at(0);
+        assert_eq!(s.hovered(), None, "the cards moved: the pointer tells which it is over with its next move");
+        assert_eq!(s.click(0), Step::Choose(2));
         assert_eq!(s.click(99), Step::Nothing);
     }
 
