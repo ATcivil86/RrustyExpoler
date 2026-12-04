@@ -148,7 +148,8 @@ jobs:
           }
           & $probe > "$env:OUT\toasts-probe-depois.txt" 2>&1
 
-          # a posição dos cartões (Configurações > Dock > Posição dos pop-ups): canto inferior direito (1) e superior direito (2)
+          # a posição dos cartões (Configurações > Dock > Posição dos pop-ups): canto inferior direito (1) e superior direito (2);
+          # os dois cartões de trás devem sair quase opacos (OLD_OPACITY 0,90)
           foreach ($pl in 1, 2) {
             Stop-Dock
             @"
