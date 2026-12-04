@@ -26,42 +26,663 @@ use crate::theme::{self, Palette};
 pub enum Page {
     General,
     Appearance,
+    Window,
+    Bars,
+    View,
+    Preview,
+    Input,
+    FileOps,
+    Menu,
+    Search,
+    Organize,
+    Integration,
     Dock,
     Desktop,
+    Ferry,
+    More,
+    About,
+    /// Not a page of settings, but in the list as it was: the speed test.
+    Speed,
+}
+
+/// The pages in the list, in its order. Each group of pages has a heading ([`GROUPS`]).
+const PAGES: [(Page, L, &str); 18] = [
+    (Page::General, L::Settings, "Genel"),
+    (Page::Appearance, L::Palette, "Görünüm"),
+    (Page::Window, L::AppWindow, "Pencere ve sekmeler"),
+    (Page::Bars, L::PanelLeft, "Araç çubukları ve kenar çubuğu"),
+    (Page::View, L::LayoutGrid, "Klasör görünümü"),
+    (Page::Preview, L::Eye, "Önizleme"),
+    (Page::Input, L::MousePointer, "Fare ve klavye"),
+    (Page::FileOps, L::Copy, "Dosya işlemleri"),
+    (Page::Menu, L::SquareMenu, "Sağ tık menüsü"),
+    (Page::Search, L::Search, "Arama"),
+    (Page::Organize, L::Tag, "Dosya türleri ve düzen"),
+    (Page::Integration, L::Layers, "Windows ile bütünleşme"),
+    (Page::Dock, L::PanelBottom, "Dock"),
+    (Page::Desktop, L::Monitor, "Masaüstü"),
+    (Page::Ferry, L::Send, "Ferry"),
+    (Page::More, L::Package, "Eklentiler ve geliştirici"),
+    (Page::Speed, L::Gauge, "Hız testi"),
+    (Page::About, L::Info, "Hakkında"),
+];
+
+/// The headings of the list of pages: each one stands above the page named with it and the pages after it.
+const GROUPS: [(Page, &str); 5] =
+    [(Page::General, "Temel"), (Page::Window, "Ekran"), (Page::Input, "Kullanım"), (Page::Integration, "Windows"), (Page::More, "Diğer")];
+
+/// A page's name as the list and its heading show it.
+fn page_name(page: Page) -> &'static str {
+    PAGES.iter().find(|x| x.0 == page).map(|x| crate::i18n::t(x.2)).unwrap_or_default()
+}
+
+// ---------------------------------------------------------------- pages built from the setting builders
+
+/// The builders of settings: each was one page before the pages were grouped by what the settings are about, and each still
+/// builds its settings as it did. A page takes from them the settings its [`LAYOUT`] names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Src {
+    General,
+    Appearance,
     Layout,
     Files,
-    FileTypes,
     Actions,
     Tags,
     Look,
-    Ferry,
     Search,
-    Addons,
     Advanced,
-    Speed,
-    Organizer,
+    Dev,
     About,
+    FileTypes,
+    Addons,
+    Organizer,
 }
 
-const PAGES: [(Page, L, &str); 17] = [
-    (Page::General, L::Settings, "Genel"),
-    (Page::Appearance, L::Palette, "Görünüm"),
-    (Page::Dock, L::PanelBottom, "Dock"),
-    (Page::Desktop, L::Monitor, "Masaüstü"),
-    (Page::Layout, L::LayoutGrid, "Sayfa düzeni"),
-    (Page::Files, L::Folder, "Dosyalar ve klasörler"),
-    (Page::FileTypes, L::FileType, "Dosya türleri"),
-    (Page::Actions, L::Keyboard, "Eylemler"),
-    (Page::Tags, L::Tag, "Etiketler"),
-    (Page::Look, L::Eye, "DirectLook"),
-    (Page::Search, L::Search, "HyperSearch"),
-    (Page::Ferry, L::Send, "Ferry"),
-    (Page::Addons, L::Package, "Eklentiler"),
-    (Page::Advanced, L::Wrench, "Gelişmiş"),
-    (Page::Speed, L::Gauge, "Hız testi"),
-    (Page::Organizer, L::WandSparkles, "Dosya düzenleyici"),
-    (Page::About, L::Info, "Hakkında"),
+/// The builders whose settings are taken one by one, and the page that shows the ones no [`LAYOUT`] names (under "Diğer"), so that
+/// a setting added to a builder is never lost.
+const SRC_HOME: [(Src, Page); 9] = [
+    (Src::General, Page::General),
+    (Src::Appearance, Page::Appearance),
+    (Src::Layout, Page::View),
+    (Src::Files, Page::View),
+    (Src::Look, Page::Preview),
+    (Src::Search, Page::Search),
+    (Src::Advanced, Page::Integration),
+    (Src::Dev, Page::More),
+    (Src::About, Page::About),
 ];
+
+fn produce(src: Src, p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
+    match src {
+        Src::General => general(p, s, cx),
+        Src::Appearance => appearance(p, s, cx),
+        Src::Layout => layout(p, s, cx),
+        Src::Files => files(p, s, cx),
+        Src::Actions => actions(p, s, cx),
+        Src::Tags => tags(p, cx),
+        Src::Look => look(p, s, cx),
+        Src::Search => quick_search_cards(p, s, cx),
+        Src::Advanced => advanced(p, s, cx),
+        Src::Dev => dev(p, s, cx),
+        Src::About => about(p, cx),
+        Src::FileTypes => crate::open_rules_page::page(p, s),
+        Src::Addons => crate::addons_page::page(p, cx),
+        Src::Organizer => crate::organizer::page::page(p, cx),
+    }
+}
+
+/// One heading of a page and the settings under it. A pick is a builder and the title of one of its settings (its Turkish source
+/// text); "desc:…" takes every setting whose description starts with that text (rows made per app or per item), and "*" takes
+/// everything the builder draws, as it draws it (a list that is not made of settings, such as the tags).
+struct Group {
+    title: Option<&'static str>,
+    experimental: bool,
+    picks: &'static [(Src, &'static str)],
+}
+
+const fn g(title: &'static str, picks: &'static [(Src, &'static str)]) -> Group {
+    Group { title: Some(title), experimental: false, picks }
+}
+
+const fn top(picks: &'static [(Src, &'static str)]) -> Group {
+    Group { title: None, experimental: false, picks }
+}
+
+const fn exp(title: &'static str, picks: &'static [(Src, &'static str)]) -> Group {
+    Group { title: Some(title), experimental: true, picks }
+}
+
+use Src as S;
+
+/// What each page shows, heading by heading. The Dock, the desktop, Ferry and the speed test are pages of their own, as they were.
+const LAYOUT: &[(Page, &[Group])] = &[
+    (
+        Page::General,
+        &[
+            top(&[(S::General, "Dil"), (S::General, "Tarih biçimi")]),
+            g(
+                "Başlangıç ve kapanış",
+                &[(S::General, "Başlangıç ayarları"), (S::Advanced, "Windows başladığında rustyfiles'ı aç"), (S::Advanced, "Pencere kapatılınca arka planda çalışmaya devam et")],
+            ),
+            g("Güncellemeler", &[(S::About, "Güncellemeler"), (S::About, "Güncellemeleri kendiliğinden indir"), (S::About, "Beta sürümlerini de al")]),
+            g("Ayarları kaydetme ve yükleme", &[(S::Advanced, "Ayarları dışa aktar"), (S::Advanced, "Ayarları içe aktar"), (S::Advanced, "Ayar dosyasını düzenle")]),
+        ],
+    ),
+    (
+        Page::Appearance,
+        &[
+            g(
+                "Tema ve renkler",
+                &[
+                    (S::Appearance, "Tema"),
+                    (S::Appearance, "Vurgu rengi"),
+                    (S::Appearance, "Arka plan malzemesi"),
+                    (S::Appearance, "HyperGlass ayarları"),
+                    (S::Appearance, "Odakta değilken camı dondur"),
+                    (S::Appearance, "Arka plan rengi"),
+                    (S::Appearance, "Arka plan resmi"),
+                    (S::Appearance, "Açılır menü malzemesi"),
+                ],
+            ),
+            g("Simgeler", &[(S::Appearance, "İkon teması"), (S::Appearance, "Uygulama simgesi"), (S::Appearance, "Tema klasörü"), (S::Appearance, "Tema klasörlerini aç")]),
+            g("Yazı", &[(S::Appearance, "Yazı tipi"), (S::Appearance, "Yazı boyutu"), (S::Appearance, "ClearType yazı")]),
+            g(
+                "Pencere",
+                &[(S::Appearance, "Animasyonlar"), (S::Appearance, "Windows Dosya Gezgini görünümü"), (S::Appearance, "Dosya Gezgini'nin ölçüleri"), (S::Appearance, "Kompakt pencere")],
+            ),
+        ],
+    ),
+    (
+        Page::Window,
+        &[
+            g(
+                "Yeni sekme",
+                &[
+                    (S::General, "Yeni sekme şunu açar"),
+                    (S::General, "Yeni sekmenin klasörü"),
+                    (S::General, "Yeni sekmede adres çubuğuna yaz"),
+                    (S::General, "Her zaman yeni açılan sekmeye geç"),
+                    (S::General, "Ayarlar ve Geri Dönüşüm Kutusu yeni sekmede açılsın"),
+                    (S::Files, "Klasörleri yeni sekmede aç"),
+                ],
+            ),
+            g(
+                "Sekmeler arasında geçiş ve kapatma",
+                &[(S::General, "Ctrl+1–9 ile sekmeler arasında geç"), (S::General, "Ctrl+9 son sekmeye geçsin"), (S::General, "Son sekme kapatılınca")],
+            ),
+            g(
+                "Sekmelerin görünümü",
+                &[
+                    (S::General, "Sekmelerde kapatma düğmesi"),
+                    (S::Appearance, "Sekmeler adları kadar geniş"),
+                    (S::Appearance, "Sekmede klasörün yolu"),
+                    (S::Appearance, "Sekmelerde terminal düğmesi"),
+                ],
+            ),
+            g(
+                "Pencere",
+                &[
+                    (S::General, "Pencere büyükken sekmeler ekranın üst kenarına kadar"),
+                    (S::General, "Diğer programlardan açılan klasörler yeni pencerede açılsın"),
+                    (S::General, "Kayıtlı oturumlar bu pencerede açılsın"),
+                ],
+            ),
+            g(
+                "Çift bölme",
+                &[
+                    (S::General, "Yeni sekmeleri çift bölmeyle aç"),
+                    (S::General, "Çift bölmede her bölmenin yolu"),
+                    (S::General, "Çift bölmede sekmede iki bölmenin klasörü"),
+                    (S::General, "Çift bölme yönü"),
+                ],
+            ),
+        ],
+    ),
+    (
+        Page::Bars,
+        &[
+            g(
+                "Araç çubuğu",
+                &[
+                    (S::Appearance, "Araç çubuğunu göster"),
+                    (S::Appearance, "Araç çubuğu düğmeleri"),
+                    (S::Appearance, "Komut çubuğunun yüksekliği"),
+                    (S::Appearance, "Komut çubuğu yalnızca listenin üstünde"),
+                ],
+            ),
+            g(
+                "Adres çubuğu",
+                &[(S::Appearance, "Adres çubuğu düğmeleri"), (S::Files, "Adres çubuğundan komut çalıştır"), (S::Files, "Adres çubuğunda klasörlerin gerçek adları")],
+            ),
+            g("Yer imleri çubuğu", &[(S::Appearance, "Yer imleri çubuğu"), (S::Appearance, "Sürüklenen yer imine yer açılsın")]),
+            g(
+                "Kenar çubuğu",
+                &[
+                    (S::Appearance, "Kenar çubuğu bölümleri"),
+                    (S::Appearance, "Kenar çubuğunda yazı boyutu"),
+                    (S::Appearance, "Sıkışık kenar çubuğu"),
+                    (S::Files, "Gizlenen sürücüler"),
+                    (S::Files, "Kenar çubuğunda gizlenen konumlar"),
+                ],
+            ),
+            g(
+                "Durum çubuğu ve kaydırma çubukları",
+                &[(S::Appearance, "Durum çubuğunu göster"), (S::Appearance, "Kaydırma çubuğunu göster"), (S::Appearance, "Kaydırma çubuğu hep görünsün")],
+            ),
+        ],
+    ),
+    (
+        Page::View,
+        &[
+            g(
+                "Düzen",
+                &[
+                    (S::Layout, "Düzen ve sıralamayı tüm klasörlerde eşitle"),
+                    (S::Layout, "Varsayılan düzen"),
+                    (S::Layout, "Varsayılan satır boyutu"),
+                    (S::Layout, "Varsayılan simge boyutu"),
+                    (S::Appearance, "Sıkışık öğeler"),
+                ],
+            ),
+            g("Sıralama ve gruplama", &[(S::Layout, "Sırala"), (S::Layout, "Azalan sırada"), (S::Layout, "Önce klasörler"), (S::Layout, "Gruplandır")]),
+            g("Ayrıntılar görünümü", &[(S::Layout, "Sütunlar"), (S::Appearance, "Dönüşümlü satır renkleri")]),
+            g(
+                "Gösterilen öğeler",
+                &[
+                    (S::Files, "Gizli öğeler"),
+                    (S::Files, "Dosya uzantılarını göster"),
+                    (S::Files, "Diğer programların simge işaretlerini göster"),
+                    (S::Files, "Seçerken onay kutularını göster"),
+                ],
+            ),
+            g(
+                "Küçük resimler",
+                &[
+                    (S::Files, "Küçük resimleri göster"),
+                    (S::Files, "Liste düzeninde de küçük resim göster"),
+                    (S::Files, "Yüklenirken Windows simgeleri"),
+                    (S::Appearance, "Videolarda oynat işareti"),
+                    (S::Appearance, "Izgarada ad satırları"),
+                ],
+            ),
+            g(
+                "Boyut",
+                &[
+                    (S::Files, "Boyut biçimi"),
+                    (S::Files, "Klasör boyutlarını hesapla"),
+                    (S::Files, "Ağ sürücülerinde de hesapla"),
+                    (S::Files, "Klasörlerde disk üzerindeki boyutu göster"),
+                    (S::Files, "Klasör boyutlarını Everything'den al"),
+                ],
+            ),
+            g("Ana sayfa", &[(S::Appearance, "Ana sayfa bölümleri")]),
+        ],
+    ),
+    (
+        Page::Preview,
+        &[
+            g("Önizleme paneli", &[(S::Appearance, "Önizleme paneli"), (S::Appearance, "Önizleme paneli yeri"), (S::Appearance, "Önizlemede dosya bilgileri")]),
+            g(
+                "DirectLook",
+                &[
+                    (S::Look, "DirectLook'u kullan"),
+                    (S::Look, "Boşluk QuickLook'u açsın"),
+                    (S::Look, "Explorer ve masaüstünde de Boşluk ile önizle"),
+                    (S::Look, "QuickLook çalışıyor"),
+                ],
+            ),
+            g(
+                "DirectLook penceresi",
+                &[
+                    (S::Look, "Arka plan"),
+                    (S::Look, "Her zaman üstte"),
+                    (S::Look, "Görev çubuğunda göster"),
+                    (S::Look, "Bildirim alanında DirectLook simgesi"),
+                    (S::Look, "Açılınca pencereyi odakla"),
+                    (S::Look, "Başka pencereye geçince kapat"),
+                    (S::Look, "Geçiş animasyonu"),
+                    (S::Look, "Yeniden yükle düğmesi"),
+                    (S::Look, "Dosya değişince yeniden yükle"),
+                ],
+            ),
+            g(
+                "DirectLook'un gösterdikleri",
+                &[
+                    (S::Look, "Resim zemini"),
+                    (S::Look, "Videoları döngüde oynat"),
+                    (S::Look, "Metinde satır numaraları"),
+                    (S::Look, "Metinde sözcük kaydırma"),
+                    (S::Look, "Metin yazı tipi"),
+                    (S::Look, "Metin boyutu"),
+                    (S::Look, "Önizlenecek dosyalar"),
+                    (S::Look, "Önizlenecek uzantılar"),
+                    (S::Look, "Önizlenmeyecek uzantılar"),
+                ],
+            ),
+        ],
+    ),
+    (
+        Page::Input,
+        &[
+            g(
+                "Tıklama ve seçme",
+                &[
+                    (S::Files, "Öğeleri tek tıklamayla aç"),
+                    (S::Files, "Üzerine gelince seç"),
+                    (S::Files, "Üzerine gelince ayrıntıları göster"),
+                    (S::Files, "Satırın boş yerinden seçim kutusu başlat"),
+                    (S::Files, "Boş alana çift tıklayınca üst klasöre çık"),
+                    (S::Files, "Yukarı çıkınca önceki klasörü seç"),
+                ],
+            ),
+            g("Tekerlek ve kaydırma", &[(S::Layout, "Ctrl+tekerlek düzeni değiştirsin"), (S::General, "Akıcı kaydırma")]),
+            g("Klavye", &[(S::Files, "Klasörde yazmaya başlamak"), (S::Actions, "*")]),
+        ],
+    ),
+    (
+        Page::FileOps,
+        &[
+            g(
+                "Kopyalama ve taşıma",
+                &[
+                    (S::Files, "Sürükleyip bırakınca"),
+                    (S::Advanced, "Hızlı dosya işlemleri"),
+                    (S::Advanced, "Kopyaları doğrula"),
+                    (S::Advanced, "Kopyalama hız sınırı"),
+                    (S::Advanced, "WSL'e kopyalarken indirme işaretini bırakma"),
+                    (S::Advanced, "Kopyalamada disk türleri"),
+                ],
+            ),
+            g("Silme", &[(S::Files, "Silmeden önce onay iste"), (S::Files, "Silinenleri Geri Dönüşüm Kutusu'na taşı"), (S::Advanced, "Hızlı Geri Dönüşüm Kutusu")]),
+            g(
+                "Yeniden adlandırma",
+                &[(S::Files, "Uzantı değişince uyar"), (S::Files, "Adlardaki geçersiz karakterleri düzelt"), (S::Files, "F2 birden çok öğeyi yerinde yeniden adlandırır")],
+            ),
+            g(
+                "İlerleme ve bildirimler",
+                &[(S::Advanced, "Aktarım ilerlemesi"), (S::Advanced, "Biten işlemleri temizle"), (S::Advanced, "Uzun işlemler bitince bildirim göster")],
+            ),
+            g(
+                "Arşivler",
+                &[
+                    (S::Files, "Arşivleri klasör gibi aç"),
+                    (S::Files, "Arşivler nerede açılsın"),
+                    (S::Files, "Sıkıştır'a tıklayınca"),
+                    (S::Files, "Çıkar'a tıklayınca"),
+                    (S::Files, "Çıkardıktan sonra klasörü aç"),
+                    (S::Advanced, "Arşivleri rustyfiles ile aç"),
+                ],
+            ),
+            exp("Klasör düzleştirme", &[(S::Advanced, "Düzleştirme seçeneğini göster")]),
+        ],
+    ),
+    (
+        Page::Menu,
+        &[
+            top(&[
+                (S::General, "Her zaman klasik Windows menüsü"),
+                (S::General, "Bağlam menüsü seçenekleri"),
+                (S::General, "Sağ tık menüsünde her zaman tüm komutlar"),
+                (S::General, "Benzer komutlar satırın yanında düğme olarak"),
+            ]),
+            g("Diğer uygulamaların öğeleri", &[(S::General, "Kabuk uzantılarını alt menüye taşı"), (S::General, "Aynı komut iki menüde de varsa klasik olanı göster")]),
+            g("Görünüm", &[(S::General, "Menülerde Windows simgeleri"), (S::Appearance, "Kompakt menüler")]),
+            g("Davranış", &[(S::General, "Son kullanılanlarda rustyfiles menüsü"), (S::General, "Menüyü önceden hazırla")]),
+        ],
+    ),
+    (
+        Page::Search,
+        &[
+            g(
+                "Klasörde arama",
+                &[
+                    (S::Files, "Aramada Windows dizinini kullan"),
+                    (S::Files, "Hızlı arama dizini"),
+                    (S::Files, "Sabit diskleri de dizinle"),
+                    (S::Files, "Dizine alınacak sürücüler"),
+                    (S::Files, "Dizine alınmayan klasörler"),
+                ],
+            ),
+            g(
+                "HyperSearch",
+                &[
+                    (S::Search, "HyperSearch"),
+                    (S::Search, "Kısayol"),
+                    (S::Search, "Web araması"),
+                    (S::Search, "Chrome ve Edge yer imlerini de ara"),
+                    (S::Search, "Boşken son kullanılanları göster"),
+                ],
+            ),
+        ],
+    ),
+    (
+        Page::Organize,
+        &[
+            top(&[(S::FileTypes, "*")]),
+            top(&[(S::Tags, "*")]),
+            g("Klasör takma adları", &[(S::Files, "Takma adlar")]),
+            g("Dosya düzenleyici", &[(S::Organizer, "*")]),
+        ],
+    ),
+    (
+        Page::Integration,
+        &[
+            exp(
+                "Varsayılan dosya yöneticisi",
+                &[
+                    (S::Advanced, "Varsayılan dosya yöneticisi olarak ayarla"),
+                    (S::Advanced, "Başka programların açtığı Explorer pencereleri"),
+                    (S::Advanced, "Klasörleri başka bir program açıyor"),
+                ],
+            ),
+            exp(
+                "Aç / Kaydet pencereleri",
+                &[
+                    (S::Advanced, "Aç / Kaydet pencerelerinde rustyfiles"),
+                    (S::Advanced, "Aç / Kaydet penceresinde de HyperGlass"),
+                    (S::Advanced, "Aç / Kaydet penceresinde kenar çubuğu açık"),
+                    (S::Advanced, "desc:Aç / Kaydet penceresi hep bu klasörde açılır:"),
+                    (S::Advanced, "Windows'un Aç / Kaydet penceresini alan programlar"),
+                ],
+            ),
+            exp("Kabuk", &[(S::Advanced, "Windows kabuğu olarak rustyfiles (deneysel)")]),
+            g("Ekran alıntısı", &[(S::General, "Her alıntıyı Resimler içindeki Ekran Görüntüleri klasörüne kaydet")]),
+        ],
+    ),
+    (
+        Page::More,
+        &[
+            top(&[(S::Addons, "*")]),
+            g(
+                "Düzenleyici ve terminal",
+                &[(S::Dev, "Durum çubuğunda \"Düzenleyicide aç\" düğmesi"), (S::Dev, "Düzenleyici"), (S::Dev, "Terminal"), (S::Dev, "Metin düzenleyici (F4)")],
+            ),
+            g("Git", &[(S::Dev, "Git"), (S::Dev, "Git durumunu göster")]),
+            g(
+                "Tanılama",
+                &[(S::Advanced, "Durum çubuğunda performans bilgisi"), (S::Advanced, "Çizim yöntemi"), (S::Advanced, "Günlük dosyası")],
+            ),
+            g("Önbellek", &[(S::Advanced, "Küçük resim önbelleği"), (S::Advanced, "Önbellekte şu an")]),
+            exp("Betikler", &[(S::Advanced, "Betikler açık klasörleri okuyabilsin")]),
+        ],
+    ),
+    (
+        Page::About,
+        &[
+            top(&[(S::About, "@wordmark"), (S::About, "rustyfiles")]),
+            g(
+                "GitHub",
+                &[(S::About, "GitHub'da yıldız ver"), (S::About, "Geliştiriciye bir kahve ısmarla"), (S::About, "Hata bildir ya da öneride bulun"), (S::About, "Sürüm notları")],
+            ),
+            g("Topluluk", &[(S::About, "Web sitesi"), (S::About, "Discord sunucusu"), (S::About, "@tagline")]),
+            g("Yardım ve destek", &[(S::About, "Kayıt ve ayar klasörünü aç")]),
+            g("Açık kaynak", &[(S::About, "Icons8"), (S::About, "Üçüncü taraf kütüphaneler")]),
+        ],
+    ),
+];
+
+/// A setting put aside while a page is assembled: its title and description as drawn, its element, and what the search noted of it.
+struct Kept {
+    title: String,
+    desc: Option<String>,
+    el: Option<AnyElement>,
+    notes: Vec<Found>,
+}
+
+/// While a builder runs for a page (see [`sunk`]), [`keep`] puts each finished setting here instead of returning it.
+#[derive(Default)]
+struct Sink {
+    kept: Vec<Kept>,
+    /// Inside an expander's children: those are part of the expander, not settings of their own.
+    depth: u32,
+    /// What the search noted since the last setting was kept (it belongs to the next one).
+    notes: Vec<Found>,
+    /// Elements the builder returned that stand for a kept setting or a heading (the rest are drawn by none of the builders below).
+    placeholders: usize,
+}
+
+thread_local! {
+    static SINK: std::cell::RefCell<Option<Sink>> = const { std::cell::RefCell::new(None) };
+}
+
+
+/// A finished setting (a card, an expander, a link): while a page is assembled it is put aside under its title and an empty element
+/// stands in its place; otherwise it is returned as it is.
+fn keep(title: &str, desc: Option<&str>, el: AnyElement) -> AnyElement {
+    SINK.with(|k| {
+        let mut k = k.borrow_mut();
+        match k.as_mut() {
+            Some(sink) if sink.depth == 0 => {
+                let notes = std::mem::take(&mut sink.notes);
+                sink.kept.push(Kept { title: title.to_string(), desc: desc.map(str::to_string), el: Some(el), notes });
+                sink.placeholders += 1;
+                div().into_any_element()
+            }
+            _ => el,
+        }
+    })
+}
+
+/// Whether a page is being assembled (headings of the builders are then left out: the page has its own).
+fn sinking() -> bool {
+    SINK.with(|k| k.borrow().as_ref().is_some_and(|s| s.depth == 0))
+}
+
+fn sink_depth(delta: i32) {
+    SINK.with(|k| {
+        if let Some(s) = k.borrow_mut().as_mut() {
+            s.depth = s.depth.saturating_add_signed(delta);
+        }
+    });
+}
+
+/// Runs a builder with its settings put aside: the settings, and how many elements it drew that are not settings (none, for the
+/// builders taken one by one; any other is shown as a warning in a debug build).
+fn sunk(src: Src, p: &Palette, s: &Settings, cx: &mut App) -> (Vec<Kept>, usize) {
+    SINK.with(|k| *k.borrow_mut() = Some(Sink::default()));
+    let out = produce(src, p, s, cx);
+    let sink = SINK.with(|k| k.borrow_mut().take()).unwrap_or_default();
+    (sink.kept, out.len().saturating_sub(sink.placeholders))
+}
+
+/// Whether a pick names this setting.
+fn picks(key: &'static str, k: &Kept) -> bool {
+    match key.strip_prefix("desc:") {
+        Some(d) => k.desc.as_deref().is_some_and(|x| x.starts_with(crate::i18n::t(d))),
+        None => k.title == crate::i18n::t(key),
+    }
+}
+
+/// Whether any page names this setting of this builder.
+fn claimed(src: Src, k: &Kept) -> bool {
+    LAYOUT.iter().flat_map(|(_, groups)| groups.iter()).flat_map(|g| g.picks.iter()).any(|&(s, key)| s == src && key != "*" && picks(key, k))
+}
+
+/// A setting taken for the page: its element, and its search notes (the page it is on is the one being built).
+fn place(k: &mut Kept, out: &mut Vec<AnyElement>) {
+    if let Some(el) = k.el.take() {
+        out.push(el);
+        let notes = std::mem::take(&mut k.notes);
+        COLLECT.with(|c| {
+            if let Some(list) = c.borrow_mut().as_mut() {
+                list.extend(notes);
+            }
+        });
+    }
+}
+
+/// A page heading, with the experimental pill after it for a group of experimental settings.
+fn heading(p: &Palette, title: &str, experimental: bool) -> AnyElement {
+    if !experimental {
+        return section(p, title);
+    }
+    h_flex()
+        .pt_5()
+        .pb_1()
+        .gap_2()
+        .items_center()
+        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title.to_string()))
+        .child(experimental_pill(p))
+        .into_any_element()
+}
+
+/// A page made of the settings its [`LAYOUT`] names, heading by heading, then (on a builder's home page) the settings no page names.
+fn assemble(page: Page, p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
+    let groups = LAYOUT.iter().find(|x| x.0 == page).map(|x| x.1).unwrap_or(&[]);
+    let mut pools: Vec<(Src, Vec<Kept>, usize)> = Vec::new();
+    fn pool<'a>(pools: &'a mut Vec<(Src, Vec<Kept>, usize)>, src: Src, p: &Palette, s: &Settings, cx: &mut App) -> &'a mut (Src, Vec<Kept>, usize) {
+        if let Some(i) = pools.iter().position(|x| x.0 == src) {
+            return &mut pools[i];
+        }
+        let (kept, raw) = sunk(src, p, s, cx);
+        pools.push((src, kept, raw));
+        pools.last_mut().expect("just pushed")
+    }
+    let mut out = Vec::new();
+    for g in groups {
+        let mut els = Vec::new();
+        for &(src, key) in g.picks {
+            if key == "*" {
+                els.extend(produce(src, p, s, cx));
+                continue;
+            }
+            let all = key.starts_with("desc:");
+            for k in pool(&mut pools, src, p, s, cx).1.iter_mut().filter(|k| k.el.is_some()) {
+                if picks(key, k) {
+                    place(k, &mut els);
+                    if !all {
+                        break;
+                    }
+                }
+            }
+        }
+        if els.is_empty() {
+            continue;
+        }
+        if let Some(title) = g.title {
+            out.push(heading(p, crate::i18n::t(title), g.experimental));
+        }
+        out.extend(els);
+    }
+    for (src, _) in SRC_HOME.iter().filter(|x| x.1 == page) {
+        let entry = pool(&mut pools, *src, p, s, cx);
+        let raw = entry.2;
+        let mut rest = Vec::new();
+        for k in entry.1.iter_mut() {
+            if k.el.is_some() && !claimed(*src, k) {
+                place(k, &mut rest);
+            }
+        }
+        if !rest.is_empty() {
+            out.push(section(p, t!("Diğer")));
+            out.extend(rest);
+        }
+        if raw > 0 && cfg!(debug_assertions) && !collecting() {
+            out.push(card(p, L::TriangleAlert, &format!("{src:?}: {raw}"), Some("elements not made with keep()"), div().into_any_element()));
+        }
+    }
+    out
+}
 
 /// The pages that are experimental: marked with a small "Deneysel" pill in the page list and "(deneysel)" in their title. The mark is
 /// NOT part of the page name in [`PAGES`], so the search and the translations still know the pages as "Dock" and "Masaüstü".
@@ -177,7 +798,18 @@ fn note_setting(title: &str, desc: Option<&str>) {
     COLLECT.with(|c| {
         if let Some(list) = c.borrow_mut().as_mut() {
             let (page, expander) = COLLECT_AT.with(|a| a.get());
-            list.push(Found { title: title.to_string(), desc: desc.map(str::to_string), page, expander });
+            let found = Found { title: title.to_string(), desc: desc.map(str::to_string), page, expander };
+            // (while a page is assembled, the note waits for the setting it belongs to: it is listed only if the page takes it)
+            let waiting = SINK.with(|k| match k.borrow_mut().as_mut() {
+                Some(sink) => {
+                    sink.notes.push(found.clone());
+                    true
+                }
+                None => false,
+            });
+            if !waiting {
+                list.push(found);
+            }
         }
     });
 }
@@ -211,8 +843,6 @@ fn collect(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Found> {
 
 fn build_page(page: Page, p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     match page {
-        Page::General => general(p, s, cx),
-        Page::Appearance => appearance(p, s, cx),
         Page::Dock => {
             let size = crate::dock::size_slider::control(p, s, cx);
             // a part of the dock that could not start tells the page so (a look in the background; not while the search builds pages)
@@ -223,25 +853,9 @@ fn build_page(page: Page, p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyEle
             crate::dock_page::page(p, s, Some(size))
         }
         Page::Desktop => crate::desktop_page::page(p, s),
-        Page::Layout => layout(p, s, cx),
-        Page::Files => files(p, s, cx),
-        Page::FileTypes => crate::open_rules_page::page(p, s),
-        Page::Actions => actions(p, s, cx),
-        Page::Tags => tags(p, cx),
-        Page::Look => look(p, s, cx),
         Page::Ferry => crate::ferry::page(p, s, cx),
-        Page::Search => quick_search_cards(p, s, cx),
-        Page::Addons => crate::addons_page::page(p, cx),
-        // the developer tools are a part of Gelişmiş (they had a page of their own)
-        Page::Advanced => {
-            let mut v = advanced(p, s, cx);
-            v.push(section(p, t!("Geliştirici araçları")));
-            v.extend(dev(p, s, cx));
-            v
-        }
         Page::Speed => crate::bench_view::page(p, cx),
-        Page::Organizer => crate::organizer::page::page(p, cx),
-        Page::About => about(p, cx),
+        _ => assemble(page, p, s, cx),
     }
 }
 
@@ -503,9 +1117,8 @@ pub(crate) fn shell(p: &Palette) -> Div {
 
 /// One setting row.
 pub(crate) fn card(p: &Palette, icon: L, title: &str, desc: Option<&str>, control: AnyElement) -> AnyElement {
-    shell(p)
-        .child(card_body(p, icon, title.to_string().into(), desc.map(|d| d.to_string().into()), Some(control)))
-        .into_any_element()
+    let el = shell(p).child(card_body(p, icon, title.to_string().into(), desc.map(|d| d.to_string().into()), Some(control))).into_any_element();
+    keep(title, desc, el)
 }
 
 /// A disk kind's name, as Settings shows it.
@@ -648,13 +1261,16 @@ fn expander(key: &'static str, p: &Palette, icon: L, title: &str, desc: Option<&
     let kids = if open || collecting() {
         let at = COLLECT_AT.with(|a| a.get());
         COLLECT_AT.with(|a| a.set((at.0, Some(key))));
+        sink_depth(1);
         let kids = children();
+        sink_depth(-1);
         COLLECT_AT.with(|a| a.set(at));
         Some(kids)
     } else {
         None
     };
-    shell(p).child(body).when_some(kids.filter(|_| open), |d, kids| d.child(div().h(px(1.)).bg(p.divider)).child(v_flex().py_1().children(kids))).into_any_element()
+    let el = shell(p).child(body).when_some(kids.filter(|_| open), |d, kids| d.child(div().h(px(1.)).bg(p.divider)).child(v_flex().py_1().children(kids))).into_any_element();
+    keep(title, desc, el)
 }
 
 /// A child row inside an expander (no icon, indented like Files).
@@ -742,11 +1358,20 @@ fn toolbar_icon_of(key: &str) -> L {
 }
 
 pub(crate) fn section(p: &Palette, title: &str) -> AnyElement {
+    // (a builder's own headings stay out of an assembled page, which has its own: see `assemble`)
+    if sinking() {
+        SINK.with(|k| {
+            if let Some(sink) = k.borrow_mut().as_mut() {
+                sink.placeholders += 1;
+            }
+        });
+        return div().into_any_element();
+    }
     div().pt_5().pb_1().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title.to_string()).into_any_element()
 }
 
 fn link_row(p: &Palette, id: &'static str, icon: L, title: &str, desc: Option<&str>, run: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
-    shell(p)
+    let el = shell(p)
         .id(id)
         .hover(|s| s.bg(p.pressed))
         .on_click(move |_, window, cx| run(window, cx))
@@ -757,7 +1382,8 @@ fn link_row(p: &Palette, id: &'static str, icon: L, title: &str, desc: Option<&s
             desc.map(|d| d.to_string().into()),
             Some(Icon::new(L::SquareArrowOutUpRight).size(px(14.)).text_color(p.text_secondary).into_any_element()),
         ))
-        .into_any_element()
+        .into_any_element();
+    keep(title, desc, el)
 }
 
 // ---------------------------------------------------------------- page
@@ -806,6 +1432,14 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
     let lens = lens_owner && crate::glass::shown(crate::look::window::hwnd_of(window));
     for (i, (pg, icon, label)) in PAGES.iter().copied().enumerate() {
         let on = pg == page;
+        // the heading of the group this page starts (in the strip of icons, a thin line between groups)
+        if let Some(&(_, group)) = GROUPS.iter().find(|x| x.0 == pg) {
+            if !strip {
+                nav = nav.child(div().px_3().pt(px(if i == 0 { 0. } else { 12. })).pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.text_secondary).child(crate::i18n::t(group)));
+            } else if i > 0 {
+                nav = nav.child(div().mx_2().my_1().h(px(1.)).bg(p.divider));
+            }
+        }
         nav = nav.child(
             h_flex()
                 .id(("set-nav", i))
@@ -854,7 +1488,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
         crate::ferry::page_seen(window.window_handle(), cx);
     }
     let (title, body): (String, Vec<AnyElement>) = if query.is_empty() {
-        (PAGES.iter().find(|x| x.0 == page).map(|x| page_title(x.0, crate::i18n::t(x.2))).unwrap_or_default(), build_page(page, p, &s, cx))
+        (page_title(page, page_name(page)), build_page(page, p, &s, cx))
     } else {
         let found = matching(collect(p, &s, cx), &query);
         let mut rows: Vec<AnyElement> = Vec::new();
@@ -863,7 +1497,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
         }
         for (i, f) in found.into_iter().enumerate() {
             let (pg, key, target) = (f.page, f.expander, f.title.clone());
-            let page_label = PAGES.iter().find(|x| x.0 == pg).map(|x| crate::i18n::t(x.2)).unwrap_or_default();
+            let page_label = page_name(pg);
             let search = search.clone();
             rows.push(
                 shell(p)
@@ -1609,7 +2243,7 @@ fn backdrop_card(p: &Palette, s: &Settings) -> AnyElement {
             notes.push(t!("Cam başlatılamadı: {reason}. Mica kullanılıyor.").replace("{reason}", &why));
         }
     }
-    shell(p)
+    let el = shell(p)
         // (the line about Mica is left out where Windows has no Mica to choose)
         .child(card_body(
             p,
@@ -1628,7 +2262,8 @@ fn backdrop_card(p: &Palette, s: &Settings) -> AnyElement {
                 sw("solid-cleartype", p, s.solid_cleartype, |s, v| s.solid_cleartype = v),
             ))
         })
-        .into_any_element()
+        .into_any_element();
+    keep(t!("Arka plan malzemesi"), None, el)
 }
 
 // ---------------------------------------------------------------- HyperGlass settings
@@ -1962,11 +2597,12 @@ fn hyperglass_card(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
         Some(t!("Öndeki pencere değilse ve imleç üstünde durmuyorsa camın son görüntüsü kalır; arkada ne değişirse değişsin hiçbir şey yakalanmaz ya da çizilmez. Pencere öne gelince cam yeniden akar.")),
         sw("hg-freeze", p, s.hg_freeze_behind, |s, v| s.hg_freeze_behind = v),
     ));
-    shell(p)
+    let el = shell(p)
         .child(card_body(p, L::Sparkles, t!("HyperGlass ayarları").into(), Some(t!("Cam görünümünü ayarlayın. Değişiklikler açık tüm pencerelerde hemen görünür.").into()), Some(reset)))
         .child(div().h(px(1.)).bg(p.divider))
         .child(v_flex().py_1().children(rows))
-        .into_any_element()
+        .into_any_element();
+    keep(t!("HyperGlass ayarları"), None, el)
 }
 
 fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
@@ -4166,7 +4802,10 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             Some(t!("Klasörün listelenme süresi ve çizim yöntemi (GPU / CPU)")),
             sw("perf-info", p, s.show_perf_info, |s, v| s.show_perf_info = v),
         ),
-        shell(p)
+        keep(
+            t!("Çizim yöntemi"),
+            None,
+            shell(p)
             .child(card_body(
                 p,
                 L::Activity,
@@ -4182,6 +4821,7 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             ))
             .child(div().pl(px(56.)).pr_4().pb_3().text_xs().text_color(p.text_tertiary).child(live))
             .into_any_element(),
+        ),
         section(p, t!("Deneysel")),
         card(
             p,
@@ -4506,13 +5146,14 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
         State::Ready(_) => Some(div().absolute().inset_0().bg(tint.opacity(0.14)).into_any_element()),
         _ => None,
     };
-    shell(p)
+    let el = shell(p)
         .relative()
         .overflow_hidden()
         .when(matches!(state, State::Ready(_)), |d| d.border_color(tint.opacity(0.6)))
         .children(layer)
         .child(card_body(p, icon, t!("Güncellemeler").into(), Some(text.into()), Some(control)))
-        .into_any_element()
+        .into_any_element();
+    keep(t!("Güncellemeler"), None, el)
 }
 
 /// A soft band of light: transparent at both edges, `alpha` in the middle.
@@ -4571,12 +5212,13 @@ fn about_wordmark(p: &Palette) -> AnyElement {
         slot.clone()
     };
     let Some(image) = image else { return div().into_any_element() };
-    div()
+    let el = div()
         .px_1()
         .pt_2()
         .pb_3()
         .child(gpui_kit::img(image).h(px(HEIGHT)).w(px(HEIGHT * crate::brand::wordmark_aspect())))
-        .into_any_element()
+        .into_any_element();
+    keep("@wordmark", None, el)
 }
 
 fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
@@ -4620,12 +5262,11 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
         section(p, t!("Topluluk")),
         link_row(p, "site", L::Globe, t!("Web sitesi"), Some("rustyfiles.com"), |_, _| open_url(SITE_URL)),
         link_row(p, "discord", L::Users, t!("Discord sunucusu"), Some(t!("Soru sor, fikir paylaş, yeni sürümlerden haberdar ol.")), |_, _| open_url(DISCORD_URL)),
-        div()
-            .px_1()
-            .text_xs()
-            .text_color(p.text_secondary)
-            .child(t!("Rust + GPUI ile yazılmış, hiç donmayan hafif dosya yöneticisi."))
-            .into_any_element(),
+        keep(
+            "@tagline",
+            None,
+            div().px_1().text_xs().text_color(p.text_secondary).child(t!("Rust + GPUI ile yazılmış, hiç donmayan hafif dosya yöneticisi.")).into_any_element(),
+        ),
         section(p, t!("Yardım ve destek")),
         link_row(p, "open-log", L::FolderOpen, t!("Kayıt ve ayar klasörünü aç"), settings::app_dir().map(|d| d.display().to_string()).as_deref(), |_, _| {
             if let Some(d) = settings::app_dir() {
@@ -5006,7 +5647,7 @@ fn index_exclusions(p: &Palette, s: &Settings) -> AnyElement {
         );
     }
     let defaults = rf_win::nameindex::default_excluded_names().join(", ");
-    shell(p)
+    let el = shell(p)
         .child(
             h_flex()
                 .min_h(px(48.))
@@ -5050,7 +5691,78 @@ fn index_exclusions(p: &Palette, s: &Settings) -> AnyElement {
                 })),
         )
         .when(!s.index_excluded.is_empty(), |d| d.child(div().h(px(1.)).bg(p.divider)).child(list))
-        .into_any_element()
+        .into_any_element();
+    keep(t!("Dizine alınmayan klasörler"), None, el)
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::{GROUPS, LAYOUT, PAGES, Page, SRC_HOME};
+
+    #[test]
+    fn every_page_of_settings_has_one_layout_and_the_pages_of_their_own_have_none() {
+        let own = [Page::Dock, Page::Desktop, Page::Ferry, Page::Speed];
+        for (page, _, name) in PAGES {
+            let n = LAYOUT.iter().filter(|x| x.0 == page).count();
+            assert_eq!(n, if own.contains(&page) { 0 } else { 1 }, "{name}");
+        }
+        // the settings no page names are shown on a page that is built from the layout
+        for (src, home) in SRC_HOME {
+            assert!(LAYOUT.iter().any(|x| x.0 == home), "{src:?} has no page for its other settings");
+        }
+        // every group of the list starts at a page that is in it
+        for (page, title) in GROUPS {
+            assert!(PAGES.iter().any(|x| x.0 == page), "{title}");
+        }
+    }
+
+    #[test]
+    fn every_setting_is_named_once_and_by_a_text_that_is_still_in_the_builders() {
+        // A title that a builder no longer draws (a renamed setting) would leave its setting under "Diğer": the texts the layout
+        // names must be in the source, quoted, as the builders write them. Some builders' rows are drawn by other modules (the screen
+        // snip's switch, the thumbnail cache's card), so every source file of the crate counts, but the layout itself and the English.
+        fn sources(dir: &std::path::Path, out: &mut String) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = e.path();
+                if path.is_dir() {
+                    sources(&path, out);
+                } else if path.extension().is_some_and(|x| x == "rs") && !path.ends_with("i18n_en.rs") {
+                    out.push_str(&std::fs::read_to_string(&path).unwrap());
+                }
+            }
+        }
+        let mut rest = String::new();
+        sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut rest);
+        let layout_at = rest.find("const LAYOUT:").expect("the layout");
+        let layout_end = layout_at + rest[layout_at..].find("\n];").expect("the end of the layout");
+        rest.replace_range(layout_at..layout_end, "");
+        let mut seen = std::collections::HashSet::new();
+        for (page, groups) in LAYOUT {
+            for g in *groups {
+                for &(builder, key) in g.picks {
+                    assert!(seen.insert((builder, key)), "{builder:?} {key} is on two pages (the second is {page:?})");
+                    if key == "*" {
+                        continue;
+                    }
+                    let text = key.strip_prefix("desc:").unwrap_or(key);
+                    // (a quote inside the text is escaped in the source)
+                    assert!(rest.contains(&format!("\"{}", text.replace('"', "\\\""))), "{builder:?} no longer draws `{key}`");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_names_of_the_pages_and_the_headings_have_their_english() {
+        let en: std::collections::HashSet<&str> = crate::i18n_en::EN.iter().map(|(k, _)| *k).collect();
+        let mut texts: Vec<&str> = PAGES.iter().map(|x| x.2).collect();
+        texts.extend(GROUPS.iter().map(|x| x.1));
+        texts.extend(LAYOUT.iter().flat_map(|(_, groups)| groups.iter()).filter_map(|g| g.title));
+        // (a name that is English already, such as Dock or Ferry, needs no pair)
+        for t in texts.into_iter().filter(|t| !t.is_ascii()) {
+            assert!(en.contains(t), "{t} has no English");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -5063,9 +5775,9 @@ mod search_tests {
     fn settings_are_found_by_every_word_of_the_query() {
         let f = |title: &str, desc: Option<&str>, page: Page| Found { title: title.into(), desc: desc.map(str::to_string), page, expander: None };
         let all = vec![
-            f("Arşivleri klasör gibi aç", Some("ZIP, 7z ve tar dosyaları"), Page::Files),
-            f("Önizleme paneli", None, Page::Layout),
-            f("Önizleme paneli", None, Page::Layout),
+            f("Arşivleri klasör gibi aç", Some("ZIP, 7z ve tar dosyaları"), Page::FileOps),
+            f("Önizleme paneli", None, Page::Preview),
+            f("Önizleme paneli", None, Page::Preview),
             f("İlerleme çubuğu", None, Page::Appearance),
         ];
         let titles = |q: &str| matching(all.clone(), q).into_iter().map(|f| f.title).collect::<Vec<_>>();
@@ -5105,7 +5817,7 @@ mod search_tests {
     fn the_dock_page_follows_the_look_page_and_the_search_finds_every_dock_setting_on_it() {
         crate::dock_page::while_turkish(|| {
             let at = |pg: Page| PAGES.iter().position(|x| x.0 == pg).unwrap();
-            assert_eq!(at(Page::Dock), at(Page::Appearance) + 1, "the Dock page comes right after Görünüm");
+            assert_eq!(at(Page::Dock), at(Page::Integration) + 1, "the Dock page comes right after Windows ile bütünleşme, in the Windows group");
             for p in [Palette::light(), Palette::dark()] {
                 // dock off (the dimmed rows) and on (the live ones): the same texts are noted either way
                 for dock_enabled in [false, true] {

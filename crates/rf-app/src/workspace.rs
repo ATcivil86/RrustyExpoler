@@ -763,7 +763,7 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
             return true;
         }
         Some(crate::look::ipc::ToApp::OpenSettings) => {
-            crate::settings_view::open_page(crate::settings_view::Page::Look, cx);
+            crate::settings_view::open_page(crate::settings_view::Page::Preview, cx);
             return show_settings(cx);
         }
         None => {}
