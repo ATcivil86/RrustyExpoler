@@ -6,7 +6,8 @@ name: UI proof
 # branch. Pelo botão (Actions > UI proof > Run workflow) dá para escolher os cenários.
 on:
   push:
-    branches: ['claude/**', 'feat/**', 'fix/**', 't3/**']
+    # (main: só compila, sem prova, para deixar o cache de compilação onde todo branch enxerga; um branch não vê o cache de outro)
+    branches: ['main', 'claude/**', 'feat/**', 'fix/**', 't3/**']
     paths: ['crates/rf-app/src/**', 'crates/rf-win/src/**', 'crates/rf-app/locales/**', 'tools/ui-proof/**', '.github/workflows/ui-proof.yml']
   workflow_dispatch:
     inputs:
@@ -48,6 +49,9 @@ jobs:
         id: pick
         shell: bash
         run: |
+          if [ "${GITHUB_REF_NAME}" = main ]; then
+            echo "main: só aquece o cache"; echo "warm=1" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           if [ -n "${{ github.event.inputs.cenarios }}" ]; then
             list="${{ github.event.inputs.cenarios }}"
           else
@@ -64,14 +68,14 @@ jobs:
           echo "list=$list" >> "$GITHUB_OUTPUT"
 
       - uses: dtolnay/rust-toolchain@stable
-        if: steps.pick.outputs.list != ''
+        if: steps.pick.outputs.list != '' || steps.pick.outputs.warm == '1'
       - uses: Swatinem/rust-cache@v2
-        if: steps.pick.outputs.list != ''
+        if: steps.pick.outputs.list != '' || steps.pick.outputs.warm == '1'
         with:
           # (o mesmo cache em todos os branches: a compilação de um branch novo parte do que a main já compilou)
           shared-key: ui-proof
       - name: Build
-        if: steps.pick.outputs.list != ''
+        if: steps.pick.outputs.list != '' || steps.pick.outputs.warm == '1'
         shell: bash
         run: |
           cargo build --locked -p rf-app --bin renandock --bin directlook --config 'profile.dev.package."*".opt-level=1'
