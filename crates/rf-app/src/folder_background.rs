@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct BackgroundSettings {
     pub enabled: bool,
-    /// A single image or a directory containing images (not searched recursively).
+    /// A single image or a directory containing images.
     pub source: Option<PathBuf>,
     pub sources: Vec<PathBuf>,
     pub recursive: bool,
@@ -103,7 +103,15 @@ fn choose_picture(sources: &[PathBuf], random: bool, recursive: bool) -> Option<
         use std::hash::{BuildHasher, Hasher};
         std::collections::hash_map::RandomState::new().build_hasher().finish() as usize % files.len()
     } else { 0 };
-    Some(files.swap_remove(index))
+    // A gallery may contain damaged files or files with a misleading extension.
+    // Try the remaining candidates instead of leaving the background blank.
+    files.rotate_left(index);
+    files.into_iter().find(|path| valid_dimensions(path).is_some())
+}
+
+fn valid_dimensions(path: &Path) -> Option<(u32, u32)> {
+    image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_dimensions().ok()
+        .filter(|&(w, h)| w > 0 && h > 0 && u64::from(w) * u64::from(h) <= 64_000_000)
 }
 
 pub struct BackgroundView {
@@ -132,7 +140,7 @@ impl BackgroundView {
         let recursive = key.1.recursive;
         let work = cx.background_spawn(async move {
             let picture = choose_picture(&sources, random, recursive);
-            let dimensions = picture.as_ref().and_then(|p| image::image_dimensions(p).ok()).unwrap_or((1, 1));
+            let dimensions = picture.as_ref().and_then(|p| valid_dimensions(p)).unwrap_or((1, 1));
             (picture, dimensions)
         });
         self.task = Some(cx.spawn(async move |this, cx| {
@@ -154,7 +162,10 @@ impl Render for BackgroundView {
         let mut layer = div().absolute().inset_0().overflow_hidden();
         if let (Some(path), Some((_, settings))) = (&self.picture, &self.key) {
             let opacity = if settings.opacity.is_finite() { settings.opacity.clamp(0., 1.) } else { 0.31 };
-            let mut picture = img(path.clone()).opacity(opacity);
+            // GPUI only preserves the async loading state for elements with an ID.
+            // Without this, an image that wasn't ready during layout could stay blank
+            // until another user interaction happened to redraw the view.
+            let mut picture = img(path.clone()).id("folder-background-picture").opacity(opacity);
             if settings.position >= 5 {
                 picture = picture.size_full().object_fit(if settings.position == 5 { ObjectFit::Fill } else { ObjectFit::Cover });
             } else {
@@ -224,6 +235,16 @@ mod tests {
     fn landscape_image_has_no_portrait_box_padding() {
         assert_eq!(fitted_size((800, 400), (400, 600)), (400., 200.));
         assert_eq!(fitted_size((200, 600), (400, 600)), (200., 600.));
+    }
+
+    #[::core::prelude::v1::test]
+    fn invalid_gallery_entry_does_not_hide_valid_pictures() {
+        let root = std::env::temp_dir().join(format!("rf-bg-valid-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a-broken.png"), b"not an image").unwrap();
+        image::RgbaImage::new(2, 3).save(root.join("b-valid.png")).unwrap();
+        assert_eq!(choose_picture(&[root.clone()], false, false), Some(root.join("b-valid.png")));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[::core::prelude::v1::test]
