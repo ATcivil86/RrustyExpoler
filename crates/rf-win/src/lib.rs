@@ -115,6 +115,7 @@ pub mod shellhost;
 pub mod sta;
 pub mod stayup;
 pub mod switcher;
+pub mod holders;
 pub mod removal;
 pub mod pane_picture;
 pub mod rotate;

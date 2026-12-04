@@ -515,6 +515,21 @@ fn save_and_quit(cx: &mut App) {
     cx.quit();
 }
 
+/// After an eject that failed: what rustyfiles' own processes hold open on the drive, into the log (`rf_win::holders`, issue 622:
+/// "the drive is in use" through three versions, with nothing saying by what). On a thread of its own, so that neither the
+/// interface nor the eject waits for it.
+pub(crate) fn log_drive_holders(letter: char) {
+    let _ = std::thread::Builder::new().name("drive-holders".into()).spawn(move || {
+        let held = rf_win::holders::own_handles_on(letter);
+        if held.is_empty() {
+            log::warn!("{letter}: none of rustyfiles' own processes holds a file open on it: another program does");
+        }
+        for line in held {
+            log::warn!("{letter}: held open by {line}");
+        }
+    });
+}
+
 /// The variable a restarted rustyfiles is started with: the process id of the one that is ending (see [`restart`]).
 const AFTER_EXIT_ENV: &str = "RUSTYFILES_AFTER_EXIT";
 
