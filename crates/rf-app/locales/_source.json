@@ -15459,5 +15459,11 @@
   "key": "Ekranda üst üste duran en fazla kart sayısı. Daha eskileri zilde kalır.",
   "tr": "Ekranda üst üste duran en fazla kart sayısı. Daha eskileri zilde kalır.",
   "en": "The most cards stacked on the screen. Older ones stay in the bell."
+ },
+ {
+  "id": "222556f7",
+  "key": "Önizleme açılıyor…",
+  "tr": "Önizleme açılıyor…",
+  "en": "Opening the preview…"
  }
 ]

@@ -126,13 +126,17 @@ fn sync_tray(cx: &App) {
 
 fn handle(msg: Msg, cx: &mut App) {
     match msg {
-        Msg::Show(p, o) => LookManager::show(p, o, cx),
+        Msg::Show(p, o) => {
+            LookManager::show(p, o, cx);
+            tell_shown(cx);
+        }
         Msg::Toggle(p) => {
             if LookManager::is_visible(cx) {
                 LookManager::close(cx);
             } else {
                 super::system::app_source(cx);
                 super::system::show_filtered(p, ShowOpts::default(), cx);
+                tell_shown(cx);
             }
         }
         Msg::Follow(p) => {
@@ -162,6 +166,66 @@ fn handle(msg: Msg, cx: &mut App) {
         }
         Msg::Wake => {}
         Msg::TrayAgain => sync_tray(cx),
+    }
+}
+
+/// With no preview open for this long, the memory the last one used (or the start's, when none was shown yet) goes back to Windows
+/// (issue 440: ~200 MB idle).
+const IDLE_TRIM: std::time::Duration = std::time::Duration::from_secs(20);
+/// With no preview open for this long, and nothing that needs DirectLook without one ([`LookSettings::stays_alone`]: the Space key in
+/// Explorer), DirectLook leaves: an unused process costs CPU and memory for nothing. renandock starts it again with the next preview
+/// (`ipc::send` with `start`), which then takes a cold start.
+const IDLE_QUIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// The idle clock: a number that each use moves on, so a wait started before a use knows it is out of date.
+#[derive(Default)]
+struct Idle(u64);
+
+impl Global for Idle {}
+
+fn touch(cx: &mut App) -> u64 {
+    let g = cx.default_global::<Idle>();
+    g.0 += 1;
+    g.0
+}
+
+/// Whether DirectLook leaves after its idle time: nothing was asked of it since (`same_use`), no preview is open and it has no work of
+/// its own. Pure.
+pub fn leaves_when_idle(same_use: bool, visible: bool, stays_alone: bool) -> bool {
+    same_use && !visible && !stays_alone
+}
+
+/// No preview is open: after [`IDLE_TRIM`] the memory goes back to Windows, after [`IDLE_QUIT`] DirectLook leaves (see
+/// [`leaves_when_idle`]), unless it was used in between.
+fn idle_from_now(cx: &mut App) {
+    let at = touch(cx);
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(IDLE_TRIM).await;
+        let still = cx.update(|cx| cx.default_global::<Idle>().0 == at && !LookManager::is_visible(cx));
+        if !still {
+            return;
+        }
+        rf_win::memory::trim_working_set();
+        cx.background_executor().timer(IDLE_QUIT.saturating_sub(IDLE_TRIM)).await;
+        cx.update(|cx| {
+            let same = cx.default_global::<Idle>().0 == at;
+            let visible = LookManager::is_visible(cx);
+            if leaves_when_idle(same, visible, cx.global::<LookSettings>().stays_alone()) {
+                log::info!("look: idle for {} min with nothing to do, leaving", IDLE_QUIT.as_secs() / 60);
+                handle(Msg::Quit, cx);
+            }
+        });
+    })
+    .detach();
+}
+
+/// A preview asked by renandock is on the screen: renandock takes away its "opening" sign (see `workspace::LOOK_OPENING`). A filtered-out
+/// file opens nothing: renandock's sign then goes by its own timeout.
+fn tell_shown(cx: &mut App) {
+    if LookManager::is_visible(cx) {
+        std::thread::spawn(|| {
+            let _ = rf_win::single_instance::send_to(&rf_win::single_instance::instance_name(), &ToApp::LookShown.encode());
+        });
     }
 }
 
@@ -221,14 +285,7 @@ pub fn main() {
                         let _ = tx.unbounded_send(Msg::Quit);
                     }
                 });
-                // with no preview open for a while, the memory the last one used goes back to Windows (issue 440: ~200 MB idle)
-                cx.spawn(async move |cx| {
-                    cx.background_executor().timer(std::time::Duration::from_secs(20)).await;
-                    if !cx.update(LookManager::is_visible) {
-                        rf_win::memory::trim_working_set();
-                    }
-                })
-                .detach();
+                idle_from_now(cx);
             }
         })
         .detach();
@@ -239,10 +296,21 @@ pub fn main() {
         })
         .detach();
         handle(first.clone(), cx);
+        // started ahead of the first Space (renandock's warm-up, Windows' start) and nothing shown: idle from the start
+        if !LookManager::is_visible(cx) {
+            idle_from_now(cx);
+        }
         cx.spawn(async move |cx| {
             use futures::StreamExt;
             while let Some(m) = rx.next().await {
-                cx.update(|cx| handle(m, cx));
+                cx.update(|cx| {
+                    // (anything asked of DirectLook is a use: the idle clock starts again once no preview is open)
+                    touch(cx);
+                    handle(m, cx);
+                    if !LookManager::is_visible(cx) {
+                        idle_from_now(cx);
+                    }
+                });
             }
         })
         .detach();
@@ -293,5 +361,15 @@ mod tests {
         assert_eq!(parse_args(&["--msg", &m.encode()]), m);
         assert_eq!(parse_args(&["--look", r"C:\x.mp4", "top"]), Msg::Show(PathBuf::from(r"C:\x.mp4"), ShowOpts { topmost: true, pin: false }));
         assert_eq!(parse_args(&[r"C:\y.png"]), Msg::Show(PathBuf::from(r"C:\y.png"), ShowOpts::default()));
+    }
+
+    #[test]
+    fn it_leaves_when_idle_only_with_nothing_to_do() {
+        use super::{IDLE_QUIT, IDLE_TRIM, leaves_when_idle};
+        assert!(leaves_when_idle(true, false, false), "unused, nothing shown, no Space key of its own: leaves");
+        assert!(!leaves_when_idle(false, false, false), "used since the wait began: a newer wait decides");
+        assert!(!leaves_when_idle(true, true, false), "a preview is open");
+        assert!(!leaves_when_idle(true, false, true), "the system-wide Space key needs it running");
+        assert!(IDLE_QUIT > IDLE_TRIM);
     }
 }

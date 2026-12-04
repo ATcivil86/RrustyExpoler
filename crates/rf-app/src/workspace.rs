@@ -709,6 +709,61 @@ pub static START_SELECT: std::sync::Mutex<Option<String>> = std::sync::Mutex::ne
 /// DirectLook'a en son gönderilen dosya (seçim değişince yalnız yenisi gider).
 static LOOK_FOLLOWED: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
+/// When Space asked DirectLook for a preview that is not on the screen yet: while set, the window shows "Opening the preview…"
+/// ([`look_opening_sign`]). DirectLook answers `ToApp::LookShown` once its window is up; a closed preview, a second Space or
+/// [`LOOK_OPENING_MAX`] take it away too. A cold start of DirectLook (it leaves when idle) takes a second or more, and before this
+/// nothing showed that Space had been taken.
+static LOOK_OPENING: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+/// The sign shows only after this: a warm DirectLook answers before it, and a sign that blinks for a frame is noise.
+const LOOK_OPENING_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
+/// The longest the sign stays without an answer (a file DirectLook's filter leaves out opens nothing).
+const LOOK_OPENING_MAX: std::time::Duration = std::time::Duration::from_secs(12);
+
+/// Whether the "opening" sign shows `since` the Space, at `now`. Pure.
+pub fn look_opening_shows(since: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    since.is_some_and(|t| {
+        let d = now.saturating_duration_since(t);
+        d >= LOOK_OPENING_DELAY && d < LOOK_OPENING_MAX
+    })
+}
+
+fn set_look_opening(on: bool, cx: &mut App) {
+    *LOOK_OPENING.lock().unwrap() = on.then(std::time::Instant::now);
+    cx.refresh_windows();
+}
+
+/// The small "Opening the preview…" card at the bottom of the window, while DirectLook has not answered.
+fn look_opening_sign(p: &Palette) -> Option<AnyElement> {
+    if !look_opening_shows(*LOOK_OPENING.lock().unwrap(), std::time::Instant::now()) {
+        return None;
+    }
+    Some(
+        div()
+            .absolute()
+            .bottom(px(44.))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .child(
+                h_flex()
+                    .id("look-opening")
+                    .gap_2()
+                    .px_4()
+                    .py_2()
+                    .items_center()
+                    .rounded(theme::RADIUS)
+                    .bg(p.card_bg)
+                    .border_1()
+                    .border_color(p.accent)
+                    .shadow_lg()
+                    .child(Icon::new(L::LoaderCircle).size(px(14.)).text_color(p.accent))
+                    .child(div().text_sm().child(t!("Önizleme açılıyor…"))),
+            )
+            .into_any_element(),
+    )
+}
+
 /// Whether any non-picker main browser window is currently open.
 fn has_browser_window(cx: &App) -> bool {
     let open = cx.windows();
@@ -751,6 +806,11 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
         Some(crate::look::ipc::ToApp::LookClosed) => {
             crate::folder_view::QUICK_LOOK_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
             *LOOK_FOLLOWED.lock().unwrap() = None;
+            set_look_opening(false, cx);
+            return true;
+        }
+        Some(crate::look::ipc::ToApp::LookShown) => {
+            set_look_opening(false, cx);
             return true;
         }
         Some(crate::look::ipc::ToApp::Step(forward)) => {
@@ -846,6 +906,22 @@ fn remember_search(history: &mut Vec<String>, q: &str) {
 /// no tab would open (issue 358): from them a new tab starts at Home.
 fn new_tab_start(current_folder: bool, front: Option<Location>) -> Location {
     front.filter(|loc| current_folder && !matches!(loc, Location::Settings | Location::RecycleBin)).unwrap_or(Location::Home)
+}
+
+#[cfg(test)]
+mod look_opening_tests {
+    use super::{LOOK_OPENING_DELAY, LOOK_OPENING_MAX, look_opening_shows};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn the_opening_sign_waits_a_moment_and_never_stays_for_good() {
+        let t = Instant::now();
+        assert!(!look_opening_shows(None, t), "nothing asked");
+        assert!(!look_opening_shows(Some(t), t + Duration::from_millis(50)), "a warm DirectLook answers before it shows");
+        assert!(look_opening_shows(Some(t), t + LOOK_OPENING_DELAY));
+        assert!(look_opening_shows(Some(t), t + Duration::from_secs(3)), "a cold start: shown while waiting");
+        assert!(!look_opening_shows(Some(t), t + LOOK_OPENING_MAX), "no answer at all: it goes by itself");
+    }
 }
 
 #[cfg(test)]
@@ -2035,12 +2111,22 @@ impl Workspace {
                 crate::look::ipc::send(crate::look::ipc::Msg::Close, false);
                 crate::folder_view::QUICK_LOOK_OPEN.store(false, Ordering::Relaxed);
                 *LOOK_FOLLOWED.lock().unwrap() = None;
+                set_look_opening(false, cx);
             }
             (false, Some((path, size))) => {
                 *LOOK_FOLLOWED.lock().unwrap() = Some(path.clone());
                 // an item inside an archive is extracted first
                 crate::archive_view::look_send(path, size, false);
                 crate::folder_view::QUICK_LOOK_OPEN.store(true, Ordering::Relaxed);
+                // "Opening the preview…" until DirectLook answers: drawn after the short delay, taken away at the longest wait
+                set_look_opening(true, cx);
+                for after in [LOOK_OPENING_DELAY, LOOK_OPENING_MAX] {
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(after).await;
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    })
+                    .detach();
+                }
             }
             (false, None) => {}
         }
@@ -7388,6 +7474,7 @@ impl Render for Workspace {
             ))
             .children(crate::status_center::update_toast(&p, self.picker.is_some()))
             .children(quick_look_layer)
+            .children(look_opening_sign(&p))
             .children(self.palette.clone())
             .children(crate::fluent_menu::current(window, cx))
             .children(crate::prompt::current(window, cx))

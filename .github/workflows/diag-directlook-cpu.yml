@@ -1,0 +1,145 @@
+name: Diag (DirectLook ocioso)
+
+# Mede quanto o directlook.exe gasta de CPU parado, sem prévia aberta, num Windows de verdade (runner do GitHub): CPU do processo e
+# de cada thread (com o nome que o Rust dá a ela) em 60 s, em três casos: sozinho em segundo plano, com o atalho global do Espaço
+# ligado e aberto pelo RenanDock. Depois tira prints do aviso "Abrindo a prévia…" no Files com o DirectLook frio e quente. Só por botão (Actions > Diag > Run workflow), ou quando este arquivo muda. Saída no log e no artefato
+# "diag-directlook".
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/diag-directlook-cpu.yml']
+
+jobs:
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RENANDOCK_CONFIG_DIR: D:\rdcfg
+      RUST_LOG: warn,rf_app::look=debug
+      OUT: D:\diag
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        shell: bash
+        run: cargo build --locked -p rf-app --bin renandock --bin directlook --config 'profile.dev.package."*".opt-level=1'
+
+      - name: Medir
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          New-Item -ItemType Directory -Force $env:OUT, $env:RENANDOCK_CONFIG_DIR | Out-Null
+          $exe = Resolve-Path target\debug\renandock.exe
+          $dl = Resolve-Path target\debug\directlook.exe
+          Add-Type @'
+          using System; using System.Runtime.InteropServices; using System.Collections.Generic;
+          public static class T {
+            [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint a, bool i, uint id);
+            [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+            [DllImport("kernel32.dll")] static extern bool GetThreadTimes(IntPtr h, out long c, out long e, out long k, out long u);
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetThreadDescription(IntPtr h, out IntPtr d);
+            [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
+            // id -> (nome, 100 ns de CPU)
+            public static Dictionary<int, Tuple<string, long>> Snap(System.Diagnostics.Process p) {
+              var o = new Dictionary<int, Tuple<string, long>>();
+              p.Refresh();
+              foreach (System.Diagnostics.ProcessThread t in p.Threads) {
+                IntPtr h = OpenThread(0x0800 | 0x1000, false, (uint)t.Id);
+                if (h == IntPtr.Zero) continue;
+                long c, e, k, u; GetThreadTimes(h, out c, out e, out k, out u);
+                string name = "";
+                IntPtr d; if (GetThreadDescription(h, out d) >= 0 && d != IntPtr.Zero) { name = Marshal.PtrToStringUni(d); LocalFree(d); }
+                CloseHandle(h);
+                o[t.Id] = Tuple.Create(name, k + u);
+              }
+              return o;
+            }
+          }
+          '@
+
+          function Measure-DL($label, $secs) {
+            $p = Get-Process directlook -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $p) { "[$label] directlook.exe não está rodando" | Tee-Object -Append "$env:OUT\cpu.txt"; return }
+            $a = [T]::Snap($p); $cpu0 = $p.TotalProcessorTime; $t0 = Get-Date
+            Start-Sleep $secs
+            $b = [T]::Snap($p); $p.Refresh(); $cpu1 = $p.TotalProcessorTime; $el = ((Get-Date) - $t0).TotalSeconds
+            $ms = ($cpu1 - $cpu0).TotalMilliseconds
+            "[$label] processo: $([math]::Round($ms)) ms de CPU em $([math]::Round($el)) s ($([math]::Round(100 * $ms / 1000 / $el / [Environment]::ProcessorCount, 3)) % da máquina), $($b.Count) threads, memória $([math]::Round($p.WorkingSet64 / 1MB)) MB" | Tee-Object -Append "$env:OUT\cpu.txt"
+            $rows = foreach ($id in $b.Keys) {
+              $before = if ($a.ContainsKey($id)) { $a[$id].Item2 } else { 0 }
+              [pscustomobject]@{ id = $id; nome = $b[$id].Item1; ms = [math]::Round(($b[$id].Item2 - $before) / 10000, 1) }
+            }
+            $rows | Sort-Object ms -Descending | Select-Object -First 12 | Format-Table -AutoSize | Out-String | Tee-Object -Append "$env:OUT\cpu.txt"
+          }
+          function Stop-DL { Get-Process directlook -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2 }
+
+          # 1) sozinho, em segundo plano (o que o RenanDock faz ao abrir), atalho global desligado
+          'look_system_wide = false' | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\directlook.toml"
+          Start-Process $dl -ArgumentList '--background' -RedirectStandardError "$env:OUT\dl-1.log"
+          Start-Sleep 25
+          Measure-DL '1 sozinho, atalho desligado' 60
+          Stop-DL
+
+          # 2) atalho global do Espaço ligado (gancho de teclado do sistema)
+          'look_system_wide = true' | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\directlook.toml"
+          Start-Process $dl -ArgumentList '--background' -RedirectStandardError "$env:OUT\dl-2.log"
+          Start-Sleep 25
+          Measure-DL '2 atalho global ligado' 60
+          Stop-DL
+
+          # 3) aberto pelo RenanDock (pré-aquecimento), com o RenanDock em segundo plano
+          'look_system_wide = false' | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\directlook.toml"
+          @"
+          run_in_background = true
+          directlook_enabled = true
+          "@ | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\settings.toml"
+          $r = Start-Process $exe -PassThru -RedirectStandardError "$env:OUT\renandock.log"
+          Start-Sleep 30
+          Measure-DL '3 aberto pelo RenanDock' 60
+          Stop-Process -Id $r.Id -Force -ErrorAction SilentlyContinue
+          Stop-DL
+          Get-Content "$env:OUT\cpu.txt"
+
+          # 4) prints: Espaço no Files com o DirectLook frio (como depois de sair por ócio) mostra "Abrindo a prévia…" até a janela abrir
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("$env:OUT\$name.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose(); "shot $name"
+          }
+          New-Item -ItemType Directory -Force D:\look | Out-Null
+          $img = New-Object System.Drawing.Bitmap 4000, 3000
+          $gi = [System.Drawing.Graphics]::FromImage($img); $gi.Clear([System.Drawing.Color]::SteelBlue); $gi.Dispose()
+          $img.Save('D:\look\foto.png', [System.Drawing.Imaging.ImageFormat]::Png); $img.Dispose()
+          @"
+          language = "pt-BR"
+          directlook_enabled = true
+          "@ | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\settings.toml"
+          $r = Start-Process $exe -ArgumentList '/select,D:\look\foto.png' -PassThru -RedirectStandardError "$env:OUT\renandock-look.log"
+          Start-Sleep 20
+          Stop-DL
+          Shot '20-files-antes-do-espaco'
+          $w = New-Object -ComObject WScript.Shell
+          $w.AppActivate($r.Id) | Out-Null; Start-Sleep -Milliseconds 500
+          $w.SendKeys(' ')
+          Start-Sleep -Milliseconds 300; Shot '21-espaco-300ms'
+          Start-Sleep -Milliseconds 500; Shot '22-espaco-800ms'
+          Start-Sleep 4; Shot '23-espaco-5s'
+          "directlook rodando depois do Espaço: $([bool](Get-Process directlook -ErrorAction SilentlyContinue))"
+          # DirectLook já quente: o aviso não deve aparecer
+          $w.SendKeys(' '); Start-Sleep 2
+          $w.AppActivate($r.Id) | Out-Null; Start-Sleep -Milliseconds 300
+          $w.SendKeys(' '); Start-Sleep -Milliseconds 300; Shot '24-quente-300ms'
+          Stop-Process -Id $r.Id -Force -ErrorAction SilentlyContinue
+          Stop-DL
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diag-directlook
+          path: D:\diag

@@ -2529,6 +2529,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Dock'un üstünde, ortada", "Above the dock, in the middle"),
     ("Sağ alt köşe", "Bottom right corner"),
     ("Sağ üst köşe", "Top right corner"),
+    ("Önizleme açılıyor…", "Opening the preview…"),
     ("BİLDİRİMLER", "NOTIFICATIONS"),
     ("UYGULAMALAR", "APPS"),
     ("Dock'un zili ve bildirimler için kendi pop-up'ları: ne zaman görünecekleri, ne kadar kalacakları, boyutları ve renkleri, uygulamaya göre kurallar.", "The dock's bell and its own pop-ups for notifications: when they show, how long they stay, their size and colours, and rules per app."),
