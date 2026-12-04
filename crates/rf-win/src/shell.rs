@@ -404,6 +404,134 @@ pub fn open_with_dialog(owner: windows::Win32::Foundation::HWND, path: &Path) ->
     Ok(())
 }
 
+/// Ordinal of `RunFileDlg` in `shell32.dll` (Windows' native Run dialog, with its `RunMRU` history).
+///
+/// WHY (issue 1075): launching `shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}` returns success (> 32) and silently opens
+/// nothing when Explorer is not running as the shell (no `Shell_TrayWnd`). Calling `RunFileDlg` directly from `shell32.dll`
+/// opens the native Run dialog without Explorer and without spawning `rundll32.exe` (and uses the full 6-argument ABI cleanly
+/// on both x64 and ARM64).
+const RUN_FILE_DLG_ORDINAL: usize = 61;
+
+type RunFileDlgFn = unsafe extern "system" fn(
+    windows::Win32::Foundation::HWND,
+    windows::Win32::UI::WindowsAndMessaging::HICON,
+    PCWSTR,
+    PCWSTR,
+    PCWSTR,
+    u32,
+);
+
+static RUN_DLG_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static RUN_DLG_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+thread_local! {
+    static RUN_TIMER_TICKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+fn resolve_run_file_dlg() -> Option<RunFileDlgFn> {
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+    use windows::core::{PCSTR, w};
+    unsafe {
+        let hmod = GetModuleHandleW(w!("shell32.dll")).or_else(|_| LoadLibraryW(w!("shell32.dll"))).ok()?;
+        let proc = GetProcAddress(hmod, PCSTR(RUN_FILE_DLG_ORDINAL as *const u8))?;
+        Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, RunFileDlgFn>(proc))
+    }
+}
+
+/// Opens Windows' native Run dialog on a dedicated STA thread so the interface thread never waits (issue 1075).
+/// If a Run dialog opened by this process is already open, brings it to the front instead of stacking a second one.
+/// Returns `false` when `RunFileDlg` cannot be resolved or its thread cannot be started so the caller can fall back.
+pub fn open_run_dialog() -> bool {
+    use std::sync::atomic::Ordering;
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::System::Com::CoUninitialize;
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::WindowsAndMessaging::{EnumThreadWindows, GetClassNameW, HICON, IsWindowVisible, KillTimer, SetTimer};
+    use windows::core::BOOL;
+
+    let existing = RUN_DLG_HWND.load(Ordering::Acquire);
+    if existing != 0 && crate::window::exists(existing) {
+        let _ = std::thread::Builder::new().name("rf-run-focus".into()).spawn(move || {
+            crate::window::bring_to_front_quietly(existing);
+        });
+        return true;
+    }
+    let Some(run_file_dlg) = resolve_run_file_dlg() else {
+        return false;
+    };
+    if RUN_DLG_OPEN.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+        return true;
+    }
+
+    unsafe extern "system" fn find_run_dialog(hwnd: HWND, lp: LPARAM) -> BOOL {
+        unsafe {
+            if !IsWindowVisible(hwnd).as_bool() {
+                return BOOL(1);
+            }
+            let mut buf = [0u16; 16];
+            let n = GetClassNameW(hwnd, &mut buf) as usize;
+            // Standard Win32 dialog class `#32770`
+            if n == 6 && buf[..6] == [b'#' as u16, b'3' as u16, b'2' as u16, b'7' as u16, b'7' as u16, b'0' as u16] {
+                *(lp.0 as *mut isize) = hwnd.0 as isize;
+                return BOOL(0);
+            }
+            BOOL(1)
+        }
+    }
+
+    // Runs inside RunFileDlg's own modal message loop to record its HWND and bring it in front of the active app.
+    unsafe extern "system" fn bring_run_timer(_hwnd: HWND, _msg: u32, id: usize, _time: u32) {
+        let ticks = RUN_TIMER_TICKS.with(|c| {
+            let next = c.get().saturating_add(1);
+            c.set(next);
+            next
+        });
+        let mut found: isize = 0;
+        unsafe {
+            let _ = EnumThreadWindows(GetCurrentThreadId(), Some(find_run_dialog), LPARAM(&mut found as *mut isize as isize));
+            if found != 0 {
+                RUN_DLG_HWND.store(found, Ordering::Release);
+                let _ = KillTimer(None, id);
+                crate::window::bring_to_front_quietly(found);
+            } else if ticks >= 30 {
+                let _ = KillTimer(None, id);
+            }
+        }
+    }
+
+    struct Cleanup {
+        timer_id: usize,
+        com_ok: bool,
+    }
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            if self.timer_id != 0 {
+                let _ = unsafe { KillTimer(None, self.timer_id) };
+            }
+            RUN_DLG_HWND.store(0, Ordering::Release);
+            RUN_DLG_OPEN.store(false, Ordering::Release);
+            if self.com_ok {
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    let spawned = std::thread::Builder::new().name("rf-run-dialog".into()).spawn(move || {
+        let com_ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.is_ok();
+        RUN_TIMER_TICKS.with(|c| c.set(0));
+        let timer_id = unsafe { SetTimer(None, 0, 20, Some(bring_run_timer)) };
+        let _cleanup = Cleanup { timer_id, com_ok };
+        unsafe {
+            run_file_dlg(HWND::default(), HICON::default(), PCWSTR::null(), PCWSTR::null(), PCWSTR::null(), 0);
+        }
+    });
+    if spawned.is_err() {
+        RUN_DLG_OPEN.store(false, Ordering::Release);
+        return false;
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -439,6 +567,12 @@ mod tests {
         // and the programs are named by their full paths
         assert!(super::powershell().is_absolute());
         assert!(super::powershell().ends_with(r"WindowsPowerShell\v1.0\powershell.exe"));
+    }
+
+    /// Issue 1075: shell32.dll exports `RunFileDlg` at ordinal 61 so Win+R can open Windows' Run dialog without Explorer.
+    #[test]
+    fn run_file_dlg_ordinal_is_exported_by_shell32() {
+        assert!(super::resolve_run_file_dlg().is_some());
     }
 }
 
