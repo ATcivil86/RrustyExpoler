@@ -10,7 +10,8 @@
 //! fresh as the last time the panel was open, and the panel says what it saw when it closes ([`Dot::set`]).
 //!
 //! THE FAST PATH (`dock_own_popups`): the same worker, the same signal, but with [`Dot::full`] on it reads the WHOLE list instead of
-//! counting it, paced by [`Pacing::FAST`] (settle 150 ms, at most one read per 250 ms) and hands the app a [`FullRead`]: only the
+//! counting it, paced by [`Pacing::FAST`] (settle 150 ms, at most one read per 250 ms, and a read every 2 s when the folder says nothing:
+//! on some Windows a new notification never touches it) and hands the app a [`FullRead`]: only the
 //! notifications that are new ([`super::fresh`]) plus the program of every notification of the list (for the count, which the app
 //! filters by its rules). One worker rather than a sibling because the folder watch, the pause while the panel is open and the
 //! channel already exist here, and two workers would watch the same folder and read the same list twice.
@@ -143,7 +144,10 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static, on_full: impl Fn(Full
             match msg {
                 Some(Msg::Quit) => break,
                 Some(Msg::Set(c)) => tell(c, &mut last),
-                Some(Msg::Hint) => timer.hint(Instant::now()),
+                Some(Msg::Hint) => {
+                    log::trace!("notifications: the folder changed");
+                    timer.hint(Instant::now());
+                }
                 Some(Msg::Pause(p)) => {
                     timer.set_paused(p, Instant::now());
                     // (while the panel is open nothing is read: what arrives meanwhile is seen in the panel, not announced after)
@@ -177,6 +181,7 @@ pub fn start(callback: impl Fn(DotCount) + Send + 'static, on_full: impl Fn(Full
                                 first_read = true;
                                 Vec::new()
                             };
+                            log::debug!("notifications: full read, access {:?}, {} in the list, {} new", s.access, s.toasts.len(), fresh.len());
                             let apps = s.toasts.iter().map(|t| t.app_id.clone()).collect();
                             on_full(FullRead { access: s.access, apps, fresh });
                         }

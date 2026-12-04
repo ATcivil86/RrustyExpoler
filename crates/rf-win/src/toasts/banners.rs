@@ -109,14 +109,53 @@ impl BannerStore for RegistryStore {
                 return Vec::new();
             }
         };
-        match key.keys() {
-            Ok(it) => it.collect(),
-            Err(e) => {
-                log::warn!("banners: listing the programs failed: {:?}", e.code());
-                Vec::new()
-            }
+        let mut nodes = Vec::new();
+        walk(&key, "", 0, &mut nodes);
+        programs(&nodes)
+    }
+}
+
+/// How deep [`walk`] goes under the settings key: the deepest AUMID seen has four parts
+/// (`{1AC14E77-…}\WindowsPowerShell\v1.0\powershell.exe`).
+const MAX_DEPTH: usize = 8;
+
+/// One key under the settings key, as [`programs`] needs it.
+#[derive(Debug)]
+struct Node {
+    path: String,
+    has_values: bool,
+    has_children: bool,
+}
+
+/// Every key under `key`, depth first. An AUMID with a backslash (a path-shaped one, of a program without its own identity) is not one
+/// key but a chain of them, so the subkeys of the settings key are not the programs by themselves.
+fn walk(key: &windows_registry::Key, prefix: &str, depth: usize, out: &mut Vec<Node>) {
+    let children: Vec<String> = match key.keys() {
+        Ok(it) => it.collect(),
+        Err(e) => {
+            log::warn!("banners: listing the programs failed: {:?}", e.code());
+            Vec::new()
+        }
+    };
+    if !prefix.is_empty() {
+        let has_values = key.values().is_ok_and(|mut v| v.next().is_some());
+        out.push(Node { path: prefix.to_string(), has_values, has_children: !children.is_empty() });
+    }
+    if depth >= MAX_DEPTH {
+        return;
+    }
+    for name in children {
+        if let Ok(child) = key.open(&name) {
+            let path = if prefix.is_empty() { name } else { format!(r"{prefix}\{name}") };
+            walk(&child, &path, depth + 1, out);
         }
     }
+}
+
+/// The programs among the keys: a key with values of its own (Windows writes at least one for each program it knows), or one with
+/// nothing under it. A key with no values that only holds others is a step of a path-shaped AUMID, not a program. Pure.
+fn programs(nodes: &[Node]) -> Vec<String> {
+    nodes.iter().filter(|n| n.has_values || !n.has_children).map(|n| n.path.clone()).collect()
 }
 
 /// One program the dock silenced and what its `ShowBanner` was before (`None`: the value did not exist).
@@ -413,6 +452,24 @@ mod tests {
     use std::cell::RefCell;
     use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicU32, Ordering};
+
+    #[test]
+    fn a_path_shaped_aumid_is_the_whole_chain_not_its_first_step() {
+        let n = |path: &str, has_values, has_children| Node { path: path.into(), has_values, has_children };
+        let ps = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}";
+        let nodes = [
+            n("Windows.SystemToast.StartupApp", true, false),
+            n(ps, false, true),
+            n(&format!(r"{ps}\WindowsPowerShell"), false, true),
+            n(&format!(r"{ps}\WindowsPowerShell\v1.0"), false, true),
+            n(&format!(r"{ps}\WindowsPowerShell\v1.0\powershell.exe"), true, false),
+            n("Empty.Program", false, false),
+        ];
+        assert_eq!(
+            programs(&nodes),
+            vec!["Windows.SystemToast.StartupApp".to_string(), format!(r"{ps}\WindowsPowerShell\v1.0\powershell.exe"), "Empty.Program".into()]
+        );
+    }
 
     #[derive(Default)]
     struct Fake(RefCell<BTreeMap<String, Option<u32>>>);

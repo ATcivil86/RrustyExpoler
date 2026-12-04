@@ -436,6 +436,10 @@ pub const HINT_BURST_CAP: Duration = Duration::from_secs(3);
 pub const FAST_MIN_GAP: Duration = Duration::from_millis(250);
 pub const FAST_SETTLE: Duration = Duration::from_millis(150);
 pub const FAST_BURST_CAP: Duration = Duration::from_millis(500);
+/// The fast path also reads when the folder has said nothing for this long. A new notification does not touch the folder on every
+/// Windows: on Windows Server 2025 (the CI's runner) no change was ever reported, and without this read no pop-up came at all. One
+/// read is 8 to 10 ms, so this costs about half a percent of one core, and only while the dock's pop-ups are on.
+pub const FAST_BACKSTOP: Duration = Duration::from_secs(2);
 
 /// The three times that pace the reads of a burst of changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -443,13 +447,15 @@ pub struct Pacing {
     pub settle: Duration,
     pub min_gap: Duration,
     pub burst_cap: Duration,
+    /// Read anyway when nothing came from the folder for this long since the last read (`None`: only the folder's changes read).
+    pub backstop: Option<Duration>,
 }
 
 impl Pacing {
     /// The dot's: count once per burst, calmly.
-    pub const SLOW: Pacing = Pacing { settle: HINT_SETTLE, min_gap: HINT_MIN_GAP, burst_cap: HINT_BURST_CAP };
+    pub const SLOW: Pacing = Pacing { settle: HINT_SETTLE, min_gap: HINT_MIN_GAP, burst_cap: HINT_BURST_CAP, backstop: None };
     /// The pop-up's: read soon, but never more than 4 times a second.
-    pub const FAST: Pacing = Pacing { settle: FAST_SETTLE, min_gap: FAST_MIN_GAP, burst_cap: FAST_BURST_CAP };
+    pub const FAST: Pacing = Pacing { settle: FAST_SETTLE, min_gap: FAST_MIN_GAP, burst_cap: FAST_BURST_CAP, backstop: Some(FAST_BACKSTOP) };
 }
 
 /// When the read of a burst of changes is made: [`HINT_SETTLE`] after the last change, but not later than [`HINT_BURST_CAP`] after the
@@ -512,9 +518,14 @@ impl HintTimer {
         }
     }
 
-    /// When to read, or `None` when nothing is waiting.
+    /// When to read, or `None` when nothing is waiting. With nothing from the folder, the pace's backstop still asks for a read (not
+    /// while the panel is open: it reads the list itself).
     pub fn due(&self, last_read: Option<Instant>) -> Option<Instant> {
-        self.burst.map(|(first, last)| read_at_with(self.pacing, last_read, first, last))
+        match self.burst {
+            Some((first, last)) => Some(read_at_with(self.pacing, last_read, first, last)),
+            None if self.paused => None,
+            None => self.pacing.backstop.zip(last_read).map(|(b, t)| t + b),
+        }
     }
 
     /// The read was made.
@@ -889,6 +900,20 @@ mod tests {
         t.hint(at(b, 0));
         assert_eq!(t.due(None), Some(at(b, 150)));
         assert_eq!(read_at_with(Pacing::SLOW, None, at(b, 0), at(b, 0)), read_at(None, at(b, 0), at(b, 0)));
+    }
+
+    #[test]
+    fn the_fast_pacing_reads_every_2_s_when_the_folder_says_nothing() {
+        let b = Instant::now();
+        let mut t = HintTimer::default();
+        assert_eq!(t.due(Some(b)), None, "the dot's pace waits for the folder");
+        t.set_pacing(Pacing::FAST);
+        assert_eq!(t.due(Some(b)), Some(at(b, 2_000)), "a folder that never changes still gets a read");
+        assert_eq!(t.due(None), None, "no read yet: the first one is asked for by the worker itself");
+        t.hint(at(b, 100));
+        assert_eq!(t.due(Some(b)), Some(at(b, 250)), "a change is read at its own pace");
+        t.set_paused(true, at(b, 200));
+        assert_eq!(t.due(Some(b)), None, "nothing while the panel is open");
     }
 
     #[test]
