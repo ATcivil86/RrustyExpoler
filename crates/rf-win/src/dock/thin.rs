@@ -127,11 +127,33 @@ impl Squeeze {
         self.grow >= 1.0
     }
 
+    /// This squeeze for a row whose icons at rest are smaller than `ICON_REST` (a screen too narrow for the full row:
+    /// `magnify::fit_rest`): the thin icons are `thin_over_rest` times the rest ones (see [`thin_over_rest`]) instead of
+    /// `THIN_ICON / ICON_REST`, so the thin row, which has room again, does not shrink its icons with the full one.
+    pub fn for_rest(self, thin_over_rest: f32) -> Squeeze {
+        if self.is_full() {
+            return self;
+        }
+        Squeeze { icon: lerp(thin_over_rest, 1.0, self.grow), ..self }
+    }
+
     /// The height of the magnification's bell: it is nothing while the dock is thin ("no magnification bell at rest") and comes in with
     /// the growth.
     pub fn bell(&self, presence: f32) -> f32 {
         presence * self.grow
     }
+}
+
+/// How big the thin icons are next to the rest ones (`(x, width)` of `slots` in a row `width` wide): `THIN_ICON` with the chosen gap,
+/// or less when even that does not fit (`magnify::fit_rest`), over the rest icon. `THIN_ICON / ICON_REST` when the rest icons have
+/// their full size, more when the rest row had to shrink them (the thin row has the room the full one lacked).
+pub fn thin_over_rest(slots: &[Slot], rest: &[(f32, f32)], width: f32) -> f32 {
+    let usual = THIN_ICON / ICON_REST;
+    let Some(r) = slots.iter().zip(rest).find(|(s, _)| **s == Slot::Icon).map(|(_, &(_, w))| w) else { return usual };
+    let icons = slots.iter().filter(|s| **s == Slot::Icon).count();
+    let thin = super::magnify::fit_rest(slots, &vec![THIN_ICON; icons], width);
+    let t = slots.iter().zip(&thin).find(|(s, _)| **s == Slot::Icon).map_or(THIN_ICON, |(_, &(_, w))| w);
+    if r > 0.0 { (t / r).clamp(usual, 1.0) } else { usual }
 }
 
 /// The glass's height in device px: the full one as given (`full_px`, the layout's), and the thin one exactly what the side islands'
@@ -464,6 +486,25 @@ pub fn any_maximized(windows: impl IntoIterator<Item = WinFacts>) -> bool {
 mod tests {
     use super::*;
     use super::super::layout::{self, Widths};
+
+    #[test]
+    fn a_shrunk_rest_row_gets_its_thin_icons_back() {
+        use super::super::magnify::{fit_rest, natural_width};
+        let slots = vec![Slot::Icon; 20];
+        let full = natural_width(&slots, &[ICON_REST; 20]);
+        // room enough: the usual thin icons
+        let rest = fit_rest(&slots, &[ICON_REST; 20], full);
+        assert!((thin_over_rest(&slots, &rest, full) - THIN_ICON / ICON_REST).abs() < 1e-4);
+        // 200 px short: the rest icons shrink, the thin ones stay THIN_ICON (the thin row fits)
+        let rest = fit_rest(&slots, &[ICON_REST; 20], full - 200.0);
+        let ratio = thin_over_rest(&slots, &rest, full - 200.0);
+        assert!((rest[0].1 * ratio - THIN_ICON).abs() < 1e-3, "{} * {ratio}", rest[0].1);
+        let sq = Squeeze::at(0.0).for_rest(ratio);
+        let thin = sq.compact_frame(&super::super::magnify::Frame::at_rest(&rest, full - 200.0), &slots);
+        assert!(thin.spans.iter().all(|&(_, w)| (w - THIN_ICON).abs() < 1e-3));
+        assert!(thin.width <= full - 200.0 + 1e-3);
+        assert_eq!(Squeeze::FULL.for_rest(ratio), Squeeze::FULL);
+    }
 
     fn on(maximized: bool, near: bool, open: bool) -> Inputs {
         Inputs { enabled: true, maximized, near, open }

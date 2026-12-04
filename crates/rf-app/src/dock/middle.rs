@@ -1343,7 +1343,12 @@ impl Render for MiddleIsland {
         let real = vw - ml - mr;
         let rest_width = if real > 0.0 { real.min(self.width()) } else { self.width() };
         let rest = plan::rest_layout(&self.slots, rest_width);
-        let thin_width = rest_width - rf_win::dock::thin::Squeeze::at(0.0).removed_width(&self.slots, &rest);
+        // (the thin row has the room the full one lacked: its icons do not shrink with the rest ones; the side islands and the
+        // separators keep the plain squeeze)
+        let side_sq = sq;
+        let thin_over_rest = rf_win::dock::thin::thin_over_rest(&self.slots, &rest, rest_width);
+        let sq = sq.for_rest(thin_over_rest);
+        let thin_width = rest_width - rf_win::dock::thin::Squeeze::at(0.0).for_rest(thin_over_rest).removed_width(&self.slots, &rest);
         super::thin::set_entry_width(mon, thin_width * env.unit(), cx);
         // (a pressed button holds the sizes it went down with)
         let (pointer, height) = match self.frozen {
@@ -1459,7 +1464,7 @@ impl Render for MiddleIsland {
         let parts = hit::parts(physical_glass, rf_win::dock::layout::px(radius(), scale) as f32, &boxes, (physical_w * scale).round() as i32, (physical_h * scale).round() as i32);
         host::set_middle_frame(mon, &self.glass, physical_glass, parts, cx);
         // side islands that are as tall as the dock (a setting) are as low as it is while it is thin
-        host::set_side_squeeze(mon, &sq, cx);
+        host::set_side_squeeze(mon, &side_sq, cx);
 
         let mut cells: Vec<AnyElement> = Vec::with_capacity(self.items.len());
         // the icon in the hand is drawn last, over the others
@@ -1472,8 +1477,8 @@ impl Render for MiddleIsland {
             let cell = match item {
                 DockItem::Separator => div()
                     .absolute()
-                    .when(!vertical, |d| d.left(u(x)).bottom(u(mb + baseline + (ICON_REST - 36.0) * sq.icon / 2.0)).w(u(w)).h(u(36. * sq.icon)))
-                    .when(vertical, |d| d.top(u(x)).right(u(mb + baseline + (ICON_REST - 36.0) * sq.icon / 2.0)).h(u(w)).w(u(36. * sq.icon)))
+                    .when(!vertical, |d| d.left(u(x)).bottom(u(mb + baseline + (ICON_REST - 36.0) * side_sq.icon / 2.0)).w(u(w)).h(u(36. * side_sq.icon)))
+                    .when(vertical, |d| d.top(u(x)).right(u(mb + baseline + (ICON_REST - 36.0) * side_sq.icon / 2.0)).h(u(w)).w(u(36. * side_sq.icon)))
                     .bg(pal.separator().hsla())
                     .into_any_element(),
                 DockItem::App(_) | DockItem::Place(_) => {
