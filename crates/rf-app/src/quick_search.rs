@@ -1022,8 +1022,12 @@ pub fn toggle(cx: &mut App) {
     match cx.open_window(opts, move |window, cx| {
         let hwnd = crate::look::window::hwnd_of(window);
         rf_win::window::set_dark_mode(hwnd, Palette::for_window(window).dark);
-        if !glassy && crate::theme::cleartype_solid() {
+        if !glassy && (crate::theme::cleartype_solid() || crate::theme::black_popups()) {
             rf_win::window::set_rounded_no_border(hwnd);
+            if crate::theme::black_popups() {
+                // black on black needs an edge: the palette's border (white at 14%) over black
+                rf_win::window::set_border_color(hwnd, 0x0024_2424);
+            }
         }
         crate::glass::keep_out_of_capture(hwnd);
         // summoned from another app: take the keyboard (the hotkey press allows it)

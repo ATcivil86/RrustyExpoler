@@ -826,6 +826,9 @@ pub struct FolderView {
     sortx: sort_ext::SortxState,
     cursor: Option<usize>,
     anchor: Option<usize>,
+    /// The cursor was moved with Ctrl+arrows and no selection change has happened since: the focus outline may rest on an
+    /// unselected item and `cursor_entry()` follows it (see `move_focus`). Cleared by every other selection change.
+    focus_walk: bool,
     pub loading: bool,
     pub error: Option<String>,
     pub load_ms: Option<u128>,
@@ -1025,7 +1028,17 @@ impl FolderView {
             cx.notify();
         })
         .detach();
-        cx.observe_global::<crate::settings::Settings>(|this, cx| {
+        // the default sizes as this view last saw them: a change in Settings reaches the folder already open (issue 878)
+        let mut default_sizes = {
+            let s = cx.global::<crate::settings::Settings>();
+            (s.default_row_size, s.default_grid_size)
+        };
+        cx.observe_global::<crate::settings::Settings>(move |this, cx| {
+            let s = cx.global::<crate::settings::Settings>();
+            let sizes = (s.default_row_size, s.default_grid_size);
+            if sizes != std::mem::replace(&mut default_sizes, sizes) {
+                this.default_sizes_changed(sizes, cx);
+            }
             let s = cx.global::<crate::settings::Settings>();
             let (hidden, system, dot) = (s.show_hidden, s.show_system_files, !s.show_dot_files);
             if (this.filter.show_hidden, this.filter.show_system, this.filter.dot_hidden) != (hidden, system, dot) {
@@ -1125,6 +1138,7 @@ impl FolderView {
             sortx: Default::default(),
             cursor: None,
             anchor: None,
+            focus_walk: false,
             loading: false,
             error: None,
             load_ms: None,
@@ -1898,6 +1912,18 @@ impl FolderView {
     /// network drive or in a WSL distribution, or its watcher could not be started. (FTP is left out: what goes there reads the
     /// server again itself.) The side columns of the columns layout have no watcher at all.
     pub(crate) fn reread_touched(&mut self, touched: &rf_core::touched::Touched, cx: &mut Context<Self>) {
+        // A folder's size covers everything under it, and its parent's change notices say nothing of what happens inside it: after a
+        // deletion or a paste inside a folder of this list, its size stayed as it was until F5 (issue 965). Those folders are
+        // measured again, as F5 does, not forgotten.
+        let stale: Vec<PathBuf> = self.folder_sizes.keys().filter(|d| touched.inside(d)).cloned().collect();
+        if !stale.is_empty() {
+            for d in stale {
+                self.folder_sizes.remove(&d);
+                rf_win::foldersize::shared_cache().invalidate(&d);
+                self.folder_size(d, cx);
+            }
+            cx.notify();
+        }
         let columns = self.column_cache.len();
         self.column_cache.retain(|dir, _| touched.changed(dir).is_none());
         if self.column_cache.len() != columns {
@@ -2096,6 +2122,7 @@ impl FolderView {
             self.selected.clear();
             self.cursor = None;
             self.anchor = None;
+            self.focus_walk = false;
             self.error = None;
             self.load_ms = None;
             self.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -2239,17 +2266,17 @@ impl FolderView {
                 let mut ps: Vec<Arc<std::path::Path>> = Vec::new();
                 for p in paths {
                     let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
-                    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     let kind = if m.is_dir() { rf_core::EntryKind::Dir } else { rf_core::EntryKind::File };
-                    es.push(Entry::new(
-                        &name,
+                    let (entry, parent) = tagged_hit(
+                        &p,
                         kind,
                         m.file_size(),
                         format::filetime_to_unix_ms(m.last_write_time()),
                         format::filetime_to_unix_ms(m.creation_time()),
                         m.file_attributes(),
-                    ));
-                    ps.push(p.parent().unwrap_or(&p).into());
+                    );
+                    es.push(entry);
+                    ps.push(parent);
                 }
                 let n = es.len();
                 let _ = tx.unbounded_send(Msg::Hits(es, ps));
@@ -2348,9 +2375,9 @@ impl FolderView {
                                 t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64)
                             };
                             let kind = if m.is_dir() { rf_core::EntryKind::Dir } else { rf_core::EntryKind::File };
-                            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                            es.push(Entry::new(&name, kind, if m.is_dir() { 0 } else { m.len() }, ms(m.modified()), ms(m.created()), m.file_attributes()));
-                            ps.push(p.parent().unwrap_or(&p).into());
+                            let (entry, parent) = tagged_hit(&p, kind, if m.is_dir() { 0 } else { m.len() }, ms(m.modified()), ms(m.created()), m.file_attributes());
+                            es.push(entry);
+                            ps.push(parent);
                         }
                         let n = es.len();
                         let _ = tx.unbounded_send(Msg::Hits(es, ps));
@@ -2649,6 +2676,7 @@ impl FolderView {
                 }
                 self.cursor = found.first().copied();
                 self.anchor = found.first().copied();
+                self.focus_walk = false;
                 let line = self.scroll_line(found[0]);
                 self.scroll.scroll_to_item(line, ScrollStrategy::Center);
                 cx.notify();
@@ -2838,6 +2866,7 @@ impl FolderView {
             .filter(|(_, e)| selected_names.contains(&e.name))
             .map(|(i, _)| i as u32)
             .collect();
+        self.focus_walk = false;
         if trace_live() {
             log::info!(
                 "live: update of {} entries, relisted in {} ms, applied in {} ms; selected {} of {}, cursor {:?}",
@@ -3052,6 +3081,7 @@ impl FolderView {
         if let Some(c) = self.cursor {
             if c >= self.visible.len() {
                 self.cursor = None;
+                self.focus_walk = false;
             }
         }
     }
@@ -3114,6 +3144,20 @@ impl FolderView {
             s.files_first = l.files_first;
             s.default_group = group;
         });
+    }
+
+    /// Settings › the default row or icon size changed: a folder shown with the defaults (no layout of its own, the layouts not
+    /// shared) takes the new size now, not only when it is opened again (issue 878: "no visible effect").
+    fn default_sizes_changed(&mut self, (row, grid): (u8, u8), cx: &mut Context<Self>) {
+        if cx.global::<crate::settings::Settings>().sync_layout {
+            return;
+        }
+        let Location::Path(p) = self.location().clone() else { return };
+        if crate::layouts::get(&p, cx).is_some() {
+            return;
+        }
+        self.row_size = row.min(ROW_SIZES.len() as u8 - 1);
+        self.grid_size = grid.min(GRID_SIZES.len() as u8 - 1);
     }
 
     /// Per-folder memory: the user changed the view, sort or grouping of this folder.
@@ -3473,6 +3517,7 @@ impl FolderView {
 
     fn select_only(&mut self, vi: usize) {
         self.selected.clear();
+        self.focus_walk = false;
         if let Some(&ei) = self.visible.get(vi) {
             self.selected.insert(ei);
             self.cursor = Some(vi);
@@ -3481,6 +3526,7 @@ impl FolderView {
     }
 
     fn select_range(&mut self, from: usize, to: usize) {
+        self.focus_walk = false;
         self.cursor = Some(select_between(&mut self.selected, &self.visible, from, to));
     }
 
@@ -3499,6 +3545,7 @@ impl FolderView {
             }
         };
         self.cursor = Some(vi);
+        self.focus_walk = false;
         self.reveal_item(vi);
         cx.notify();
     }
@@ -3514,15 +3561,17 @@ impl FolderView {
         self.anchor.or(self.cursor).unwrap_or(if delta >= 0 { 0 } else { last })
     }
 
-    fn move_cursor(&mut self, delta: isize, extend: bool, cx: &mut Context<Self>) {
-        // (the arrow keys are the rename box's while it is open: they moved the selection behind it, issue 464)
-        if self.visible.is_empty() || self.renaming.is_some() {
-            return;
-        }
-        let last = self.visible.len() as isize - 1;
-        let next = match self.cursor {
+    /// The visible index a move of `delta` lands on (the grouped Grid's vertical step included).
+    fn next_index(&mut self, delta: isize) -> Option<usize> {
+        let last = self.visible.len().checked_sub(1)? as isize;
+        Some(match self.cursor {
             None => {
-                if delta >= 0 {
+                // (Home / End come as extreme deltas: with nothing focused yet they still go to the first / last item)
+                if delta == isize::MIN / 2 {
+                    0
+                } else if delta == isize::MAX / 2 {
+                    last
+                } else if delta >= 0 {
                     0
                 } else {
                     last
@@ -3531,14 +3580,36 @@ impl FolderView {
             // (in the grouped Grid a step of a row's width is a step to the row below or above, across group headers)
             Some(c) if self.grid_grouped() && self.grid_cols > 1 && delta.unsigned_abs() == self.grid_cols => self.grid_vertical(c, delta > 0) as isize,
             Some(c) => (c as isize + delta).clamp(0, last),
-        } as usize;
+        } as usize)
+    }
+
+    fn move_cursor(&mut self, delta: isize, extend: bool, cx: &mut Context<Self>) {
+        // (the arrow keys are the rename box's while it is open: they moved the selection behind it, issue 464)
+        if self.visible.is_empty() || self.renaming.is_some() {
+            return;
+        }
+        let Some(next) = self.next_index(delta) else { return };
+        let last = self.visible.len() - 1;
         if extend {
-            let anchor = self.extend_anchor(delta, last as usize);
+            let anchor = self.extend_anchor(delta, last);
             self.anchor = Some(anchor);
             self.select_range(anchor, next);
         } else {
             self.select_only(next);
         }
+        self.reveal_item(next);
+        cx.notify();
+    }
+
+    /// Moves the keyboard focus (the outline) without touching the selection: the Explorer walk with Ctrl+arrows, whose
+    /// items are then marked or unmarked with Ctrl+Space.
+    fn move_focus(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if self.visible.is_empty() || self.renaming.is_some() {
+            return;
+        }
+        let Some(next) = self.next_index(delta) else { return };
+        self.cursor = Some(next);
+        self.focus_walk = true;
         self.reveal_item(next);
         cx.notify();
     }
@@ -3580,6 +3651,16 @@ impl FolderView {
             &ROW_SIZES
         };
         px(sizes[(self.row_size as usize).min(sizes.len() - 1)])
+    }
+
+    /// How many stops the layout panel's size slider shows for the layout on screen: one per size it has
+    /// (Details' row heights, the Tiles grid's steps). Layouts without sizes keep the slider's old five.
+    pub(crate) fn size_stops(mode: ViewMode, style: GridStyle) -> usize {
+        match (mode, style) {
+            (ViewMode::Details, _) => ROW_SIZES.len(),
+            (ViewMode::Grid, GridStyle::Tiles) => GRID_SIZES.len(),
+            _ => 5,
+        }
     }
 
     /// The "Size" slider's position for the current layout (`None`: it has no sizes).
@@ -3978,6 +4059,7 @@ impl FolderView {
         });
         let e = &self.entries[ei as usize];
         let selected = self.selected.contains(&ei);
+        let is_cursor = self.cursor == Some(vi);
         let cat = icons::category(e);
         // (hidden, a cloud file not on this PC, or cut: issue 201)
         let dim = e.is_hidden() || e.is_cloud_placeholder() || (crate::cut_marks::any() && self.path_of(ei).is_some_and(|p| crate::cut_marks::is_cut(&p)));
@@ -4233,6 +4315,8 @@ impl FolderView {
             .when(selected && !renaming_here, |d| d.bg(p.selection).border_1().border_color(p.selection_border))
             .when(selected && renaming_here, |d| d.bg(p.selection).border_1().border_color(transparent_black()))
             .when(!selected, |d| d.border_1().border_color(transparent_black()))
+            // the keyboard focus walked off the selection (Ctrl+arrows): the outline alone
+            .when(is_cursor && !selected && self.focus_walk, |d| d.border_1().border_color(p.selection_border))
             .when(!selected && part.is_none(), |d| d.hover(|s| s.bg(hover)))
             .when(!selected && part.is_some() && self.grid_hover.is_some_and(|(h, _)| h == vi), |d| d.bg(hover))
             .on_mouse_down(
@@ -4364,6 +4448,7 @@ impl FolderView {
             }
             self.cursor = Some(vi);
             self.anchor = Some(vi);
+            self.focus_walk = false;
             self.reveal_item(vi);
         } else if !self.selected.contains(&ei) {
             self.select_only(vi);
@@ -4371,6 +4456,7 @@ impl FolderView {
         } else {
             // Clicking inside an existing multi-selection keeps it (so it can be dragged).
             self.cursor = Some(vi);
+            self.focus_walk = false;
             self.reveal_item(vi);
             if self.selected.len() > 1 {
                 on_release = Release::SelectOnly;
@@ -4889,6 +4975,7 @@ impl FolderView {
             }
         }
         self.selected = sel;
+        self.focus_walk = false;
         cx.notify();
     }
 
@@ -4940,6 +5027,25 @@ impl FolderView {
         let m = &ev.keystroke.modifiers;
         // Ctrl+Alt together is AltGr on Windows (Turkish Q: AltGr+ı = i, AltGr+Q = @): that is text
         let altgr = m.control && m.alt;
+        // Ctrl+arrows walk the focus without touching the selection (the Explorer way); Ctrl+Space is ToggleSelection's.
+        if self.view_mode != ViewMode::Columns && m.control && !m.alt && !m.platform && self.renaming.is_none() {
+            let delta = match ev.keystroke.key.as_str() {
+                "down" => Some(self.row_step()),
+                "up" => Some(-self.row_step()),
+                "left" if self.view_mode == ViewMode::Grid => Some(-self.side_step()),
+                "right" if self.view_mode == ViewMode::Grid => Some(self.side_step()),
+                "home" => Some(isize::MIN / 2),
+                "end" => Some(isize::MAX / 2),
+                "pagedown" => Some(PAGE_STEP),
+                "pageup" => Some(-PAGE_STEP),
+                _ => None,
+            };
+            if let Some(delta) = delta {
+                self.move_focus(delta, cx);
+                cx.stop_propagation();
+                return;
+            }
+        }
         if ((m.control || m.alt) && !altgr) || m.platform || self.renaming.is_some() {
             return;
         }
@@ -5322,11 +5428,13 @@ impl FolderView {
         &self.entries[ei as usize]
     }
 
-    /// Entry under the keyboard cursor, or the single selected entry.
+    /// Entry under the keyboard cursor, else the single selected entry.
     pub(crate) fn cursor_entry(&self) -> Option<u32> {
+        // the cursor rests on an unselected item only after a Ctrl+arrow walk (`focus_walk`): keyboard commands (Quick Look
+        // on Space, for one) then act on it; after any other change the cursor only answers when that item is selected
         self.cursor
             .and_then(|c| self.visible.get(c).copied())
-            .filter(|ei| self.selected.contains(ei))
+            .filter(|ei| self.focus_walk || self.selected.contains(ei))
             .or_else(|| (self.selected.len() == 1).then(|| *self.selected.iter().next().unwrap()))
     }
 
@@ -5477,12 +5585,22 @@ impl FolderView {
     /// round for one click.
     fn middle_open(&mut self, vi: usize, shift: bool, cx: &mut Context<Self>) {
         let Some(&ei) = self.visible.get(vi) else { return };
+        let Some(p) = self.path_of(ei) else { return };
+        let front = cx.global::<crate::settings::Settings>().focus_new_tab != shift;
+        let tab = move |p: PathBuf| if front { FolderEvent::OpenInFrontTab(Location::Path(p)) } else { FolderEvent::OpenInBackgroundTab(Location::Path(p)) };
         if self.entries[ei as usize].is_dir() {
-            if let Some(p) = self.path_of(ei) {
-                cx.stop_propagation();
-                let front = cx.global::<crate::settings::Settings>().focus_new_tab != shift;
-                cx.emit(if front { FolderEvent::OpenInFrontTab(Location::Path(p)) } else { FolderEvent::OpenInBackgroundTab(Location::Path(p)) });
-            }
+            cx.stop_propagation();
+            cx.emit(tab(p));
+        } else if is_lnk(&p) {
+            // a shortcut to a folder opens that folder in a tab, as the folder itself would (issue 991); the link is read off the UI thread
+            cx.stop_propagation();
+            cx.spawn(async move |this, cx| {
+                let folder = cx.background_executor().spawn(async move { shortcut_folder(&p) }).await;
+                if let Some(dir) = folder {
+                    let _ = this.update(cx, |_, cx| cx.emit(tab(dir)));
+                }
+            })
+            .detach();
         }
     }
 
@@ -6499,7 +6617,7 @@ impl FolderView {
                 .when(!selected, |d| d.hover(|s| s.bg(if alternating { p.stripe_hover() } else { p.hover })))
                 // the focused one of several: an outline laid over the row, not a border of it, which moved the row's content and its
                 // pill a pixel (issue 276)
-                .when(is_cursor && selected && self.selected.len() > 1, |d| {
+                .when(is_cursor && ((selected && self.selected.len() > 1) || (self.focus_walk && !selected)), |d| {
                     d.child(div().absolute().inset_0().rounded(theme::RADIUS_SM).border_1().border_color(p.selection_border))
                 })
                 .on_mouse_down(
@@ -6752,6 +6870,7 @@ impl FolderView {
                             }
                             if !(ev.modifiers.control || ev.modifiers.shift) && !this.selected.is_empty() {
                                 this.selected.clear();
+                                this.focus_walk = false;
                                 cx.notify();
                             }
                             this.begin_marquee(ev);
@@ -6763,6 +6882,7 @@ impl FolderView {
                             this.hover_pick = None;
                             window.focus(&this.focus, cx);
                             this.selected.clear();
+                            this.focus_walk = false;
                             cx.notify();
                             this.show_context_menu(true, window, cx);
                         }),
@@ -7932,7 +8052,7 @@ const LIST_CELL_CHROME: f32 = 8. + 20. + 8. + 8. + 12.;
 const LIST_MEASURE_MOST: usize = 4000;
 /// Grid sizes (Ctrl+= / Ctrl+-): tile width, row height, thumbnail pixels. A row is high enough for the picture and two whole lines
 /// of the name (see `tile_name_room`).
-pub(crate) const GRID_SIZES: [(f32, f32, u32); 5] = [(76., 102., 64), (92., 114., 80), (124., 150., 128), (172., 204., 192), (236., 276., 272)];
+pub(crate) const GRID_SIZES: [(f32, f32, u32); 8] = [(76., 102., 64), (92., 114., 80), (124., 150., 128), (172., 204., 192), (236., 276., 272), (412., 456., 512), (604., 648., 768), (796., 848., 1024)];
 /// The height of one line of a tile's name. It is set on the label instead of left to the toolkit's default (1.618 of the text size,
 /// 19.4 px): two such lines were higher than the room under the picture, and the second one was cut in half at the tile's edge
 /// with "Compact items" on (a Discord report).
@@ -8230,6 +8350,16 @@ impl Render for FolderView {
                 }
                 ViewMode::Details => {}
             }))
+            .on_action(cx.listener(|this, _: &ExtendLeft, _, cx| {
+                if this.renaming.is_none() && this.view_mode == ViewMode::Grid {
+                    this.move_cursor(-this.side_step(), true, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ExtendRight, _, cx| {
+                if this.renaming.is_none() && this.view_mode == ViewMode::Grid {
+                    this.move_cursor(this.side_step(), true, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &PageDown, _, cx| this.move_cursor(PAGE_STEP, false, cx)))
             .on_action(cx.listener(|this, _: &PageUp, _, cx| this.move_cursor(-PAGE_STEP, false, cx)))
             .on_action(cx.listener(|this, _: &ExtendPageDown, _, cx| this.move_cursor(PAGE_STEP, true, cx)))
@@ -8240,12 +8370,14 @@ impl Render for FolderView {
             .on_action(cx.listener(|this, _: &ExtendLast, _, cx| this.move_cursor(isize::MAX / 2, true, cx)))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
                 this.selected = this.visible.iter().copied().collect();
+                this.focus_walk = false;
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleAllGroups, _, cx| this.toggle_all_groups(cx)))
             .on_action(cx.listener(|this, _: &InvertSelection, _, cx| {
                 let next: HashSet<u32> = this.visible.iter().copied().filter(|i| !this.selected.contains(i)).collect();
                 this.selected = next;
+                this.focus_walk = false;
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleSelection, _, cx| {
@@ -8266,6 +8398,7 @@ impl Render for FolderView {
                     return;
                 }
                 this.selected.clear();
+                this.focus_walk = false;
                 cx.emit(FolderEvent::Escape);
                 cx.notify();
             }))
@@ -8843,6 +8976,65 @@ mod known_kind_tests {
     }
 }
 
+fn tagged_hit(
+    path: &Path,
+    kind: rf_core::EntryKind,
+    size: u64,
+    modified_ms: i64,
+    created_ms: i64,
+    attrs: u32,
+) -> (Entry, Arc<Path>) {
+    use std::path::{Component, Prefix};
+
+    let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+    let parent = path.parent();
+    let mut entry = Entry::new(&name, kind, size, modified_ms, created_ms, attrs);
+    // A UNC root keeps the share name in its prefix. It's only a label: path_of
+    // joins the entry's real name to the stored path, which already includes the share.
+    if parent.is_none()
+        && name.is_empty()
+        && let Some(Component::Prefix(prefix)) = path.components().next()
+        && let Prefix::UNC(_, share) | Prefix::VerbatimUNC(_, share) = prefix.kind()
+        && !share.is_empty()
+    {
+        entry.label = Some(Arc::from(share.to_string_lossy().as_ref()));
+    }
+    (entry, parent.unwrap_or(path).into())
+}
+
+#[cfg(test)]
+mod tagged_hit_tests {
+    use super::{Path, tagged_hit};
+    use rf_core::EntryKind;
+
+    #[test]
+    fn unc_share_roots_show_the_share_without_adding_a_path_component() {
+        for path in [
+            r"\\server\share",
+            r"\\server\share\",
+            r"\\?\UNC\server\share",
+            r"\\?\UNC\server\share\",
+        ] {
+            let path = Path::new(path);
+            let (entry, parent) = tagged_hit(path, EntryKind::Dir, 0, 0, 0, 0);
+            assert_eq!(entry.shown(), "share", "{path:?}");
+            assert!(entry.name.is_empty(), "{path:?}");
+            assert_eq!(parent.as_os_str(), path.as_os_str());
+        }
+    }
+
+    #[test]
+    fn tagged_items_with_a_filename_keep_it() {
+        for (path, name) in [(r"\\server\share\reports", "reports"), (r"D:\reports", "reports")] {
+            let path = Path::new(path);
+            let (entry, parent) = tagged_hit(path, EntryKind::Dir, 0, 0, 0, 0);
+            assert_eq!(entry.shown(), name);
+            assert!(entry.label.is_none());
+            assert_eq!(parent.join(&*entry.name), path);
+        }
+    }
+}
+
 /// Name-index hits to rows: each path is looked up (size, dates, attributes) on 8 threads, 2 000
 /// at a time, and sent in order; paths gone since they were indexed are left out. Returns how
 /// many were sent.
@@ -8970,12 +9162,14 @@ impl FolderView {
     /// Every shown item selected (the toolbar's "…" menu; Ctrl+A does the same through its action).
     pub(crate) fn select_all_items(&mut self, cx: &mut Context<Self>) {
         self.selected = self.visible.iter().copied().collect();
+        self.focus_walk = false;
         cx.notify();
     }
 
     /// Nothing selected; the cursor stays where it is.
     pub(crate) fn select_no_items(&mut self, cx: &mut Context<Self>) {
         self.selected.clear();
+        self.focus_walk = false;
         cx.notify();
     }
 
@@ -8983,13 +9177,15 @@ impl FolderView {
     pub(crate) fn invert_selected_items(&mut self, cx: &mut Context<Self>) {
         let next: HashSet<u32> = self.visible.iter().copied().filter(|i| !self.selected.contains(i)).collect();
         self.selected = next;
+        self.focus_walk = false;
         cx.notify();
     }
 }
 
 /// Use the rendered path, so a refresh during a drag cannot retarget it by shifting row indices.
 fn file_drop_target(row: Stateful<Div>, target: PathBuf, is_dir: bool, p: &Palette) -> Stateful<Div> {
-    if !is_dir && !crate::program_launch::accepts_program(&target) {
+    let program = !is_dir && crate::program_launch::accepts_program(&target);
+    if !is_dir && !program && !crate::program_launch::takes_drops(&target) {
         return row;
     }
     let (color, border) = (p.selection, p.accent);
@@ -9016,8 +9212,10 @@ fn file_drop_target(row: Stateful<Div>, target: PathBuf, is_dir: bool, p: &Palet
         }
         if is_dir {
             crate::workspace::drop_files(paths, target.clone(), cx);
-        } else {
+        } else if program {
             crate::ops::drop_on_program(target.clone(), paths.paths().to_vec(), window, cx);
+        } else {
+            crate::ops::drop_on_handler(target.clone(), paths.paths().to_vec(), window, cx);
         }
     })
 }

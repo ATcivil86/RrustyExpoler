@@ -2514,5 +2514,10 @@
  "2e8c7ea1": "Ikony oblasti oznámení na pravom ostrove sú bližšie k sebe; na rovnaké miesto sa zmestí viac ikon. Platí len pre ikony programov zobrazené na ostrove, nie pre tie na paneli ^ ani pre vlastné indikátory Windows (sieť, zvuk, zabezpečenie).",
  "8b74d71b": "Cloudové priečinky",
  "2716175c": "Cloudové priečinky, ako je OneDrive, sa vyberajú tu: vybraný priečinok dostane vlastný index a nevybraný sa pri prechádzaní jeho disku vynechá.",
- "89ba9e89": "Zobraziť miniatúry aj v rozložení Zoznam"
+ "89ba9e89": "Zobraziť miniatúry aj v rozložení Zoznam",
+ "1c183f80": "Dvojitý panel: priečinky oboch panelov na karte",
+ "7cf1d9e4": "Zobrazovať odznaky, ktoré aplikácie dávajú na svoje tlačidlá na paneli úloh",
+ "85389958": "Počet neprečítaných správ chatu sa napríklad zobrazí na jeho ikone v Docku. Vyžaduje ikony oznamovacej oblasti; aplikácia, ktorá už bežala, zobrazí odznak po reštarte.",
+ "9abb8662": "Karta s dvojitým panelom zobrazuje v názve priečinky oboch panelov, najprv ľavého; časť aktívneho panela je zvýraznená",
+ "551b5dda": "Toto okno je relácia „{name}“: Uložiť ju aktualizuje kartami tohto okna. Ak chcete uložiť novú reláciu, zadajte iný názov."
 }

@@ -882,6 +882,10 @@ pub struct Settings {
     /// In dual pane, each pane shows its own folder's path above it (on): the address bar shows only the active pane's, and to see
     /// where the other one is one had to switch to it (Discussion 732).
     pub dual_pane_paths: bool,
+    /// A dual-pane tab shows both panes' folders in its title, left pane first ("ebooks | Children of Time"), instead of only the
+    /// focused pane's (issue 915). Works together with `tab_shows_path`: then both panes' paths are shown, cut at the end.
+    /// The focused pane's part is highlighted, so the title still tells which pane is active.
+    pub dual_pane_tab_titles: bool,
     /// The share of the tab the first pane takes (the left one, or the upper one when stacked): the divider between the two panes is
     /// dragged (issue 284: "I kept trying to drag the middle divider, but I cannot"). 0.5 is the middle.
     pub dual_pane_split: f32,
@@ -1226,6 +1230,9 @@ pub struct Settings {
     pub dock_hide_places: bool,
     /// A line between the pinned apps and the running ones that are not pinned (off; the same request).
     pub dock_running_divider: bool,
+    /// The badges programs put on their taskbar buttons (a chat's unread count) are shown on their icons in the dock (off; issue 705).
+    /// They come through the tray host (`rf_win::dock::badges`), so only while it runs.
+    pub dock_app_badges: bool,
     /// The dock's springs swing a little past their target and back (off): the icons' growth as the pointer comes in, an icon's
     /// slide into its new place.
     pub dock_lively: bool,
@@ -1460,6 +1467,7 @@ impl Default for Settings {
             dual_pane_new_tabs: false,
             dual_pane_vertical: true,
             dual_pane_paths: true,
+            dual_pane_tab_titles: false,
             dual_pane_split: 0.5,
             menu: MenuPrefs::default(),
             smooth_scroll: true,
@@ -1610,6 +1618,7 @@ impl Default for Settings {
             dock_pins_left: false,
             dock_hide_places: false,
             dock_running_divider: false,
+            dock_app_badges: false,
             dock_lively: false,
             dock_lock_icons: false,
             dock_corner_radius: 24,
@@ -1823,9 +1832,12 @@ pub fn windows_file_explorer_theme() -> bool {
 
 /// Effective light/dark appearance without needing an `App`. Kept in an atomic: rows ask for it on every frame,
 /// and `ThemePref::System` would otherwise read the registry for every row. Icon packs use it to pick a matching variant.
+/// The light / dark the app shows now. One cell for [`effective_dark`] and [`set_effective_dark`]: each had a `static` of its own, so a
+/// change of Windows' appearance was written where nothing read it and the icon caches stayed on the start's.
+static EFFECTIVE_DARK: OnceLock<std::sync::atomic::AtomicBool> = OnceLock::new();
+
 pub fn effective_dark() -> bool {
-    static DARK: OnceLock<std::sync::atomic::AtomicBool> = OnceLock::new();
-    DARK.get_or_init(|| std::sync::atomic::AtomicBool::new(compute_effective_dark())).load(Ordering::Relaxed)
+    EFFECTIVE_DARK.get_or_init(|| std::sync::atomic::AtomicBool::new(compute_effective_dark())).load(Ordering::Relaxed)
 }
 
 fn compute_effective_dark() -> bool {
@@ -1844,8 +1856,7 @@ pub fn system_appearance_changed(dark: bool) {
 }
 
 fn set_effective_dark(dark: bool) {
-    static DARK: OnceLock<std::sync::atomic::AtomicBool> = OnceLock::new();
-    DARK.get_or_init(|| std::sync::atomic::AtomicBool::new(false)).store(dark, Ordering::Relaxed);
+    EFFECTIVE_DARK.get_or_init(|| std::sync::atomic::AtomicBool::new(dark)).store(dark, Ordering::Relaxed);
 }
 
 /// Read without a `Settings` global, for the shared icon cache.
@@ -2113,12 +2124,16 @@ impl Settings {
             PlainDrag::Move => 1,
             PlainDrag::Copy => 2,
         });
-        // (Windows' own menus shown by this process: the classic context menu, issue 211)
-        rf_win::menu_theme::set_wanted(match self.theme {
+        let wanted_dark = match self.theme {
             ThemePref::System => None,
             ThemePref::Light => Some(false),
             ThemePref::Dark | ThemePref::Black => Some(true),
-        });
+        };
+        // (Windows' own menus shown by this process: the classic context menu, issue 211)
+        rf_win::menu_theme::set_wanted(wanted_dark);
+        // every GPUI window's frame and material from its first frame: a light app on a dark Windows opened its menus black and kept
+        // them dark-tinted
+        gpui_windows::set_frame_dark(wanted_dark);
         THEME.store(
             match self.theme {
                 ThemePref::System => 0,
@@ -2163,6 +2178,15 @@ impl Settings {
 
 /// What this process last knew the settings file to hold (see [`Settings::save`]); `None` before the first `load`.
 static BASELINE: crate::settings_merge::BaselineCell = parking_lot::Mutex::new(None);
+
+/// Windows switched between light and dark. With the system's theme the toolkit's widgets (the tooltips' card, menus, inputs) must
+/// follow as our palette does: their colours were set once, by [`apply_component_theme`] at start, and a hover tooltip kept the
+/// old background under the new text (issue 954).
+pub fn follow_system_appearance(cx: &mut App) {
+    if matches!(cx.global::<Settings>().theme, ThemePref::System) {
+        apply_component_theme(cx);
+    }
+}
 
 /// Keeps gpui-component widgets (inputs, menus) in the same light/dark mode as our palette.
 pub fn apply_component_theme(cx: &mut App) {

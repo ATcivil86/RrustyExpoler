@@ -2514,5 +2514,10 @@
  "2e8c7ea1": "Die Infobereichssymbole der rechten Insel stehen enger beieinander; auf gleichem Platz finden mehr Symbole Platz. Gilt nur für die Programmsymbole, die auf der Insel angezeigt werden, nicht für die im ^-Bereich oder die Windows-eigenen Anzeigen (Netzwerk, Ton, Sicherheit).",
  "8b74d71b": "Cloud-Ordner",
  "2716175c": "Cloud-Ordner wie OneDrive werden hier gewählt: Ein gewählter Ordner bekommt einen eigenen Index, ein nicht gewählter wird beim Durchsuchen seines Laufwerks ausgelassen.",
- "89ba9e89": "Miniaturansichten auch im Layout „Liste“ anzeigen"
+ "89ba9e89": "Miniaturansichten auch im Layout „Liste“ anzeigen",
+ "1c183f80": "Geteilte Ansicht: Ordner beider Bereiche im Tab",
+ "7cf1d9e4": "Hinweisbadges von Apps auf ihren Taskleistenschaltflächen anzeigen",
+ "85389958": "Die Zahl ungelesener Nachrichten eines Chats erscheint z. B. auf dessen Symbol im Dock. Erfordert die Infobereichssymbole; eine bereits laufende App zeigt ihr Badge nach einem Neustart.",
+ "9abb8662": "Ein Tab mit geteilter Ansicht zeigt im Titel die Ordner beider Bereiche, links zuerst; der Teil des fokussierten Bereichs wird hervorgehoben",
+ "551b5dda": "Dieses Fenster ist die Sitzung „{name}“: Speichern aktualisiert sie mit den Tabs dieses Fensters. Geben Sie einen anderen Namen ein, um eine neue Sitzung zu speichern."
 }

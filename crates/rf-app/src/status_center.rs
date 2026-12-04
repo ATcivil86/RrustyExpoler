@@ -2555,6 +2555,8 @@ pub fn update_toast(p: &Palette, picker: bool) -> Option<AnyElement> {
                     .border_color(edge)
                     .when(important, |d| d.border_2())
                     .shadow_lg()
+                    // the pointer on the card is not on the row under it: no hover, no hover details from the list behind (user, 2026-12-04)
+                    .occlude()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(Icon::new(sign).size(px(16.)).text_color(edge))
                     .child(

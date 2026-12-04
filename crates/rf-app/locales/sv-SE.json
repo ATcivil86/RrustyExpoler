@@ -2514,5 +2514,10 @@
  "2e8c7ea1": "Ikonerna i meddelandefältet på den högra ön står tätare; fler ikoner ryms på samma yta. Gäller bara programikonerna som visas på ön, inte dem i ^-panelen eller Windows egna indikatorer (nätverk, ljud, säkerhet).",
  "8b74d71b": "Molnmappar",
  "2716175c": "Molnmappar som OneDrive väljs här: en vald mapp får ett eget index, och en som inte är vald hoppas över när enheten genomsöks.",
- "89ba9e89": "Visa miniatyrer även i layouten Lista"
+ "89ba9e89": "Visa miniatyrer även i layouten Lista",
+ "1c183f80": "Dubbel panel: båda panelernas mappar på fliken",
+ "7cf1d9e4": "Visa de märken som appar sätter på sina knappar i aktivitetsfältet",
+ "85389958": "Antalet olästa i en chatt visas till exempel på dess ikon i Dock. Kräver systemfältsikonerna; en app som redan körde visar sitt märke efter omstart.",
+ "9abb8662": "En flik med dubbel panel visar båda panelernas mappar i titeln, vänster panel först; den aktiva panelens del markeras",
+ "551b5dda": "Det här fönstret är sessionen ”{name}”: Spara uppdaterar den med fönstrets flikar. Skriv ett annat namn för att spara en ny session."
 }

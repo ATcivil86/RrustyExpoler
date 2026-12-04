@@ -298,10 +298,10 @@ pub(crate) fn sw(id: &'static str, p: &Palette, on: bool, set: fn(&mut Settings,
 }
 
 /// A button showing the current value; clicking opens the choices in our menu.
-/// The five size steps of the list's rows or of the grid's tiles, by their height in pixels (names like "Medium" read as other
+/// The size steps of the list's rows or of the grid's tiles, by their height in pixels (names like "Medium" read as other
 /// things in some languages: "Orta" had become "Fair"); the default step is marked.
-fn size_steps(px: [f32; 5], default: u8) -> Vec<(u8, String)> {
-    (0..5u8)
+fn size_steps<const N: usize>(px: [f32; N], default: u8) -> Vec<(u8, String)> {
+    (0..N as u8)
         .map(|i| {
             let mut label = format!("{} px", px[i as usize] as u32);
             if i == default {
@@ -1269,6 +1269,13 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         t!("Çift bölmede her bölmenin yolu"),
         Some(t!("Her bölmenin üstünde kendi klasörünün yolu durur; adres çubuğu yalnızca etkin bölmeninkini gösterir")),
         sw("dual-paths", p, s.dual_pane_paths, |s, v| s.dual_pane_paths = v),
+    ));
+    v.push(card(
+        p,
+        L::Columns2,
+        t!("Çift bölmede sekmede iki bölmenin klasörü"),
+        Some(t!("Çift bölmeli sekme başlığında her iki bölmenin klasörünü gösterir (sol bölme önce); etkin bölmenin kısmı vurgulanır")),
+        sw("dual-tab-titles", p, s.dual_pane_tab_titles, |s, v| s.dual_pane_tab_titles = v),
     ));
     v.push(card(
         p,
@@ -4464,10 +4471,16 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
     // behind the row: a light sweeping while checking, a bar filling while downloading, full when done
     let tint = p.accent;
     let layer = match state {
+        // The sweep runs at the display's rate: drawn at the slow redraw's pace it stuttered at about 5 frames a second (user,
+        // 2026-12-04). It asks for frames only while the card is on screen.
         State::Checking => Some(
             glow(tint, 0.22)
                 .w(relative(0.3))
-                .left(relative(-0.3 + 1.3 * sweep(1200)))
+                .with_animation(
+                    "upd-sweep",
+                    Animation::new(std::time::Duration::from_millis(1200)).repeat().with_easing(ease_in_out),
+                    |el, t| el.left(relative(-0.3 + 1.3 * t)),
+                )
                 .into_any_element(),
         ),
         State::Downloading(_, pct) => Some(
@@ -4480,8 +4493,13 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
                 .overflow_hidden()
                 .bg(tint.opacity(0.18))
                 .child(
-                    // a soft highlight running along the filled part
-                    glow(tint, 0.2).w(px(120.)).left(relative(-0.2 + 1.2 * sweep(1000))),
+                    // a soft highlight running along the filled part, at the display's rate: it asks for frames only while the card
+                    // is on screen (a hidden or closed Settings window draws nothing)
+                    glow(tint, 0.2).w(px(120.)).with_animation(
+                        "upd-run",
+                        Animation::new(std::time::Duration::from_millis(1000)).repeat(),
+                        |el, t| el.left(relative(-0.2 + 1.2 * t)),
+                    ),
                 )
                 .into_any_element(),
         ),
@@ -4503,23 +4521,6 @@ fn glow(c: Hsla, alpha: f32) -> Div {
         div().flex_1().h_full().bg(linear_gradient(90., linear_color_stop(c.opacity(from), 0.), linear_color_stop(c.opacity(to), 1.)))
     };
     div().absolute().top_0().bottom_0().flex().child(half(0., alpha)).child(half(alpha, 0.))
-}
-
-/// How far a band of light has travelled (0..1) after `period` milliseconds, read when the card is drawn.
-///
-/// WHY NOT `with_animation(..).repeat()`: a repeating animation asks for a frame at the display's rate for as long as it runs, so
-/// checking for or downloading an update kept a whole core busy (about 50 % here). The card is redrawn a few times a second
-/// meanwhile (`installer::redraw_while_busy`), so the light still moves, at that rate, for next to nothing.
-fn sweep(period_ms: u64) -> f32 {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-    let t = (now % u128::from(period_ms)) as f32 / period_ms as f32;
-    // ease in and out, as the animation did
-    if t < 0.5 {
-        2.0 * t * t
-    } else {
-        let x = -2.0 * t + 2.0;
-        1.0 - x * x / 2.0
-    }
 }
 
 /// "Check for updates": runs off the UI thread and redraws while it checks, and downloads what it finds only while "Download

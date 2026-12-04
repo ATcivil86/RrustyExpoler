@@ -180,10 +180,13 @@ fn start(cx: &mut App) {
     // The bottom edge waits for the dock's word: a hider that starts before the dock has said what its band is would give the whole
     // monitor to maximised windows over the dock and set the work area a second time when the band arrives.
     let band = current_band();
-    // Explorer's own auto-hide too, so that at the next sign-in its taskbar is out of sight before rustyfiles has started
-    // (`rf_win::taskbar_autohide`; a message to Explorer, so off the interface thread)
-    let dir = state_dir.clone();
-    let _ = std::thread::Builder::new().name("taskbar-autohide".into()).spawn(move || rf_win::taskbar_autohide::engage(&dir));
+    // Explorer's own auto-hide is NOT turned on (1.0.7 to 1.0.10 did, so that the taskbar was out of sight at sign-in before
+    // rustyfiles had started). A taskbar that hides itself reserves nothing and slides in and out, and at each of those moves, and
+    // whenever any program's toolbar changes, Explorer computes the work areas anew from its own list, which the room we keep for
+    // the dock is not in: maximised windows went under the dock until the answer's pause was over, and a second monitor's dock was
+    // never given its room (`rf_win::taskbar_autohide` has the measurement). A value those versions turned on is put back first,
+    // before the taskbar is hidden, so that the hide starts from a taskbar that keeps its strip.
+    release_autohide_now();
     let cfg = Config { state_dir, guard_exe: taskbar_hide::guard_next_to_exe(), band_px: band.flatten(), band_known: band.is_some() };
     match TaskbarHider::start_on(cfg, crate::dock::dock_edge(cx)) {
         Ok(hider) => {

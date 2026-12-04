@@ -36,7 +36,7 @@ fn item(p: &Path) -> anyhow::Result<IShellItem> {
     }
 }
 
-fn new_op(flags: u32) -> anyhow::Result<IFileOperation> {
+pub(crate) fn new_op(flags: u32) -> anyhow::Result<IFileOperation> {
     ensure_com();
     let op: IFileOperation = unsafe { CoCreateInstance(&FileOperation, None, CLSCTX_ALL)? };
     unsafe { op.SetOperationFlags(FILEOPERATION_FLAGS(flags))? };
