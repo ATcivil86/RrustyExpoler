@@ -203,11 +203,12 @@ pub fn middle_width_at_rest(icons: usize, separators: usize) -> f32 {
 }
 
 /// Where each slot lies at rest (`(x, width)` in logical px from the island's left edge, padding included) in an island that is
-/// `width` wide: 44 px icons with 10 px gaps, or, on a screen too narrow for that, the gaps and then the icons give way. This is
+/// `width` wide: 44 px icons with the chosen gap, or, on a screen too narrow for that, the icons shrink and the gap stays
+/// (`magnify::fit_rest`). This is
 /// `rf_win::dock::hover::slot_spans` whenever the island has its full width.
 pub fn rest_layout(slots: &[Slot], width: f32) -> Vec<(f32, f32)> {
     let icons = slots.iter().filter(|s| **s == Slot::Icon).count();
-    magnify::fit(slots, &vec![ICON_REST; icons], width)
+    magnify::fit_rest(slots, &vec![ICON_REST; icons], width)
 }
 
 /// One picture of the middle island, in LOGICAL px in the window's own coordinates (the window is bigger than the glass: `margins`
@@ -712,7 +713,7 @@ mod tests {
         // The layout (rest widths, the magnification's frames) decides the width an icon is drawn at; the kept sizes are chosen from the
         // unit and the peak alone. This ties the two together, for every dock size x monitor scale a user can have.
         let slots: Vec<Slot> = vec![Slot::Icon, Slot::Icon, Slot::Separator, Slot::Icon, Slot::Icon, Slot::Icon];
-        let rest = rest_layout(&slots, 5.0 * 54.0 + 20.0);
+        let rest = rest_layout(&slots, middle_width_at_rest(5, 1));
         for unit in [0.85f32, 1.0, 1.1, 1.2, 1.25, 1.4, 1.5, 1.7, 1.75, 2.0, 2.4, 3.0] {
             for strength in [magnify::Strength::Subtle, magnify::Strength::Full] {
                 let sizes = icon_sizes_with_small(unit, strength.peak(), unit);
@@ -722,7 +723,7 @@ mod tests {
                     assert!((pick(w) - w * unit).abs() <= 1.0, "rest at {unit}: drawn {} px, picture {} px, {sizes:?}", w * unit, pick(w));
                 }
                 // under the pointer at the full height of the bell: the icon is as big as it gets, and the top picture is the one
-                let rest_width = 5.0 * 54.0 + 20.0;
+                let rest_width = middle_width_at_rest(5, 1);
                 let centre_of_third = rest[3].0 + rest[3].1 / 2.0;
                 let top = magnify::frame(&slots, &rest, rest_width, centre_of_third, 1.0, strength, 10_000.0);
                 let biggest = top.spans.iter().zip(&slots).filter(|(_, s)| **s == Slot::Icon).map(|(s, _)| s.1).fold(0.0f32, f32::max);

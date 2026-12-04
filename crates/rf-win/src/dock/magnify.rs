@@ -112,6 +112,29 @@ pub fn fit(slots: &[Slot], icon_sizes: &[f32], width: f32) -> Vec<(f32, f32)> {
     out
 }
 
+/// The least size factor the icons at rest shrink to before the gaps give way too (see [`fit_rest`]).
+pub const MIN_REST_SCALE: f32 = 0.5;
+
+/// Where each item lies AT REST in a row `width` wide: like [`fit`], but the gap the user chose (`icon_gap`, Settings > Dock) is kept
+/// and the icons shrink together to fit instead (down to [`MIN_REST_SCALE`]); only below that the gaps give way as in [`fit`]. Until
+/// 2026-12-04 the rest layout used [`fit`] alone, so on a screen too narrow for the row the gaps were squeezed first and every choice
+/// of the gap looked the same.
+pub fn fit_rest(slots: &[Slot], icon_sizes: &[f32], width: f32) -> Vec<(f32, f32)> {
+    let gaps = slots.len().saturating_sub(1);
+    let icon_total: f32 = icon_sizes.iter().sum();
+    if gaps == 0 || icon_total <= 0.0 {
+        return fit(slots, icon_sizes, width);
+    }
+    let separators = slots.iter().filter(|s| **s == Slot::Separator).count();
+    let room = (width - 2.0 * DOCK_PADDING).max(0.0) - separators as f32 * SEPARATOR_WIDTH - gaps as f32 * icon_gap();
+    let k = room / icon_total;
+    if k >= 1.0 {
+        return fit(slots, icon_sizes, width);
+    }
+    let sizes: Vec<f32> = icon_sizes.iter().map(|s| s * k.max(MIN_REST_SCALE)).collect();
+    fit(slots, &sizes, width)
+}
+
 /// One moment of the dock: where every item is and how wide the glass is. Coordinates are logical px along the dock, with 0 at the
 /// REST island's left edge (so `left` is negative while the dock is wider than at rest).
 #[derive(Clone, Debug, PartialEq)]
@@ -635,6 +658,30 @@ mod tests {
         p.leave(20);
         assert_eq!(p.value(20), 0.0);
         assert!(p.at_rest(20));
+    }
+
+    #[test]
+    fn at_rest_a_narrow_row_keeps_the_chosen_gap_and_shrinks_the_icons() {
+        let slots = vec![Slot::Icon, Slot::Icon, Slot::Separator, Slot::Icon, Slot::Icon, Slot::Icon];
+        let sizes = vec![ICON_REST; 5];
+        let w = natural_width(&slots, &sizes);
+        // room enough: exactly `fit`
+        assert_eq!(fit_rest(&slots, &sizes, w), fit(&slots, &sizes, w));
+        // 40 px short: the gaps stay the chosen one, the icons give the 40 px among them, and the row ends at the padding
+        let spans = fit_rest(&slots, &sizes, w - 40.0);
+        for pair in spans.windows(2) {
+            assert!((pair[1].0 - pair[0].0 - pair[0].1 - icon_gap()).abs() < 1e-3, "{spans:?}");
+        }
+        let icons: Vec<f32> = slots.iter().zip(&spans).filter(|(s, _)| **s == Slot::Icon).map(|(_, &(_, w))| w).collect();
+        assert!(icons.iter().all(|&i| (i - (ICON_REST - 8.0)).abs() < 1e-3), "{icons:?}");
+        let (x, last) = *spans.last().unwrap();
+        assert!((x + last - (w - 40.0 - DOCK_PADDING)).abs() < 1e-3);
+        // far too narrow: the icons stop at MIN_REST_SCALE, then the gaps give way as `fit` does, never past the row
+        let tiny = fit_rest(&slots, &sizes, 150.0);
+        assert!(slots.iter().zip(&tiny).filter(|(s, _)| **s == Slot::Icon).all(|(_, &(_, w))| w <= ICON_REST * MIN_REST_SCALE + 1e-3));
+        let (x, last) = *tiny.last().unwrap();
+        assert!(x + last <= 150.0 - DOCK_PADDING + 1e-3, "{tiny:?}");
+        assert!(fit_rest(&[], &[], 100.0).is_empty());
     }
 
     #[test]
