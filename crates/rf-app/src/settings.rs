@@ -1226,6 +1226,9 @@ pub struct Settings {
     /// What the dock does with the notifications of each program, by AUMID (`NotifRule`). A program with no entry follows
     /// [`rule_for`]: Windows' pop-up for the default exceptions (calls, alarms), the dock's pop-up for the rest.
     pub notif_rules: BTreeMap<String, NotifRule>,
+    /// Where the dock's own pop-ups show (`dock::notif_popup_view::PopupPlace`): 0 above the middle of the dock (the default), 1 the
+    /// bottom right corner of the screen, 2 the top right corner.
+    pub dock_popup_place: u8,
     /// The order of the right island's own buttons, as keys ("eject", "security", "network", "volume"); empty: the usual order. A list
     /// that names only some, or names a key this version does not know, is completed (`rf_win::dock::status_order`).
     pub dock_status_order: Vec<String>,
@@ -1639,6 +1642,7 @@ impl Default for Settings {
             dock_own_notifications: true,
             dock_own_popups: false,
             notif_rules: BTreeMap::new(),
+            dock_popup_place: 0,
             dock_status_order: Vec::new(),
             dock_status_hidden: Vec::new(),
             dock_side_tall: false,

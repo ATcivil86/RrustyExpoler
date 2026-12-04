@@ -15327,5 +15327,35 @@
   "key": "Çok geniş",
   "tr": "Çok geniş",
   "en": "Very wide"
+ },
+ {
+  "id": "10645f38",
+  "key": "Pop-up'ların yeri",
+  "tr": "Pop-up'ların yeri",
+  "en": "Where the pop-ups show"
+ },
+ {
+  "id": "4fc63b77",
+  "key": "RenanDock'ın bildirim kartlarının ekranda göründüğü yer.",
+  "tr": "RenanDock'ın bildirim kartlarının ekranda göründüğü yer.",
+  "en": "Where RenanDock's notification cards show on the screen."
+ },
+ {
+  "id": "c21af829",
+  "key": "Dock'un üstünde, ortada",
+  "tr": "Dock'un üstünde, ortada",
+  "en": "Above the dock, in the middle"
+ },
+ {
+  "id": "eeb0353e",
+  "key": "Sağ alt köşe",
+  "tr": "Sağ alt köşe",
+  "en": "Bottom right corner"
+ },
+ {
+  "id": "3fa472c7",
+  "key": "Sağ üst köşe",
+  "tr": "Sağ üst köşe",
+  "en": "Top right corner"
  }
 ]

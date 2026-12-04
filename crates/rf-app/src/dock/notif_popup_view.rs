@@ -102,6 +102,62 @@ pub fn ids_of_app(items: &[Toast], aumid: &str) -> Vec<u32> {
     items.iter().filter(|t| t.app_id.eq_ignore_ascii_case(aumid)).map(|t| t.id).collect()
 }
 
+/// The distance of a corner pop-up from the screen's edges, logical px.
+const EDGE: f32 = 12.0;
+
+/// Where the cards show (`Settings::dock_popup_place`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PopupPlace {
+    /// Above the dock's middle island (beside a vertical dock): the newest card nearest the dock.
+    #[default]
+    Dock,
+    /// The bottom right corner of the dock's monitor, kept off the dock.
+    BottomRight,
+    /// The top right corner: the newest card on top, the older ones under it.
+    TopRight,
+}
+
+impl PopupPlace {
+    /// The setting's number; one this version does not know is the default.
+    pub fn from_setting(v: u8) -> Self {
+        match v {
+            1 => PopupPlace::BottomRight,
+            2 => PopupPlace::TopRight,
+            _ => PopupPlace::Dock,
+        }
+    }
+
+    /// The newest card is the top one and a card comes in from above (else it is the bottom one and comes in from below).
+    fn newest_on_top(self) -> bool {
+        self == PopupPlace::TopRight
+    }
+}
+
+/// The top of the card in slot `i` of `n` (oldest first), logical px inside the window; `shift` is how far it still is from its place
+/// while it comes in or goes. The window keeps [`SHIFT`] of room on the side the newest card comes from.
+fn card_top(place: PopupPlace, i: usize, n: usize, shift: f32) -> f32 {
+    if place.newest_on_top() {
+        SHIFT + (n - 1 - i) as f32 * (CARD_H + GAP) - shift
+    } else {
+        i as f32 * (CARD_H + GAP) + shift
+    }
+}
+
+/// The rectangle (device px) of a pop-up of `size` logical px in a right corner (`top`, else the bottom one) of the monitor's `work`
+/// area, [`EDGE`] from its edges and off the dock's `glass`: a bottom dock's top edge is the lowest it goes, a right (vertical) dock's
+/// left edge the furthest right. Too big for the room, it is narrowed and shortened to it.
+pub fn corner_rect(top: bool, size: (f32, f32), scale: f32, work: Rect, glass: Rect, vertical: bool, dock: f32) -> Rect {
+    use rf_win::dock::layout::px as dpx;
+    let gap = dpx(preview::icon_gap(dock), scale);
+    let edge = dpx(EDGE, scale);
+    let right = if vertical { (glass.left - gap).min(work.right - edge) } else { work.right - edge };
+    let bottom = if vertical { work.bottom - edge } else { (glass.top - gap).min(work.bottom - edge) };
+    let w = dpx(size.0, scale).clamp(1, (right - work.left).max(1));
+    let h = dpx(size.1, scale).clamp(1, (bottom - work.top - edge).max(1));
+    let y = if top { work.top + edge } else { bottom - h };
+    Rect::from_xywh(right - w, y, w, h)
+}
+
 /// The size of the window for `n` cards, logical px.
 pub fn window_size(n: usize) -> (f32, f32) {
     let n = n.max(1) as f32;
@@ -228,12 +284,17 @@ fn place(cx: &mut App) {
     let Some((scale, work, glass)) = popup_win::anchor_basis(cx) else { return };
     let dock = super::host::size_on(super::host::active(cx), cx);
     let size = window_size(count);
-    let rect = if super::host::vertical(cx) {
-        preview::beside_icon((glass.top + glass.bottom) / 2, glass.left, size, scale, dock, work)
-    } else {
-        preview::above_icon((glass.left + glass.right) / 2, glass.top, size, scale, dock, work)
+    let at = cx.try_global::<Settings>().map(|s| PopupPlace::from_setting(s.dock_popup_place)).unwrap_or_default();
+    let vertical = super::host::vertical(cx);
+    let rect = match at {
+        PopupPlace::Dock if vertical => preview::beside_icon((glass.top + glass.bottom) / 2, glass.left, size, scale, dock, work),
+        PopupPlace::Dock => preview::above_icon((glass.left + glass.right) / 2, glass.top, size, scale, dock, work),
+        corner => corner_rect(corner == PopupPlace::TopRight, size, scale, work, glass, vertical, dock),
     };
-    let _ = handle.update(cx, |v, _, _| v.rect = rect);
+    let _ = handle.update(cx, |v, _, _| {
+        v.rect = rect;
+        v.place = at;
+    });
     host_g(cx).shown = true;
     cx.spawn(async move |_| {
         geo::show_at(hwnd, rect);
@@ -283,6 +344,8 @@ pub struct PopupView {
     slots: Vec<Slot>,
     /// The window's place on the screen, device px (to read the pointer against).
     rect: Rect,
+    /// Where the window is, which decides the order of the cards in it.
+    place: PopupPlace,
     /// The pointer is on the window: every card's time is paused.
     paused: bool,
     /// The card whose rule buttons show (the one under the pointer).
@@ -294,7 +357,7 @@ pub struct PopupView {
 
 impl PopupView {
     fn new(cx: &mut Context<Self>) -> Self {
-        PopupView { slots: Vec::new(), rect: Rect::default(), paused: false, hover: None, icons: IconCache::default(), focus: cx.focus_handle(), ticker: None }
+        PopupView { slots: Vec::new(), rect: Rect::default(), place: PopupPlace::default(), paused: false, hover: None, icons: IconCache::default(), focus: cx.focus_handle(), ticker: None }
     }
 
     /// The queue's newest items (at most [`MAX_SHOWN`]) are the cards: new ones come in, ones that are gone fade out.
@@ -529,7 +592,7 @@ impl Render for PopupView {
             // Windows without transparency, 0.55 left them half see-through)
             let opacity = opacity * if old && !hot { OLD_OPACITY } else { 1.0 };
             let width = if old && !hot { CARD_W * OLD_SCALE } else { CARD_W };
-            let top = i as f32 * (CARD_H + GAP) + shift;
+            let top = card_top(self.place, i, self.slots.len(), shift);
             let fraction = (left.as_secs_f32() / LIFETIME.as_secs_f32()).clamp(0.0, 1.0);
             let picture = self.picture(&toast.app_id, &toast.app, placeholder, scale, cx);
             let heading: SharedString = format!("{} · {}", toast.app, (words.tr)("şimdi")).into();
@@ -713,7 +776,42 @@ mod tests {
     #[test]
     fn the_window_is_as_tall_as_its_cards_and_the_room_to_move() {
         assert_eq!(window_size(1), (CARD_W, CARD_H + SHIFT));
+        // (the newest card, the last slot: nearest the dock at the bottom, or on top in the top corner; both fill the window exactly)
+        let (n, h) = (3, window_size(3).1);
+        assert_eq!(card_top(PopupPlace::Dock, n - 1, n, 0.0) + CARD_H + SHIFT, h);
+        assert_eq!(card_top(PopupPlace::Dock, 0, n, 0.0), 0.0);
+        assert_eq!(card_top(PopupPlace::TopRight, n - 1, n, 0.0), SHIFT);
+        assert_eq!(card_top(PopupPlace::TopRight, 0, n, 0.0) + CARD_H, h);
+        // (a card coming in starts SHIFT away from the side it comes from: below at the dock, above in the top corner)
+        assert_eq!(card_top(PopupPlace::Dock, 0, 1, SHIFT), SHIFT);
+        assert_eq!(card_top(PopupPlace::TopRight, 0, 1, SHIFT), 0.0);
         assert_eq!(window_size(3).1, 3.0 * CARD_H + 2.0 * GAP + SHIFT);
         assert_eq!(window_size(0), window_size(1));
+    }
+
+    #[test]
+    fn the_corners_keep_off_the_dock_and_the_edges() {
+        let work = Rect::from_xywh(0, 0, 1920, 1040);
+        let size = window_size(1);
+        let gap = rf_win::dock::layout::px(preview::icon_gap(1.0), 1.0);
+        // a bottom dock: the bottom corner sits above its glass, the top one at the top edge, both EDGE from the right
+        let glass = Rect::from_xywh(700, 980, 520, 56);
+        let b = corner_rect(false, size, 1.0, work, glass, false, 1.0);
+        assert_eq!((b.right, b.bottom), (1920 - 12, 980 - gap));
+        assert_eq!(b.width(), CARD_W as i32);
+        let t = corner_rect(true, size, 1.0, work, glass, false, 1.0);
+        assert_eq!((t.right, t.top), (1920 - 12, 12));
+        assert_eq!(t.height(), b.height());
+        // a dock that reserves its room (its glass under the work area): the work area's own edge is the limit
+        let under = Rect::from_xywh(700, 1046, 520, 30);
+        assert_eq!(corner_rect(false, size, 1.0, work, under, false, 1.0).bottom, 1040 - 12);
+        // a right (vertical) dock: the corners keep to its left
+        let side = Rect::from_xywh(1850, 300, 60, 440);
+        let r = corner_rect(false, size, 1.0, work, side, true, 1.0);
+        assert_eq!((r.right, r.bottom), (1850 - gap, 1040 - 12));
+        // at 150 %: device px
+        assert_eq!(corner_rect(true, size, 1.5, work, glass, false, 1.0).width(), (CARD_W * 1.5).round() as i32);
+        // an unknown number is the default place
+        assert_eq!(PopupPlace::from_setting(9), PopupPlace::Dock);
     }
 }

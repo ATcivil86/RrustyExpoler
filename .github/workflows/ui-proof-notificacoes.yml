@@ -148,6 +148,26 @@ jobs:
           }
           & $probe > "$env:OUT\toasts-probe-depois.txt" 2>&1
 
+          # a posição dos cartões (Configurações > Dock > Posição dos pop-ups): canto inferior direito (1) e superior direito (2)
+          foreach ($pl in 1, 2) {
+            Stop-Dock
+            @"
+          language = "pt-BR"
+          dock_own_notifications = true
+          dock_own_popups = true
+          dock_popup_place = $pl
+          "@ | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\settings.toml"
+            $d = Dock; Start-Sleep 12
+            $base = Windows $d
+            Toast "Canto $pl - 1" 'Primeira'
+            $c = Wait-Card $d $base 10
+            Toast "Canto $pl - 2" 'Segunda'; Start-Sleep -Milliseconds 700
+            Toast "Canto $pl - 3" 'Terceira (a mais nova)'; Start-Sleep -Milliseconds 1500
+            Shot "08-posicao-$pl"
+            "posição $pl, janelas: $(Windows $d)"
+            Start-Sleep 7
+          }
+
           # Configurações > Dock (outro processo, o app principal)
           $s = Start-Process $exe -ArgumentList '--settings=dock' -NoNewWindow -PassThru -RedirectStandardError "$env:OUT\settings.log"
           Start-Sleep 15
