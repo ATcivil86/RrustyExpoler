@@ -148,7 +148,7 @@ jobs:
           }
           & $probe > "$env:OUT\toasts-probe-depois.txt" 2>&1
 
-          # cartões de vidro separados; hover lido contra os cartões no tick, destaque com o canto arredondado
+          # estilo de pop-up aplicado fora do update: sem RefCell already borrowed ao criar o cartão
           # cada notificação sai num cartão de vidro separado, com o vidro das ilhas do dock
           foreach ($pl in 1, 2) {
             Stop-Dock

@@ -440,6 +440,9 @@ pub const FAST_BURST_CAP: Duration = Duration::from_millis(500);
 /// Windows: on Windows Server 2025 (the CI's runner) no change was ever reported, and without this read no pop-up came at all. One
 /// read is 8 to 10 ms, so this costs about half a percent of one core, and only while the dock's pop-ups are on.
 pub const FAST_BACKSTOP: Duration = Duration::from_secs(2);
+/// How often the fast path looks at the database's write-ahead log (`hint::wal_stamp`): one open, one size and time, one close, so
+/// a new notification is read about [`FAST_PROBE`] + [`FAST_SETTLE`] after it was shown instead of up to [`FAST_BACKSTOP`].
+pub const FAST_PROBE: Duration = Duration::from_millis(200);
 
 /// The three times that pace the reads of a burst of changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
