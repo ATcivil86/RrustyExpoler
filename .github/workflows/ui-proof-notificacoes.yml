@@ -149,7 +149,7 @@ jobs:
           & $probe > "$env:OUT\toasts-probe-depois.txt" 2>&1
 
           # a posição dos cartões (Configurações > Dock > Posição dos pop-ups): canto inferior direito (1) e superior direito (2);
-          # as notificações saem num painel só, com o vidro do dock (como a prévia das janelas)
+          # cada notificação sai num cartão de vidro separado, com o vidro das ilhas do dock
           foreach ($pl in 1, 2) {
             Stop-Dock
             @"
