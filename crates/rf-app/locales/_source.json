@@ -15357,5 +15357,107 @@
   "key": "Sağ üst köşe",
   "tr": "Sağ üst köşe",
   "en": "Top right corner"
+ },
+ {
+  "id": "df74412f",
+  "key": "BİLDİRİMLER",
+  "tr": "BİLDİRİMLER",
+  "en": "NOTIFICATIONS"
+ },
+ {
+  "id": "6adc1cd5",
+  "key": "UYGULAMALAR",
+  "tr": "UYGULAMALAR",
+  "en": "APPS"
+ },
+ {
+  "id": "bc1c04ae",
+  "key": "Dock'un zili ve bildirimler için kendi pop-up'ları: ne zaman görünecekleri, ne kadar kalacakları, boyutları ve renkleri, uygulamaya göre kurallar.",
+  "tr": "Dock'un zili ve bildirimler için kendi pop-up'ları: ne zaman görünecekleri, ne kadar kalacakları, boyutları ve renkleri, uygulamaya göre kurallar.",
+  "en": "The dock's bell and its own pop-ups for notifications: when they show, how long they stay, their size and colours, and rules per app."
+ },
+ {
+  "id": "cdec02e6",
+  "key": "Pop-up'ların ekranda kalma süresi",
+  "tr": "Pop-up'ların ekranda kalma süresi",
+  "en": "How long pop-ups stay"
+ },
+ {
+  "id": "83a95584",
+  "key": "Bir kartın kendiliğinden kapanmadan önce ekranda kaldığı süre. İşaretçi bir kartın üstündeyken süre durur.",
+  "tr": "Bir kartın kendiliğinden kapanmadan önce ekranda kaldığı süre. İşaretçi bir kartın üstündeyken süre durur.",
+  "en": "How long a card stays on the screen before it closes by itself. The time stops while the pointer is on a card."
+ },
+ {
+  "id": "ce473a95",
+  "key": "3 saniye",
+  "tr": "3 saniye",
+  "en": "3 seconds"
+ },
+ {
+  "id": "f1ae5a77",
+  "key": "5 saniye",
+  "tr": "5 saniye",
+  "en": "5 seconds"
+ },
+ {
+  "id": "c112e1f6",
+  "key": "8 saniye",
+  "tr": "8 saniye",
+  "en": "8 seconds"
+ },
+ {
+  "id": "c4e6c573",
+  "key": "10 saniye",
+  "tr": "10 saniye",
+  "en": "10 seconds"
+ },
+ {
+  "id": "a9b8d71c",
+  "key": "Ben kapatana kadar",
+  "tr": "Ben kapatana kadar",
+  "en": "Until I close it"
+ },
+ {
+  "id": "a3028ff9",
+  "key": "Pop-up kartlarının boyutu",
+  "tr": "Pop-up kartlarının boyutu",
+  "en": "Pop-up card size"
+ },
+ {
+  "id": "34efe9f5",
+  "key": "Kartın genişliği, yazıları ve simgesi birlikte büyür ya da küçülür.",
+  "tr": "Kartın genişliği, yazıları ve simgesi birlikte büyür ya da küçülür.",
+  "en": "The card's width, text and icon grow or shrink together."
+ },
+ {
+  "id": "098b03ec",
+  "key": "Pop-up kartlarının teması",
+  "tr": "Pop-up kartlarının teması",
+  "en": "Pop-up card theme"
+ },
+ {
+  "id": "f8b71afd",
+  "key": "Cam, adaların camıdır ve tonu arkasındakine uyar. Açık ve koyu, arkasında ne olursa olsun düz bir karttır.",
+  "tr": "Cam, adaların camıdır ve tonu arkasındakine uyar. Açık ve koyu, arkasında ne olursa olsun düz bir karttır.",
+  "en": "Glass is the islands' glass, and its tone follows what is behind it. Light and dark are a solid card, whatever is behind it."
+ },
+ {
+  "id": "4ffecc4c",
+  "key": "Cam",
+  "tr": "Cam",
+  "en": "Glass"
+ },
+ {
+  "id": "d2a8ce90",
+  "key": "Aynı anda en fazla pop-up",
+  "tr": "Aynı anda en fazla pop-up",
+  "en": "Most pop-ups at once"
+ },
+ {
+  "id": "dee81404",
+  "key": "Ekranda üst üste duran en fazla kart sayısı. Daha eskileri zilde kalır.",
+  "tr": "Ekranda üst üste duran en fazla kart sayısı. Daha eskileri zilde kalır.",
+  "en": "The most cards stacked on the screen. Older ones stay in the bell."
  }
 ]

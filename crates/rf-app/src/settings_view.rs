@@ -28,6 +28,7 @@ pub enum Page {
     Appearance,
     Dock,
     Desktop,
+    Notifications,
     Layout,
     Files,
     FileTypes,
@@ -43,11 +44,12 @@ pub enum Page {
     About,
 }
 
-const PAGES: [(Page, L, &str); 17] = [
+const PAGES: [(Page, L, &str); 18] = [
     (Page::General, L::Settings, "Genel"),
     (Page::Appearance, L::Palette, "Görünüm"),
     (Page::Dock, L::PanelBottom, "Dock"),
     (Page::Desktop, L::Monitor, "Masaüstü"),
+    (Page::Notifications, L::Bell, "Bildirimler"),
     (Page::Layout, L::LayoutGrid, "Sayfa düzeni"),
     (Page::Files, L::Folder, "Dosyalar ve klasörler"),
     (Page::FileTypes, L::FileType, "Dosya türleri"),
@@ -225,6 +227,13 @@ fn build_page(page: Page, p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyEle
             crate::dock_page::page(p, s, Some(size))
         }
         Page::Desktop => crate::desktop_page::page(p, s),
+        Page::Notifications => {
+            // the programs the notification rules list (a registry reading in the background, at most every 30 s)
+            if !collecting() {
+                crate::dock::notif_apps_card::poll(cx);
+            }
+            crate::dock_page::notif_page(p, s)
+        }
         Page::Layout => layout(p, s, cx),
         Page::Files => files(p, s, cx),
         Page::FileTypes => crate::open_rules_page::page(p, s),
@@ -5096,6 +5105,31 @@ mod search_tests {
     }
 
     #[test]
+    fn the_notifications_page_has_every_notification_setting_and_the_search_opens_it() {
+        crate::dock_page::while_turkish(|| {
+            let at = |pg: Page| PAGES.iter().position(|x| x.0 == pg).unwrap();
+            assert_eq!(at(Page::Notifications), at(Page::Desktop) + 1, "Bildirimler comes right after Masaüstü");
+            let p = Palette::light();
+            for dock_enabled in [false, true] {
+                let s = Settings { dock_enabled, ..Default::default() };
+                COLLECT.with(|c| *c.borrow_mut() = Some(Vec::new()));
+                COLLECT_AT.with(|a| a.set((Page::Notifications, None)));
+                let _ = crate::dock_page::notif_page(&p, &s);
+                let noted = COLLECT.with(|c| c.borrow_mut().take()).unwrap_or_default();
+                let entries: Vec<_> = crate::dock_page::entries().into_iter().filter(|e| e.section == crate::dock_page::Section::Notifications).collect();
+                for f in ["dock_own_notifications", "dock_own_popups", "dock_popup_place", "dock_popup_secs", "dock_popup_size", "dock_popup_theme", "dock_popup_max"] {
+                    assert!(entries.iter().any(|e| e.field == f), "{f} is on the page");
+                }
+                // (one card per entry, and the card of the programs' rules)
+                assert_eq!(noted.len(), entries.len() + 1);
+                for e in &entries {
+                    assert!(matching(noted.clone(), e.title).iter().any(|f| f.title == e.title && f.page == Page::Notifications), "{} is not found", e.field);
+                }
+            }
+        });
+    }
+
+    #[test]
     fn the_weather_from_position_card_stands_directly_after_the_weather_city_row() {
         crate::dock_page::while_turkish(|| {
             let p = Palette::light();
@@ -5119,12 +5153,12 @@ mod search_tests {
                 for dock_enabled in [false, true] {
                     let s = Settings { dock_enabled, ..Default::default() };
                     let noted = noted_on_the_dock_page(&s, &p);
-                    let entries = crate::dock_page::entries();
+                    // (the notification settings are on a page of their own, see the test after this one)
+                    let entries: Vec<_> = crate::dock_page::entries().into_iter().filter(|e| e.section != crate::dock_page::Section::Notifications).collect();
                     // (the weather-from-position card stands right after the weather city's row, inside the page, and notes its texts too)
                     // (and the card of the right island's own buttons, at the end of the right island's section: one more)
                     // (and the card of what our control centre shows, right under that switch: one more)
-                    // (and the card of the programs' notification rules, right under the dock's pop-ups switch: one more)
-                    let extra = crate::dock::weather_card::cards(&p, &s).len() + 3;
+                    let extra = crate::dock::weather_card::cards(&p, &s).len() + 2;
                     assert_eq!(noted.len(), entries.len() + extra, "one card per entry, none dropped and none twice");
                     assert_eq!(noted.last().map(|f| f.title.as_str()), Some("Durum simgeleri"), "the buttons' card closes the page");
                     for e in &entries {

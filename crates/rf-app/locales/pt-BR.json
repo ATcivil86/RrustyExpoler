@@ -2539,5 +2539,22 @@
  "4fc63b77": "Onde os cartões de notificação do RenanDock aparecem na tela.",
  "c21af829": "Acima do dock, no centro",
  "eeb0353e": "Canto inferior direito",
- "3fa472c7": "Canto superior direito"
+ "3fa472c7": "Canto superior direito",
+ "df74412f": "NOTIFICAÇÕES",
+ "6adc1cd5": "APPS",
+ "bc1c04ae": "O sino do dock e os pop-ups próprios das notificações: quando aparecem, quanto tempo ficam, tamanho e cores, e regras por app.",
+ "cdec02e6": "Tempo dos pop-ups na tela",
+ "83a95584": "Quanto tempo um cartão fica na tela antes de fechar sozinho. O tempo para enquanto o ponteiro está sobre um cartão.",
+ "ce473a95": "3 segundos",
+ "f1ae5a77": "5 segundos",
+ "c112e1f6": "8 segundos",
+ "c4e6c573": "10 segundos",
+ "a9b8d71c": "Até eu fechar",
+ "a3028ff9": "Tamanho dos cartões de pop-up",
+ "34efe9f5": "A largura, os textos e o ícone do cartão crescem ou diminuem juntos.",
+ "098b03ec": "Tema dos cartões de pop-up",
+ "f8b71afd": "Vidro é o vidro das ilhas, com o tom acompanhando o que está atrás. Claro e escuro são um cartão sólido, seja o que for que esteja atrás.",
+ "4ffecc4c": "Vidro",
+ "d2a8ce90": "Máximo de pop-ups ao mesmo tempo",
+ "dee81404": "O número máximo de cartões empilhados na tela. Os mais antigos ficam no sino."
 }

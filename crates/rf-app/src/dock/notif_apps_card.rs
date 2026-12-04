@@ -8,7 +8,7 @@
 //! Start apps, the first time only). The rows are made by [`build_rows`], plain data that is tested without a window.
 //!
 //! A card of its own and not an entry of the Dock page for the reason `status_card.rs` gives: an entry is one control on one field,
-//! and this is a list. The page puts it right under the switch of the dock's own pop-ups.
+//! and this is a list. Settings → Notifications puts it after the pop-ups' own settings.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
@@ -68,10 +68,11 @@ pub fn short_name(aumid: &str) -> String {
 
 /// The rows: the saved rules' programs and the programs seen in the registry, each once (AUMIDs compare without regard to case; the
 /// saved rule's spelling wins), by name (without regard to case; the AUMID breaks a tie), each with the rule that applies to it.
-/// `names` has the friendly names by lower-case AUMID.
+/// `names` has the friendly names by lower-case AUMID. Windows' own system senders the registry lists ([`is_system`]) are left out
+/// unless the user saved a rule for one.
 pub fn build_rows(rules: &BTreeMap<String, NotifRule>, seen: &[String], names: &HashMap<String, String>) -> Vec<AppRow> {
     let mut all: Vec<String> = Vec::new();
-    for a in rules.keys().chain(seen.iter()) {
+    for a in rules.keys().chain(seen.iter().filter(|a| !is_system(a))) {
         if !a.trim().is_empty() && !all.iter().any(|x| x.eq_ignore_ascii_case(a)) {
             all.push(a.clone());
         }
@@ -86,6 +87,12 @@ pub fn build_rows(rules: &BTreeMap<String, NotifRule>, seen: &[String], names: &
         .collect();
     rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.aumid.to_lowercase().cmp(&b.aumid.to_lowercase())));
     rows
+}
+
+/// Windows' own senders of system notices (`Windows.SystemToast.*`: autoplay, startup apps, Bluetooth...): not programs a person
+/// thinks of, so not listed in the card.
+pub fn is_system(aumid: &str) -> bool {
+    aumid.get(..20).is_some_and(|p| p.eq_ignore_ascii_case("Windows.SystemToast."))
 }
 
 // ---------------------------------------------------------------- what the registry and the Start apps said
@@ -264,6 +271,16 @@ mod tests {
         let got: Vec<(&str, &str)> = rows.iter().map(|r| (r.aumid.as_str(), r.name.as_str())).collect();
         // Beta and Zed named by their AUMIDs ("App" for all three...): the tie breaks by AUMID; Alpha has the friendly name Zulu
         assert_eq!(got, [("Beta.App!App", "App"), ("Zed.App!App", "App"), ("Alpha.App!App", "Zulu")]);
+    }
+
+    #[test]
+    fn windows_system_senders_are_left_out_unless_they_have_a_rule() {
+        let seen: Vec<String> = ["Windows.SystemToast.AutoPlay", "windows.systemtoast.StartupApp", "Contoso.App!App"].map(String::from).to_vec();
+        let rows = build_rows(&BTreeMap::new(), &seen, &HashMap::new());
+        assert_eq!(rows.iter().map(|r| r.aumid.as_str()).collect::<Vec<_>>(), ["Contoso.App!App"]);
+        let saved = rules(&[("Windows.SystemToast.AutoPlay", NotifRule::Bell)]);
+        assert_eq!(build_rows(&saved, &seen, &HashMap::new()).len(), 2, "a saved rule keeps it listed");
+        assert!(!is_system("Windows.System"));
     }
 
     #[test]

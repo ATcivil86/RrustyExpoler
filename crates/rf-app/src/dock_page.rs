@@ -30,10 +30,12 @@ pub(crate) enum Section {
     Left,
     Middle,
     Right,
+    /// The bell and the pop-ups: drawn on a page of their own, Settings → Notifications ([`notif_page`]), not on the Dock page.
+    Notifications,
 }
 
 impl Section {
-    pub(crate) const ALL: [Section; 4] = [Section::General, Section::Left, Section::Middle, Section::Right];
+    pub(crate) const ALL: [Section; 5] = [Section::General, Section::Left, Section::Middle, Section::Right, Section::Notifications];
 
     pub(crate) fn title(self) -> &'static str {
         match self {
@@ -41,6 +43,7 @@ impl Section {
             Section::Left => t!("SOL ADA"),
             Section::Middle => t!("ORTA ADA"),
             Section::Right => t!("SAĞ ADA"),
+            Section::Notifications => t!("BİLDİRİMLER"),
         }
     }
 }
@@ -549,7 +552,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "dock-own-notif",
             "dock_own_notifications",
-            Right,
+            Notifications,
             dock,
             L::Bell,
             t!("RenanDock bildirim panelini kullan"),
@@ -559,7 +562,7 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "dock-own-popups",
             "dock_own_popups",
-            Right,
+            Notifications,
             Needs::OwnBell,
             L::Bell,
             t!("RenanDock pop-up'larını kullan, Windows'unkileri sustur"),
@@ -569,12 +572,52 @@ pub(crate) fn entries() -> Vec<Entry> {
         e(
             "dock-popup-place",
             "dock_popup_place",
-            Right,
+            Notifications,
             Needs::OwnBell,
             L::Bell,
             t!("Pop-up'ların yeri"),
             Some(t!("RenanDock'ın bildirim kartlarının ekranda göründüğü yer.")),
             Control::Pick(|s| s.dock_popup_place, |s, v| s.dock_popup_place = v, popup_place_choices),
+        ),
+        e(
+            "dock-popup-secs",
+            "dock_popup_secs",
+            Notifications,
+            Needs::OwnBell,
+            L::Clock,
+            t!("Pop-up'ların ekranda kalma süresi"),
+            Some(t!("Bir kartın kendiliğinden kapanmadan önce ekranda kaldığı süre. İşaretçi bir kartın üstündeyken süre durur.")),
+            Control::Pick(|s| s.dock_popup_secs, |s, v| s.dock_popup_secs = v, popup_secs_choices),
+        ),
+        e(
+            "dock-popup-size",
+            "dock_popup_size",
+            Notifications,
+            Needs::OwnBell,
+            L::Maximize2,
+            t!("Pop-up kartlarının boyutu"),
+            Some(t!("Kartın genişliği, yazıları ve simgesi birlikte büyür ya da küçülür.")),
+            Control::Pick(|s| s.dock_popup_size, |s, v| s.dock_popup_size = v, popup_size_choices),
+        ),
+        e(
+            "dock-popup-theme",
+            "dock_popup_theme",
+            Notifications,
+            Needs::OwnBell,
+            L::Palette,
+            t!("Pop-up kartlarının teması"),
+            Some(t!("Cam, adaların camıdır ve tonu arkasındakine uyar. Açık ve koyu, arkasında ne olursa olsun düz bir karttır.")),
+            Control::Pick(|s| s.dock_popup_theme, |s, v| s.dock_popup_theme = v, popup_theme_choices),
+        ),
+        e(
+            "dock-popup-max",
+            "dock_popup_max",
+            Notifications,
+            Needs::OwnBell,
+            L::LayoutGrid,
+            t!("Aynı anda en fazla pop-up"),
+            Some(t!("Ekranda üst üste duran en fazla kart sayısı. Daha eskileri zilde kalır.")),
+            Control::Pick(|s| s.dock_popup_max, |s, v| s.dock_popup_max = v, popup_max_choices),
         ),
         e(
             "dock-clock-seconds",
@@ -613,6 +656,9 @@ pub(crate) fn page(p: &Palette, s: &Settings, size_slider: Option<AnyElement>) -
     let mut out: Vec<AnyElement> = vec![div().pb_1().text_sm().text_color(p.text_secondary).child(intro()).into_any_element()];
     let mut size_slider = size_slider;
     for (sec, rows) in grouped(&entries()) {
+        if sec == Section::Notifications {
+            continue;
+        }
         out.push(section(p, sec.title()));
         for e in rows {
             let slider = if matches!(e.control, Control::Size(..)) { size_slider.take() } else { None };
@@ -632,18 +678,32 @@ pub(crate) fn page(p: &Palette, s: &Settings, size_slider: Option<AnyElement>) -
                 let live = Needs::DockOn.met(s) && s.dock_own_control_centre;
                 out.push(crate::dock::cc_card::card(p, s, live).into_any_element());
             }
-            // the programs' notification rules: a list, so a card of its own (`dock/notif_apps_card.rs`) right under the switch of the
-            // dock's pop-ups and their place; inert (with its line) while the dock or its own bell is off
-            if e.field == "dock_popup_place" {
-                let live = Needs::OwnBell.met(s);
-                out.push(crate::dock::notif_apps_card::card(p, s, live).when(!live, |d| d.child(note_line(p, Needs::OwnBell.reason(), false))).into_any_element());
-            }
             // the right island's own buttons, their order and which are shown: a list, so a card of its own (`dock/status_card.rs`) at
             // the end of the right island's section; dimmed and inert with its line while the Dock is off, like the entries
             if e.field == "dock_clock_seconds" {
                 let live = Needs::DockOn.met(s);
                 out.push(crate::dock::status_card::card(p, s, live).when(!live, |d| d.child(note_line(p, Needs::DockOn.reason(), false))).into_any_element());
             }
+        }
+    }
+    out
+}
+
+/// The intro of Settings → Notifications.
+pub(crate) fn notif_intro() -> &'static str {
+    t!("Dock'un zili ve bildirimler için kendi pop-up'ları: ne zaman görünecekleri, ne kadar kalacakları, boyutları ve renkleri, uygulamaya göre kurallar.")
+}
+
+/// Settings → Notifications: the entries of [`Section::Notifications`], with the programs' rules (`dock/notif_apps_card.rs`) under the
+/// pop-ups' place, as they were on the Dock page.
+pub(crate) fn notif_page(p: &Palette, s: &Settings) -> Vec<AnyElement> {
+    let mut out: Vec<AnyElement> = vec![div().pb_1().text_sm().text_color(p.text_secondary).child(notif_intro()).into_any_element()];
+    for e in entries().into_iter().filter(|e| e.section == Section::Notifications) {
+        out.push(row(p, s, &e, None));
+        if e.field == "dock_popup_max" {
+            let live = Needs::OwnBell.met(s);
+            out.push(section(p, t!("UYGULAMALAR")));
+            out.push(crate::dock::notif_apps_card::card(p, s, live).when(!live, |d| d.child(note_line(p, Needs::OwnBell.reason(), false))).into_any_element());
         }
     }
     out
@@ -715,6 +775,22 @@ fn search_choices() -> Vec<(crate::settings::DockSearch, String)> {
 
 fn popup_place_choices() -> Vec<(u8, String)> {
     vec![(0, t!("Dock'un üstünde, ortada").into()), (1, t!("Sağ alt köşe").into()), (2, t!("Sağ üst köşe").into())]
+}
+
+fn popup_secs_choices() -> Vec<(u8, String)> {
+    vec![(3, t!("3 saniye").into()), (5, t!("5 saniye").into()), (8, t!("8 saniye").into()), (10, t!("10 saniye").into()), (0, t!("Ben kapatana kadar").into())]
+}
+
+fn popup_size_choices() -> Vec<(u8, String)> {
+    vec![(85, t!("Küçük").into()), (100, t!("Orta boy").into()), (120, t!("Büyük").into())]
+}
+
+fn popup_theme_choices() -> Vec<(u8, String)> {
+    vec![(0, t!("Cam").into()), (1, crate::i18n::tx("Açık", "Light").into()), (2, t!("Koyu").into())]
+}
+
+fn popup_max_choices() -> Vec<(u8, String)> {
+    (1..=5).map(|n| (n, n.to_string())).collect()
 }
 
 fn preview_choices() -> Vec<(u8, String)> {
@@ -1003,7 +1079,7 @@ mod tests {
                 assert_eq!(e.needs, Needs::Nothing);
                 assert!(e.needs.met(&off), "the switch that starts the dock must work while the dock is off");
                 assert_eq!(e.state(&off), RowState::Live);
-            } else if e.field == "dock_own_popups" || e.field == "dock_popup_place" {
+            } else if e.section == Section::Notifications && e.field != "dock_own_notifications" {
                 // (the pop-ups need the dock's own bell too: they come from the same reading)
                 assert_eq!(e.needs, Needs::OwnBell);
                 let bell_off = Settings { dock_enabled: true, dock_own_notifications: false, ..Default::default() };
@@ -1089,6 +1165,10 @@ mod tests {
             for (_, l) in apps_where_choices() {
                 assert!(has(&l), "{l}");
             }
+            for (_, l) in popup_secs_choices().into_iter().chain(popup_size_choices()).chain(popup_theme_choices()).chain(popup_place_choices()) {
+                assert!(has(&l), "{l}");
+            }
+            assert!(has(notif_intro()) && has(t!("UYGULAMALAR")));
         });
     }
 
