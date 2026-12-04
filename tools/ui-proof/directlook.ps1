@@ -38,5 +38,34 @@ $w.SendKeys(' '); Start-Sleep 2
 $w.AppActivate($r.Id) | Out-Null; Start-Sleep -Milliseconds 300
 $w.SendKeys(' '); Start-Sleep -Milliseconds 300; Shot '24-quente-300ms'
 Start-Sleep -Milliseconds 700; Shot '25-quente-1s'
+# a janela da prévia quente: existe, está visível, onde, e quem está na frente (o log já mostra que ela abre)
+Add-Type @'
+using System; using System.Runtime.InteropServices; using System.Text; using System.Collections.Generic;
+public static class LW {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  public static List<string> Of(uint want) {
+    var o = new List<string>(); int z = 0;
+    EnumWindows((h, l) => { z++; uint p; GetWindowThreadProcessId(h, out p);
+      if (p == want) { RECT r; GetWindowRect(h, out r); var t = new StringBuilder(200); GetWindowText(h, t, 200);
+        o.Add(string.Format("z={0} hwnd={1} visível={2} minimizada={3} rect={4},{5},{6},{7} título='{8}'", z, h, IsWindowVisible(h), IsIconic(h), r.L, r.T, r.R, r.B, t)); }
+      return true; }, IntPtr.Zero);
+    return o;
+  }
+  public static uint FgPid() { uint p; GetWindowThreadProcessId(GetForegroundWindow(), out p); return p; }
+}
+'@
+$dl = Get-Process directlook -ErrorAction SilentlyContinue | Select-Object -First 1
+"primeiro plano: pid $([LW]::FgPid()) (renandock $($r.Id), directlook $($dl.Id))" | Tee-Object -Append "$env:OUT\janelas.txt"
+if ($dl) { [LW]::Of([uint32]$dl.Id) | Tee-Object -Append "$env:OUT\janelas.txt" }
+"renandock (ordem z para comparar):" | Tee-Object -Append "$env:OUT\janelas.txt"
+[LW]::Of([uint32]$r.Id) | Select-Object -First 3 | Tee-Object -Append "$env:OUT\janelas.txt"
 Stop-Process -Id $r.Id -Force -ErrorAction SilentlyContinue
 Stop-DL

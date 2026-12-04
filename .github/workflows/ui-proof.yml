@@ -133,6 +133,7 @@ jobs:
               c=$(basename "$d"); set -- "$d"*.png; [ -e "$1" ] || continue
               echo; echo "<details open><summary><b>$c</b></summary>"; echo
               for f in "$@"; do n=$(basename "$f"); echo "**${n%.png}**"; echo; echo "![${n%.png}]($base/$c/$n?raw=true)"; echo; done
+              for t in "$d"janelas.txt; do [ -e "$t" ] && { echo '```'; iconv -f UTF-16LE -t UTF-8 "$t" 2>/dev/null || cat "$t"; echo '```'; }; done
               echo "</details>"
             done
           } > comment.md
