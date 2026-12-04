@@ -927,7 +927,7 @@ mod tests {
     use std::collections::HashSet;
 
     // (not `super::*`: the glob of gpui_kit up there brings a `test` of its own that would shadow `#[test]`)
-    use super::{Control, Entry, Needs, RowState, Section, apps_where_choices, city_line, entries, grouped, intro, magnify_choices, search_choices, while_turkish};
+    use super::{Control, Entry, Needs, RowState, Section, apps_where_choices, city_line, notif_intro, popup_place_choices, popup_secs_choices, popup_size_choices, popup_theme_choices, entries, grouped, intro, magnify_choices, search_choices, while_turkish};
     use crate::dock::parts::{self, Part};
     use crate::dock::size_pref::DockSizePref;
     use crate::settings::Settings;
@@ -1168,7 +1168,7 @@ mod tests {
             for (_, l) in popup_secs_choices().into_iter().chain(popup_size_choices()).chain(popup_theme_choices()).chain(popup_place_choices()) {
                 assert!(has(&l), "{l}");
             }
-            assert!(has(notif_intro()) && has(t!("UYGULAMALAR")));
+            assert!(has(notif_intro()) && has("UYGULAMALAR"));
         });
     }
 
