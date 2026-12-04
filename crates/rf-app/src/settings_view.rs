@@ -831,6 +831,11 @@ fn matching(all: Vec<Found>, query: &str) -> Vec<Found> {
         .collect()
 }
 
+thread_local! {
+    /// The last search's results, with its query and the language they were found in.
+    static FOUND: std::cell::RefCell<Option<(String, Lang, Vec<Found>)>> = const { std::cell::RefCell::new(None) };
+}
+
 /// Every setting of every page: the pages are built once with the builders noting their texts.
 fn collect(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Found> {
     COLLECT.with(|c| *c.borrow_mut() = Some(Vec::new()));
@@ -1493,9 +1498,21 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
         crate::ferry::page_seen(window.window_handle(), cx);
     }
     let (title, body): (String, Vec<AnyElement>) = if query.is_empty() {
+        FOUND.with(|f| *f.borrow_mut() = None);
         (page_title(page, page_name(page)), build_page(page, p, &s, cx))
     } else {
-        let found = matching(collect(p, &s, cx), &query);
+        // The results are worked out when the query changes, not on every frame: finding them builds every page, far too slow to do
+        // while the results scroll. (A setting changed elsewhere meanwhile shows in them at the next key.)
+        let lang = crate::i18n::active();
+        let cached = FOUND.with(|f| f.borrow().as_ref().filter(|c| c.0 == query && c.1 == lang).map(|c| c.2.clone()));
+        let found = match cached {
+            Some(found) => found,
+            None => {
+                let found = matching(collect(p, &s, cx), &query);
+                FOUND.with(|f| *f.borrow_mut() = Some((query.clone(), lang, found.clone())));
+                found
+            }
+        };
         let mut rows: Vec<AnyElement> = Vec::new();
         if found.is_empty() {
             rows.push(div().py_4().text_sm().text_color(p.text_secondary).child(t!("Eşleşen ayar yok")).into_any_element());
