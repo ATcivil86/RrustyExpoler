@@ -137,6 +137,9 @@ pub struct MiddleIsland {
     /// Clock of the animation.
     t0: Instant,
     reported: f32,
+    /// Diagnosis of the icon gap setting: the width the island wanted and the gap at the last log line, the window width last logged and
+    /// how many more window widths are logged after a change (a few, not every frame of the thin animation).
+    logged_rest: (f32, f32, f32, u8),
     /// While a mouse button is down on the dock: where the pointer and the bell were when it went down. The icons stand still until it
     /// goes up, so the icon that was pressed is still under the pointer when the press ends and the click is not lost to the bell
     /// moving the icons about (a click is a press and a release on the same icon).
@@ -255,6 +258,7 @@ impl MiddleIsland {
             presence: Presence::new(plan::hover_duration(crate::settings::animations())),
             t0: Instant::now(),
             reported: 0.0,
+            logged_rest: (0.0, 0.0, 0.0, 0),
             frozen: None,
             pressed_ix: None,
             seen_order: Vec::new(),
@@ -386,6 +390,8 @@ impl MiddleIsland {
         self.wanting = wanting;
         let badges_changed = self.take_badges(&items, cx);
         if (attention_changed || badges_changed) && items == self.items {
+            // (a new distance between the icons is told here too: this return comes before the one below)
+            self.report_width(cx);
             cx.notify();
             return;
         }
@@ -443,6 +449,7 @@ impl MiddleIsland {
         if (w - self.reported).abs() <= 0.5 {
             return false;
         }
+        log::info!("dock: middle width {:.1} -> {w:.1} (icon gap {:.1})", self.reported, rf_win::dock::layout::icon_gap());
         self.reported = w;
         self.min_told = None;
         super::host::set_width(self.mon, Kind::Middle, w, cx);
@@ -1339,6 +1346,13 @@ impl Render for MiddleIsland {
         let (vw, vh) = if vertical { (physical_h, physical_w) } else { (physical_w, physical_h) };
         let real = vw - ml - mr;
         let rest_width = if real > 0.0 { real.min(self.width()) } else { self.width() };
+        let (gap_now, wants) = (rf_win::dock::layout::icon_gap(), self.width());
+        let (last_wants, last_gap, last_real, left) = self.logged_rest;
+        let changed = (wants - last_wants).abs() > 0.5 || gap_now != last_gap;
+        if changed || (left > 0 && (real - last_real).abs() > 0.5) {
+            log::info!("dock: middle drawn at {rest_width:.1} (window {real:.1}, wants {wants:.1}, icon gap {gap_now:.1}, thin {})", !sq.is_full());
+            self.logged_rest = (wants, gap_now, real, if changed { 4 } else { left - 1 });
+        }
         let rest = plan::rest_layout(&self.slots, rest_width);
         let thin_width = rest_width - rf_win::dock::thin::Squeeze::at(0.0).removed_width(&self.slots, &rest);
         super::thin::set_entry_width(mon, thin_width * env.unit(), cx);
