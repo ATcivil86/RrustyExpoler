@@ -37,5 +37,6 @@ Start-Sleep 4; Shot '23-espaco-5s'
 $w.SendKeys(' '); Start-Sleep 2
 $w.AppActivate($r.Id) | Out-Null; Start-Sleep -Milliseconds 300
 $w.SendKeys(' '); Start-Sleep -Milliseconds 300; Shot '24-quente-300ms'
+Start-Sleep -Milliseconds 700; Shot '25-quente-1s'
 Stop-Process -Id $r.Id -Force -ErrorAction SilentlyContinue
 Stop-DL
