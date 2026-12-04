@@ -982,7 +982,10 @@ impl Workspace {
                     tab.update(cx, |v, cx| v.set_query(q, cx));
                 }
             }
-            InputEvent::PressEnter { .. } => this.focus_active(window, cx),
+            InputEvent::PressEnter { .. } => {
+                this.focus_active(window, cx);
+                this.with_tab(cx, |v, cx| v.open_filter_selection(cx));
+            }
             _ => {}
         }));
         subs.push(cx.subscribe_in(&search, window, |this, input, ev: &InputEvent, window, cx| {
@@ -2237,6 +2240,14 @@ impl Workspace {
                         .bg(p.hover)
                         .border_1()
                         .border_color(p.border)
+                        // Take vertical arrows before the text input does; keep typing in the filter.
+                        .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+                            let k = &ev.keystroke;
+                            if !k.modifiers.modified() && !k.modifiers.shift && matches!(k.key.as_str(), "up" | "down") {
+                                cx.stop_propagation();
+                                this.with_tab(cx, |v, cx| v.step_filter_selection(k.key == "down", cx));
+                            }
+                        }))
                         .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                             if ev.keystroke.key == "escape" {
                                 this.toggle_filter_bar(window, cx);

@@ -3597,6 +3597,28 @@ impl FolderView {
         self.move_cursor(if forward { 1 } else { -1 }, false, cx);
     }
 
+    /// Vertical arrows in the filter strip use the same row step as the file list, without taking focus from the text.
+    pub(crate) fn step_filter_selection(&mut self, forward: bool, cx: &mut Context<Self>) {
+        if self.visible.is_empty() || self.renaming.is_some() {
+            return;
+        }
+        // Filtering can leave the cursor's old visible index pointing at a different item.
+        if !self.cursor.and_then(|i| self.visible.get(i)).is_some_and(|ei| self.selected.contains(ei)) {
+            self.cursor = self.visible.iter().position(|ei| self.selected.contains(ei));
+        }
+        self.move_cursor(if forward { self.row_step() } else { -self.row_step() }, false, cx);
+    }
+
+    /// Enter in the filter opens a single visible selection; with none it just returns focus to the list.
+    pub(crate) fn open_filter_selection(&mut self, cx: &mut Context<Self>) {
+        if self.renaming.is_some() || self.selected.len() != 1 {
+            return;
+        }
+        if let Some(ei) = self.selected.iter().next().copied().filter(|ei| self.visible.contains(ei)) {
+            self.open_entry(ei, cx);
+        }
+    }
+
     /// Where an extending move starts from (`Home`, `End`, or a Shift step): the item the keyboard is on, else the last one the
     /// anchor held (the selection was cleared with Escape), else the first item for a move down or the last for a move up.
     fn extend_anchor(&self, delta: isize, last: usize) -> usize {
