@@ -358,8 +358,8 @@ fn explorer_taking_the_strip_back_is_answered_a_few_times_and_then_left_alone() 
     // answered after 1, 3 and 7 s (pauses of 2 and 4 s), not every second
     assert_eq!(w.work_sets.len(), first + 3, "{:?}", w.work_sets);
     assert!(w.lines.iter().any(|l| l.contains("too often")));
-    // and a minute later it is answered again
-    w.now += 60_000;
+    // and a few seconds later it is answered again: a maximised window is never under the dock for long
+    w.now += crate::tbctl::THROTTLE_MAX_MS;
     c.work_area_changed(&mut w);
     assert_eq!(work_a(&w), [0, 0, 2560, 1362]);
 }
@@ -895,14 +895,15 @@ fn single_monitor_parked_taskbar_recovers_lost_band_soon_and_then_at_most_once_p
     c.tick(&mut w);
     assert_eq!(work_a(&w), [0, 0, 2560, 1362]);
     assert_eq!(w.work_sets.len(), before + 1);
-    // it keeps taking it every second for ten minutes: the answers come further apart and then once a minute at most
+    // it keeps taking it every second for ten minutes: the answers come further apart and then once every THROTTLE_MAX_MS at most
     for _ in 0..600 {
         w.now += 1_000;
         w.monitors[0].work = A;
         c.tick(&mut w);
     }
     let answers = w.work_sets.len() - before;
-    assert!((10..=16).contains(&answers), "{answers} answers in ten minutes");
+    let most = 600_000 / crate::tbctl::THROTTLE_MAX_MS as usize + 2;
+    assert!((most - 10..=most).contains(&answers), "{answers} answers in ten minutes");
 }
 
 #[test]

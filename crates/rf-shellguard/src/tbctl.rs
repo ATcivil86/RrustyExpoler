@@ -54,6 +54,10 @@ pub const EDGE_RETRY_MS: [u64; 3] = [5_000, 15_000, 60_000];
 /// this it is a single recompute of its own (a panel of the dock opened over a maximised window, a flyout, a theme change) and is
 /// answered at once, with the pauses started over. The tests' fight retakes every second.
 pub const FIGHT_MS: u64 = 1_500;
+/// The longest pause between answers while Explorer keeps taking the work area back. A maximised window lies over the dock for as long
+/// as the pause lasts; a minute was seen on a user's PC (1.0.17, clicking the dock's Wi-Fi, volume and battery buttons), so the cap
+/// trades a short flicker every few seconds in a fight for a dock that is never covered for long.
+pub const THROTTLE_MAX_MS: u64 = 5_000;
 
 /// What the controller needs from the outside. Every method is cheap to fake; the real ones are in `rf-win`.
 pub trait HideWorld {
@@ -204,9 +208,9 @@ impl Controller {
             next_guard_try_ms: 0,
             guard_fault: None,
             guard_confirmed_ms: 0,
-            // Explorer may recompute the work area whenever it likes: give it back at once, then after 2, 4, 8 ... seconds, and at most
-            // once a minute while it keeps taking it.
-            throttle: Backoff::new(2_000, 60_000),
+            // Explorer may recompute the work area whenever it likes: give it back at once, then after 2 and 4 seconds, and at most
+            // every THROTTLE_MAX_MS while it keeps taking it.
+            throttle: Backoff::new(2_000, THROTTLE_MAX_MS),
             held: Vec::new(),
             throttle_said: false,
             last_set_ms: None,
@@ -801,17 +805,28 @@ impl Controller {
         // A retake long after our last set is no fight: the pauses start over and it is answered now. Without this, a dock panel opened
         // every few seconds over a maximised window used up the slots, and the timer's own looks kept the pauses growing to a minute,
         // with the maximised window over the dock all that time.
-        if explorer_reset && let Some(set_at) = self.last_set_ms.take() && now.saturating_sub(set_at) >= FIGHT_MS {
+        let since_set = if explorer_reset { self.last_set_ms.take().map(|t| now.saturating_sub(t)) } else { None };
+        if since_set.is_some_and(|ms| ms >= FIGHT_MS) {
             self.throttle.reset();
         }
+        // What Explorer did and how soon, for telling a fight's cause from the log (only the warnings reach a release build's log).
+        let retake = explorer_reset.then(|| {
+            let took: Vec<_> = changes.iter().map(|c| format!("{} {:?} (ours {:?})", c.id, c.from, c.to)).collect();
+            let since = since_set.map_or("?".to_string(), |ms| ms.to_string());
+            format!("Explorer took the work area back {since} ms after our last set: {}", took.join(", "))
+        });
         if !(band_changed && !explorer_reset) && !self.throttle.allow(now) {
             if !self.throttle_said {
                 self.throttle_said = true;
-                w.warn("taskbar: the work area was set too often lately; left alone");
+                let why = retake.map_or(String::new(), |r| format!(" ({r})"));
+                w.warn(&format!("taskbar: the work area was set too often lately; left alone{why}"));
             }
             return;
         }
         self.throttle_said = false;
+        if let Some(r) = retake {
+            w.warn(&format!("taskbar: {r}; set again"));
+        }
         for c in &changes {
             match w.hold_work_area(c.from, c.to) {
                 Ok(()) => {
