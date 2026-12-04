@@ -1408,10 +1408,11 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
     // In a narrow pane the list of pages is a strip of icons (each with its name as a tip), so that the settings keep a readable
     // width; the title and the search box are the full list's.
     let strip = nav_is_strip(ui(cx).pane_w);
-    // (scrolls: the 13 entries need more than the 420 px the window may be as low as)
-    let mut nav = v_flex().id("settings-nav").w(px(if strip { NAV_STRIP_W } else { NAV_W })).flex_shrink_0().h_full().overflow_y_scroll().px_3().pt_5().gap_0p5();
+    // The title and the search box stay put; only the list of pages under them scrolls (the entries need more than the 420 px the
+    // window may be as low as).
+    let mut nav_head = v_flex().flex_shrink_0();
     if !strip {
-        nav = nav.child(div().px_2().pb_3().text_xl().font_weight(FontWeight::SEMIBOLD).child(t!("Ayarlar"))).child(
+        nav_head = nav_head.child(div().px_2().pb_3().text_xl().font_weight(FontWeight::SEMIBOLD).child(t!("Ayarlar"))).child(
             h_flex()
                 .h(px(32.))
                 .mb_2()
@@ -1426,6 +1427,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                 .child(crate::text_menu::input(&search).appearance(false).cleanable(true)),
         );
     }
+    let mut nav = v_flex().id("settings-nav").flex_1().min_h_0().overflow_y_scroll().gap_0p5();
     // Over glass the selected entry is a lens the engine draws behind the scene (slot 1): no fill and no accent bar, a probe that
     // reports the row's place on every paint instead. The page is only built for the active tab; the workspace names the one pane that
     // owns the lens and takes the lens out when no pane does.
@@ -1483,6 +1485,9 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                 }),
         );
     }
+    // room under the last entry, so that the list does not end against the window's edge
+    nav = nav.child(div().flex_shrink_0().h(px(24.)));
+    let nav = v_flex().w(px(if strip { NAV_STRIP_W } else { NAV_W })).flex_shrink_0().h_full().px_3().pt_5().child(nav_head).child(nav);
     // (Ferry's page on screen shows this PC to everyone while it is: `ferry::page_seen`)
     if query.is_empty() && page == Page::Ferry {
         crate::ferry::page_seen(window.window_handle(), cx);
