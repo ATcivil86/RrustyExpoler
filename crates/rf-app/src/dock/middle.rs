@@ -449,7 +449,7 @@ impl MiddleIsland {
         if (w - self.reported).abs() <= 0.5 {
             return false;
         }
-        log::info!("dock: middle width {:.1} -> {w:.1} (icon gap {:.1})", self.reported, rf_win::dock::layout::icon_gap());
+        log::warn!("dock: middle width {:.1} -> {w:.1} (icon gap {:.1})", self.reported, rf_win::dock::layout::icon_gap());
         self.reported = w;
         self.min_told = None;
         super::host::set_width(self.mon, Kind::Middle, w, cx);
@@ -1350,7 +1350,7 @@ impl Render for MiddleIsland {
         let (last_wants, last_gap, last_real, left) = self.logged_rest;
         let changed = (wants - last_wants).abs() > 0.5 || gap_now != last_gap;
         if changed || (left > 0 && (real - last_real).abs() > 0.5) {
-            log::info!("dock: middle drawn at {rest_width:.1} (window {real:.1}, wants {wants:.1}, icon gap {gap_now:.1}, thin {})", !sq.is_full());
+            log::warn!("dock: middle drawn at {rest_width:.1} (window {real:.1}, wants {wants:.1}, icon gap {gap_now:.1}, thin {})", !sq.is_full());
             self.logged_rest = (wants, gap_now, real, if changed { 4 } else { left - 1 });
         }
         let rest = plan::rest_layout(&self.slots, rest_width);
