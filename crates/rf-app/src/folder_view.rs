@@ -8457,8 +8457,21 @@ impl Render for FolderView {
                     this.begin_rename(window, cx)
                 }
             }))
-            .on_action(cx.listener(|this, _: &NewFolder, _, cx| this.create_new(true, cx)))
-            .on_action(cx.listener(|this, _: &NewTextFile, _, cx| this.create_new(false, cx)))
+            .on_action(cx.listener(|this, _: &NewFolder, _, cx| {
+                // a single-letter shortcut for it (issue 1031): the name box has the letters while it is open
+                if this.renaming.is_some() || this.multi.is_some() {
+                    cx.propagate();
+                } else {
+                    this.create_new(true, cx)
+                }
+            }))
+            .on_action(cx.listener(|this, _: &NewTextFile, _, cx| {
+                if this.renaming.is_some() || this.multi.is_some() {
+                    cx.propagate();
+                } else {
+                    this.create_new(false, cx)
+                }
+            }))
             .on_action(cx.listener(|this, _: &DownloadFromLink, window, cx| this.download_from_link(window, cx)))
             .on_action(cx.listener(|this, _: &CopyPath, _, cx| this.copy_path(cx)))
             .on_action(cx.listener(|this, _: &CopyPathQuoted, _, cx| this.copy_path_with(true, cx)))
