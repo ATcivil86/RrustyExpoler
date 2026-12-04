@@ -126,13 +126,17 @@ fn sync_tray(cx: &App) {
 
 fn handle(msg: Msg, cx: &mut App) {
     match msg {
-        Msg::Show(p, o) => LookManager::show(p, o, cx),
+        Msg::Show(p, o) => {
+            LookManager::show(p, o, cx);
+            tell_shown(cx);
+        }
         Msg::Toggle(p) => {
             if LookManager::is_visible(cx) {
                 LookManager::close(cx);
             } else {
                 super::system::app_source(cx);
                 super::system::show_filtered(p, ShowOpts::default(), cx);
+                tell_shown(cx);
             }
         }
         Msg::Follow(p) => {
@@ -213,6 +217,16 @@ fn idle_from_now(cx: &mut App) {
         });
     })
     .detach();
+}
+
+/// A preview asked by renandock is on the screen: renandock takes away its "opening" sign (see `workspace::LOOK_OPENING`). A filtered-out
+/// file opens nothing: renandock's sign then goes by its own timeout.
+fn tell_shown(cx: &mut App) {
+    if LookManager::is_visible(cx) {
+        std::thread::spawn(|| {
+            let _ = rf_win::single_instance::send_to(&rf_win::single_instance::instance_name(), &ToApp::LookShown.encode());
+        });
+    }
 }
 
 /// directlook.exe

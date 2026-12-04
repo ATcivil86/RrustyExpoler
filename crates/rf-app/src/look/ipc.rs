@@ -87,6 +87,8 @@ impl Msg {
 pub enum ToApp {
     /// Önizleme penceresi kapandı (renandock "açık" bilgisini bırakır).
     LookClosed,
+    /// The preview window is on the screen: renandock takes away its "opening the preview" sign.
+    LookShown,
     /// Ayarlar → DirectLook sayfasını aç.
     OpenSettings,
     /// An arrow key in DirectLook: the list's selection moves to the next (true) or the previous item, and DirectLook shows that.
@@ -97,6 +99,7 @@ impl ToApp {
     pub fn encode(&self) -> String {
         match self {
             ToApp::LookClosed => format!("{TO_APP_PREFIX}closed"),
+            ToApp::LookShown => format!("{TO_APP_PREFIX}shown"),
             ToApp::OpenSettings => format!("{TO_APP_PREFIX}settings"),
             ToApp::Step(true) => format!("{TO_APP_PREFIX}next"),
             ToApp::Step(false) => format!("{TO_APP_PREFIX}prev"),
@@ -106,6 +109,7 @@ impl ToApp {
     pub fn decode(s: &str) -> Option<ToApp> {
         match s.strip_prefix(TO_APP_PREFIX)? {
             "closed" => Some(ToApp::LookClosed),
+            "shown" => Some(ToApp::LookShown),
             "settings" => Some(ToApp::OpenSettings),
             "next" => Some(ToApp::Step(true)),
             "prev" => Some(ToApp::Step(false)),
@@ -176,7 +180,7 @@ mod tests {
 
     #[test]
     fn messages_to_renandock() {
-        for m in [ToApp::LookClosed, ToApp::OpenSettings, ToApp::Step(true), ToApp::Step(false)] {
+        for m in [ToApp::LookClosed, ToApp::LookShown, ToApp::OpenSettings, ToApp::Step(true), ToApp::Step(false)] {
             assert_eq!(ToApp::decode(&m.encode()), Some(m));
         }
         assert_eq!(ToApp::decode(r"C:\Windows"), None);
