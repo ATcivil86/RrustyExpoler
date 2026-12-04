@@ -524,6 +524,9 @@ pub struct MenuPrefs {
     /// "Yazdır" in the first menu for files Windows can print (issue 1125: "a print shop"). Off by default: it is otherwise under
     /// "Show more options", and most people print from the program.
     pub print: bool,
+    /// "Klasöre taşı": the selection into one of this folder's own folders, or into a new one (pull request 1103). Off by default,
+    /// as a new row of the item menu is.
+    pub move_to: bool,
     /// Shell extensions under "Show more options" (off = listed at the bottom of the menu).
     pub shell_submenu: bool,
     /// A program that puts the same command into Windows 11's new menu and into the classic one (NanaZip does) is listed once: with
@@ -565,6 +568,7 @@ impl Default for MenuPrefs {
             terminal: true,
             send_to: true,
             print: false,
+            move_to: false,
             shell_submenu: true,
             prefer_classic_commands: false,
             always_classic: false,

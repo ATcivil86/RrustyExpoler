@@ -1727,7 +1727,7 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         None,
         move || {
             type Set = fn(&mut Settings, bool);
-            let rows: [(&str, bool, Set); 18] = [
+            let rows: [(&str, bool, Set); 19] = [
                 (t!("Yeni sekmede aç"), m.open_in_new_tab, |s, v| s.menu.open_in_new_tab = v),
                 (t!("Yeni sekmede arka planda aç"), m.open_in_background_tab, |s, v| s.menu.open_in_background_tab = v),
                 (t!("Yeni pencerede aç"), m.open_in_new_window, |s, v| s.menu.open_in_new_window = v),
@@ -1742,6 +1742,7 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 (t!("Terminalde aç"), m.terminal, |s, v| s.menu.terminal = v),
                 (t!("Gönder"), m.send_to, |s, v| s.menu.send_to = v),
                 (t!("Yazdır"), m.print, |s, v| s.menu.print = v),
+                (t!("Klasöre taşı"), m.move_to, |s, v| s.menu.move_to = v),
                 (t!("Aç"), m.open, |s, v| s.menu.open = v),
                 (t!("Özellikler"), m.properties, |s, v| s.menu.properties = v),
                 (t!("Yenile"), m.refresh, |s, v| s.menu.refresh = v),
@@ -5698,6 +5699,22 @@ mod search_tests {
         assert_eq!(titles("ÖNİZLEME"), vec!["Önizleme paneli"]);
         assert_eq!(titles("ilerleme"), vec!["İlerleme çubuğu"]);
         assert!(titles("   ").is_empty());
+    }
+
+    /// Pull request 1103: "Klasöre taşı" is a new row of the item menu, so its switch is off by default, and the search finds it by
+    /// its name (the row is the menu's own label, translated already), and by its English name in another language (issue 381).
+    #[test]
+    fn the_move_to_a_folder_switch_is_off_by_default_and_found_by_its_name() {
+        assert!(!Settings::default().menu.move_to);
+        let both: &[&str] = &["klasöre taşı", "move to a folder", "move"];
+        for (lang, queries) in [(crate::i18n::Lang::Tr, both), (crate::i18n::Lang::En, &both[1..])] {
+            crate::i18n::set(lang);
+            let entry = Found { title: crate::t!("Klasöre taşı").into(), desc: None, sub: Sub::ContextMenu, expander: Some("ctx") };
+            for &q in queries {
+                assert_eq!(matching(vec![entry.clone()], q).len(), 1, "query {q:?} missed in {lang:?}");
+            }
+        }
+        crate::i18n::set(crate::i18n::Lang::Tr);
     }
 
     #[test]
