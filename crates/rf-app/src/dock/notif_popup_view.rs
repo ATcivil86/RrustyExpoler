@@ -1,9 +1,11 @@
 //! The dock's own notification pop-ups (the cards above the dock). The logic that decides WHAT is shown is `notif_popups.rs`
 //! ([`PopupQueue`]); this file is the window and the cards.
 //!
-//! THE CARDS: glass cards 360 px wide, centred on the dock's middle island and sitting just above it, at most [`MAX_SHOWN`] (the
-//! newest; the newest is the one nearest the dock, older ones are dimmer and a little narrower). Each shows the app's picture (a letter
-//! box until it arrives), "App · now" with an x, the title, the body (two lines at most) and a 2 px bar at the bottom with the time
+//! THE PANEL: one glass panel 360 px wide (the dock's own glass, as the hover preview has: `PopupGlass::start_dock_panel_thin_rim`),
+//! centred on the dock's middle island and sitting just above it, or in a corner (`Settings::dock_popup_place`). It holds at most
+//! [`MAX_SHOWN`] notifications as rows split by a thin line, the newest nearest the dock (on top in the top corner). The engine draws
+//! one glass per window, so the stack is one panel and not separate cards. Each row shows the app's picture (a letter box until it
+//! arrives), "App · now" with an x, the title, the body (two lines at most) and a 2 px bar at the bottom with the time
 //! that is left of [`LIFETIME`]. A card goes by itself when its time is up; the pointer on the window pauses the time of ALL cards
 //! ([`remaining`]) and shows, on the card under it, the two rule buttons ("Bell only", "Ignore app").
 //!
@@ -48,6 +50,7 @@ use super::icons::{self, IconCache};
 use super::look::{Env, Palette, Tint};
 use super::notif_popups::{self, PopupQueue};
 use super::popup_win;
+use crate::glass_watch::{self, PopupGlass};
 use crate::settings::{self, NotifRule, Settings};
 
 /// How long a card stays when nothing pauses it.
@@ -57,19 +60,16 @@ pub const MAX_SHOWN: usize = 3;
 /// A card's width and height, logical px.
 const CARD_W: f32 = 360.0;
 const CARD_H: f32 = 92.0;
-/// The space between two cards.
-const GAP: f32 = 6.0;
-/// How far a card moves while it comes in or goes (the window keeps this much room under the newest card).
+/// The line between two rows.
+const RULE: f32 = 1.0;
+/// How far a row's content moves while it comes in or goes (inside its own row: the panel clips it).
 const SHIFT: f32 = 8.0;
 const ENTER_MS: u64 = 160;
 const LEAVE_MS: u64 = 120;
-const RADIUS: f32 = 14.0;
 const APP_ICON: f32 = 28.0;
 const TICK: Duration = Duration::from_millis(16);
-/// The older cards: how see-through and how much narrower (a width, not a true scale: the toolkit has no transform). 0.55
-/// let the text behind a stacked card bleed through on the notebook, so they stay nearly opaque.
-const OLD_OPACITY: f32 = 0.90;
-const OLD_SCALE: f32 = 0.96;
+/// How wide the glass's bent rim band may be, CSS px: the thin edge of the hover preview (`hover_preview.rs`), the same glass.
+const RIM_CAP: f32 = 8.0;
 
 // ---------------------------------------------------------------- the pure parts
 
@@ -134,14 +134,17 @@ impl PopupPlace {
     }
 }
 
-/// The top of the card in slot `i` of `n` (oldest first), logical px inside the window; `shift` is how far it still is from its place
-/// while it comes in or goes. The window keeps [`SHIFT`] of room on the side the newest card comes from.
-fn card_top(place: PopupPlace, i: usize, n: usize, shift: f32) -> f32 {
-    if place.newest_on_top() {
-        SHIFT + (n - 1 - i) as f32 * (CARD_H + GAP) - shift
-    } else {
-        i as f32 * (CARD_H + GAP) + shift
-    }
+/// The top of the row in slot `i` of `n` (oldest first), logical px inside the panel: the newest row is the bottom one, or the top one
+/// in the top corner.
+fn card_top(place: PopupPlace, i: usize, n: usize) -> f32 {
+    let row = if place.newest_on_top() { n - 1 - i } else { i };
+    row as f32 * (CARD_H + RULE)
+}
+
+/// How far a row's content is from its place while it comes in or goes (`shift` from 0 to [`SHIFT`]): from below at the dock, from
+/// above in the top corner.
+fn content_shift(place: PopupPlace, shift: f32) -> f32 {
+    if place.newest_on_top() { -shift } else { shift }
 }
 
 /// The rectangle (device px) of a pop-up of `size` logical px in a right corner (`top`, else the bottom one) of the monitor's `work`
@@ -162,7 +165,7 @@ pub fn corner_rect(top: bool, size: (f32, f32), scale: f32, work: Rect, glass: R
 /// The size of the window for `n` cards, logical px.
 pub fn window_size(n: usize) -> (f32, f32) {
     let n = n.max(1) as f32;
-    (CARD_W, n * CARD_H + (n - 1.0) * GAP + SHIFT)
+    (CARD_W, n * CARD_H + (n - 1.0) * RULE)
 }
 
 // ---------------------------------------------------------------- the host side
@@ -266,6 +269,7 @@ fn ensure_window(cx: &mut App) -> Option<WindowHandle<PopupView>> {
     if let Err(e) = island::make_popup(hwnd) {
         log::warn!("dock: the notification pop-up window could not be styled: {e:#}");
     }
+    let _ = handle.update(cx, |v, _, _| v.hwnd = hwnd);
     host_g(cx).made = Some(Made { handle, hwnd });
     Some(handle)
 }
@@ -277,6 +281,7 @@ fn place(cx: &mut App) {
     let count = handle.update(cx, |v, _, _| v.slots.len()).unwrap_or(0);
     if count == 0 {
         if std::mem::replace(&mut host_g(cx).shown, false) {
+            let _ = handle.update(cx, |v, _, _| v.glass_off());
             // (hiding makes Windows send the window messages at once: outside any update, as the hover preview does)
             cx.spawn(async move |_| geo::hide(hwnd)).detach();
         }
@@ -297,8 +302,12 @@ fn place(cx: &mut App) {
         v.place = at;
     });
     host_g(cx).shown = true;
-    cx.spawn(async move |_| {
+    cx.spawn(async move |cx| {
         geo::show_at(hwnd, rect);
+        // the glass goes on once the window is on the screen (as the hover preview's)
+        cx.update(|cx| {
+            let _ = handle.update(cx, |v, _, cx| v.glass_on(cx));
+        });
     })
     .detach();
 }
@@ -354,11 +363,32 @@ pub struct PopupView {
     icons: IconCache,
     focus: FocusHandle,
     ticker: Option<Task<()>>,
+    hwnd: isize,
+    /// The panel's glass while the window is on the screen; `None` (or its fallback) paints the panel's own fill.
+    glass: Option<PopupGlass>,
+    _watch: Option<Task<()>>,
 }
 
 impl PopupView {
     fn new(cx: &mut Context<Self>) -> Self {
-        PopupView { slots: Vec::new(), rect: Rect::default(), place: PopupPlace::default(), paused: false, hover: None, icons: IconCache::default(), focus: cx.focus_handle(), ticker: None }
+        PopupView { slots: Vec::new(), rect: Rect::default(), place: PopupPlace::default(), paused: false, hover: None, icons: IconCache::default(), focus: cx.focus_handle(), ticker: None, hwnd: 0, glass: None, _watch: None }
+    }
+
+    /// The window is on the screen: the dock's glass goes behind the panel (once; it stays until the window is hidden).
+    fn glass_on(&mut self, cx: &mut Context<Self>) {
+        if self.glass.is_some() || self.hwnd == 0 {
+            return;
+        }
+        let dark = cx.try_global::<Env>().is_none_or(|e| e.dark);
+        self.glass = Some(PopupGlass::start_dock_panel_thin_rim(self.hwnd, dark, RIM_CAP));
+        self._watch = Some(glass_watch::watch(cx, |this: &mut Self| this.glass.as_mut()));
+        cx.notify();
+    }
+
+    /// The window is hidden: the glass comes off (a new one goes on when it shows again).
+    fn glass_off(&mut self) {
+        self.glass = None;
+        self._watch = None;
     }
 
     /// The queue's newest items (at most [`MAX_SHOWN`]) are the cards: new ones come in, ones that are gone fade out.
@@ -534,10 +564,6 @@ impl PopupView {
     }
 }
 
-fn white(alpha: f32) -> Hsla {
-    Tint::new(0xFFFFFF, alpha).hsla()
-}
-
 impl Render for PopupView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut root = div()
@@ -559,25 +585,24 @@ impl Render for PopupView {
         }
         let (dark, accent, scale) = cx.try_global::<Env>().map_or((true, 0x0A84FF, 1.0), |e| (e.dark, e.accent, e.scale));
         let pal = Palette { mix: if dark { 0.0 } else { 1.0 } };
-        // (no glass runs behind this window, so the island's own fill is made nearly solid: see through, it would be hard to read)
-        let mut fill = pal.fallback_fill().hsla();
-        fill.a = fill.a.max(0.94);
+        // ONE BACKGROUND, the window's glass (the panel's own fill only while the glass is not there): the rows have none of their own,
+        // only the one under the pointer is marked, as in the hover preview
+        let fill = glass_watch::dock_panel_fill(dark, self.glass.as_ref().is_none_or(|g| g.fallback()));
+        root = root.bg(fill).overflow_hidden();
         let (text, secondary) = (pal.text().hsla(), pal.text_secondary().hsla());
+        let (row_hot, rule) = (pal.hover_fill().hsla(), pal.separator().hsla());
         let placeholder = pal.placeholder_fill().hsla();
-        let button_fill = white(0.10);
-        let border = white(0.10);
+        let (button_fill, button_hot) = (pal.field_fill().hsla(), pal.pressed_fill().hsla());
         let bar = Tint::new(accent & 0xFF_FFFF, 0.9).hsla();
         let words = Words::current();
         let animate = settings::animations();
         let now = Instant::now();
-        let newest = self.slots.iter().rposition(|s| s.leaving.is_none());
         for i in 0..self.slots.len() {
             let (toast, born, left, leaving) = {
                 let s = &self.slots[i];
                 (s.toast.clone(), s.shown_at, s.left(now), s.leaving)
             };
             let id = toast.id;
-            let old = Some(i) != newest;
             let (opacity, shift) = match leaving {
                 Some(at) => {
                     let p = progress(now.saturating_duration_since(at).as_millis() as u64, LEAVE_MS, animate);
@@ -589,11 +614,8 @@ impl Render for PopupView {
                 }
             };
             let hot = self.hover == Some(id) && leaving.is_none();
-            // (an older card under the pointer comes forward: its buttons must be readable, and with no glass behind it, as on a
-            // Windows without transparency, the old 0.55 left them half see-through)
-            let opacity = opacity * if old && !hot { OLD_OPACITY } else { 1.0 };
-            let width = if old && !hot { CARD_W * OLD_SCALE } else { CARD_W };
-            let top = card_top(self.place, i, self.slots.len(), shift);
+            let top = card_top(self.place, i, self.slots.len());
+            let shift = content_shift(self.place, shift);
             let fraction = (left.as_secs_f32() / LIFETIME.as_secs_f32()).clamp(0.0, 1.0);
             let picture = self.picture(&toast.app_id, &toast.app, placeholder, scale, cx);
             let heading: SharedString = format!("{} · {}", toast.app, (words.tr)("şimdi")).into();
@@ -609,7 +631,7 @@ impl Render for PopupView {
                     .text_size(px(11.))
                     .text_color(text)
                     .cursor_pointer()
-                    .hover(|s| s.bg(white(0.18)))
+                    .hover(move |s| s.bg(button_hot))
                     .child((words.tr)(key))
                     // the press is the button's: the card under it would take it as its own click and open the app
                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -620,15 +642,12 @@ impl Render for PopupView {
             let card = div()
                 .id(("np-card", id as usize))
                 .absolute()
-                .left(px((CARD_W - width) / 2.))
+                .left_0()
                 .top(px(top))
-                .w(px(width))
+                .w(px(CARD_W))
                 .h(px(CARD_H))
-                .rounded(px(RADIUS))
                 .overflow_hidden()
-                .bg(fill)
-                .border_1()
-                .border_color(border)
+                .when(hot, |d| d.bg(row_hot))
                 .opacity(opacity)
                 .text_color(text)
                 .cursor_pointer()
@@ -637,6 +656,8 @@ impl Render for PopupView {
                 .child(
                     div()
                         .size_full()
+                        .relative()
+                        .top(px(shift))
                         .px(px(12.))
                         .py(px(10.))
                         .flex()
@@ -665,7 +686,7 @@ impl Render for PopupView {
                                                 .justify_center()
                                                 .rounded_full()
                                                 .cursor_pointer()
-                                                .hover(|s| s.bg(white(0.12)))
+                                                .hover(move |s| s.bg(button_hot))
                                                 .child(Icon::new(L::X).size(px(11.)).text_color(secondary))
                                                 .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
                                                     cx.stop_propagation();
@@ -691,8 +712,12 @@ impl Render for PopupView {
                     )
                 })
                 // the time that is left
-                .child(div().absolute().left_0().bottom_0().h(px(2.)).w(px(width * fraction)).bg(bar));
+                .child(div().absolute().left_0().bottom_0().h(px(2.)).w(px(CARD_W * fraction)).bg(bar));
             root = root.child(card);
+        }
+        // the lines between the rows
+        for k in 1..self.slots.len() {
+            root = root.child(div().absolute().left(px(12.)).right(px(12.)).top(px(k as f32 * (CARD_H + RULE) - RULE)).h(px(RULE)).bg(rule));
         }
         root.into_any_element()
     }
@@ -776,17 +801,17 @@ mod tests {
 
     #[test]
     fn the_window_is_as_tall_as_its_cards_and_the_room_to_move() {
-        assert_eq!(window_size(1), (CARD_W, CARD_H + SHIFT));
+        assert_eq!(window_size(1), (CARD_W, CARD_H));
         // (the newest card, the last slot: nearest the dock at the bottom, or on top in the top corner; both fill the window exactly)
         let (n, h) = (3, window_size(3).1);
-        assert_eq!(card_top(PopupPlace::Dock, n - 1, n, 0.0) + CARD_H + SHIFT, h);
-        assert_eq!(card_top(PopupPlace::Dock, 0, n, 0.0), 0.0);
-        assert_eq!(card_top(PopupPlace::TopRight, n - 1, n, 0.0), SHIFT);
-        assert_eq!(card_top(PopupPlace::TopRight, 0, n, 0.0) + CARD_H, h);
-        // (a card coming in starts SHIFT away from the side it comes from: below at the dock, above in the top corner)
-        assert_eq!(card_top(PopupPlace::Dock, 0, 1, SHIFT), SHIFT);
-        assert_eq!(card_top(PopupPlace::TopRight, 0, 1, SHIFT), 0.0);
-        assert_eq!(window_size(3).1, 3.0 * CARD_H + 2.0 * GAP + SHIFT);
+        assert_eq!(card_top(PopupPlace::Dock, n - 1, n) + CARD_H, h);
+        assert_eq!(card_top(PopupPlace::Dock, 0, n), 0.0);
+        assert_eq!(card_top(PopupPlace::TopRight, n - 1, n), 0.0);
+        assert_eq!(card_top(PopupPlace::TopRight, 0, n) + CARD_H, h);
+        // (a row coming in starts SHIFT away from the side it comes from: below at the dock, above in the top corner)
+        assert_eq!(content_shift(PopupPlace::Dock, SHIFT), SHIFT);
+        assert_eq!(content_shift(PopupPlace::TopRight, SHIFT), -SHIFT);
+        assert_eq!(window_size(3).1, 3.0 * CARD_H + 2.0 * RULE);
         assert_eq!(window_size(0), window_size(1));
     }
 
