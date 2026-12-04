@@ -1356,6 +1356,8 @@ pub struct Settings {
     pub dock_magnify: DockMagnify,
     /// Resting the pointer on a running app's icon in the dock shows a preview of its windows (on; the dock itself is opt-in). Off: nothing.
     pub dock_hover_previews: bool,
+    /// A middle click on a window's card in the hover preview asks that window to close, as on Windows' taskbar (off).
+    pub dock_preview_middle_close: bool,
     /// A right click on an app's icon in the dock opens the dock's own app menu (on). Off: it does nothing, as before.
     pub dock_app_menu: bool,
     /// While a window is maximised on the dock's monitor the middle island drops to the side islands' height, the band it reserves
@@ -1748,6 +1750,7 @@ impl Default for Settings {
             dock_scroll_volume: true,
             dock_magnify: DockMagnify::Full,
             dock_hover_previews: true,
+            dock_preview_middle_close: false,
             dock_app_menu: true,
             dock_thin_when_maximized: true,
             dock_start_recommended: true,
