@@ -1,0 +1,136 @@
+name: UI proof
+
+# Prova de UI num Windows de verdade (runner do GitHub), sozinha, a cada push que mexe em tela: começa junto com os testes, roda só os
+# cenários da área que mudou (tools/ui-proof/<cenário>.ps1), publica os prints no branch `ui-proof-prints` e os comenta no PR do
+# branch (o comentário acorda a sessão que acompanha o PR, que manda os prints no chat). Um push novo cancela a prova anterior do mesmo
+# branch. Pelo botão (Actions > UI proof > Run workflow) dá para escolher os cenários.
+on:
+  push:
+    branches: ['claude/**', 'feat/**', 'fix/**', 't3/**']
+    paths: ['crates/rf-app/src/**', 'crates/rf-win/src/**', 'crates/rf-app/locales/**', 'tools/ui-proof/**', '.github/workflows/ui-proof.yml']
+  workflow_dispatch:
+    inputs:
+      cenarios:
+        description: 'Cenários separados por espaço (notificacoes directlook); vazio = pelo diff'
+        required: false
+        default: ''
+
+concurrency:
+  group: ui-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  proof:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RENANDOCK_CONFIG_DIR: D:\rdcfg
+      RENANDOCK_NO_DOCK: "1"
+      RUST_LOG: warn,rf_app::dock=debug,rf_app::look=debug,rf_win::toasts=debug
+      OUT: D:\proof
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Cenários
+        id: pick
+        shell: bash
+        run: |
+          if [ -n "${{ github.event.inputs.cenarios }}" ]; then
+            list="${{ github.event.inputs.cenarios }}"
+          else
+            changed=$(git diff --name-only origin/main...HEAD)
+            echo "$changed"
+            list=""
+            # (cada cenário pelas pastas e arquivos da sua área; o próprio roteiro mudou: roda também)
+            echo "$changed" | grep -qE 'dock/notif|dock/banner_life|dock/popup_win|rf-win/src/toasts/|dock_page\.rs|settings_view\.rs|locales/|ui-proof/notificacoes' && list="$list notificacoes"
+            echo "$changed" | grep -qE 'src/look/|rf-win/src/look/|workspace\.rs|archive_view\.rs|ui-proof/directlook' && list="$list directlook"
+            echo "$changed" | grep -qE 'ui-proof/common|workflows/ui-proof\.yml' && list="notificacoes directlook"
+          fi
+          list=$(echo $list | tr ' ' '\n' | sort -u | tr '\n' ' ')
+          echo "cenários: ${list:-nenhum}"
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.pick.outputs.list != ''
+      - uses: Swatinem/rust-cache@v2
+        if: steps.pick.outputs.list != ''
+        with:
+          # (o mesmo cache em todos os branches: a compilação de um branch novo parte do que a main já compilou)
+          shared-key: ui-proof
+      - name: Build
+        if: steps.pick.outputs.list != ''
+        shell: bash
+        run: |
+          cargo build --locked -p rf-app --bin renandock --bin directlook --config 'profile.dev.package."*".opt-level=1'
+          cargo build --locked -p rf-win --example dock_say --example toasts_probe --config 'profile.dev.package."*".opt-level=1'
+
+      - name: Prova
+        if: steps.pick.outputs.list != ''
+        shell: powershell
+        run: |
+          foreach ($c in '${{ steps.pick.outputs.list }}'.Split(' ', [StringSplitOptions]::RemoveEmptyEntries)) {
+            $env:OUT = "D:\proof\$c"
+            New-Item -ItemType Directory -Force $env:OUT | Out-Null
+            Remove-Item -Recurse -Force $env:RENANDOCK_CONFIG_DIR -ErrorAction SilentlyContinue
+            "=== $c"
+            & ".\tools\ui-proof\$c.ps1"
+            Get-Process renandock, directlook -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 2
+          }
+
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.pick.outputs.list != ''
+        with:
+          name: ui-proof
+          path: D:\proof
+
+      - name: Publicar prints no PR
+        if: always() && steps.pick.outputs.list != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          shopt -s nullglob
+          files=(/d/proof/*/*.png)
+          [ ${#files[@]} -gt 0 ] || { echo "nenhum print"; exit 0; }
+          br="${GITHUB_REF_NAME}"; sha=$(git rev-parse --short HEAD); dir="$br/$sha"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # os prints ficam num branch só deles (o PR não recebe arquivos binários a cada push)
+          if git fetch -q origin ui-proof-prints; then git worktree add -q pub FETCH_HEAD --detach; else git worktree add -q --orphan -b ui-proof-prints pub; fi
+          for f in "${files[@]}"; do c=$(basename "$(dirname "$f")"); mkdir -p "pub/$dir/$c"; cp "$f" "pub/$dir/$c/"; done
+          git -C pub add -A && git -C pub commit -qm "prints de $br@$sha"
+          for i in 1 2 3 4; do
+            git -C pub push -q origin HEAD:ui-proof-prints && break
+            git -C pub fetch -q origin ui-proof-prints && git -C pub rebase -q FETCH_HEAD || true
+            sleep $((i * 2))
+          done
+          base="https://github.com/${GITHUB_REPOSITORY}/blob/ui-proof-prints/$dir"
+          run="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          {
+            echo "<!-- ui-proof -->"
+            echo "### Prova de UI · \`$sha\` · ${{ job.status }}"
+            echo "Windows do GitHub ([execução]($run)); cenários: ${{ steps.pick.outputs.list }}"
+            for d in /d/proof/*/; do
+              c=$(basename "$d"); set -- "$d"*.png; [ -e "$1" ] || continue
+              echo; echo "<details open><summary><b>$c</b></summary>"; echo
+              for f in "$@"; do n=$(basename "$f"); echo "**${n%.png}**"; echo; echo "![${n%.png}]($base/$c/$n?raw=true)"; echo; done
+              echo "</details>"
+            done
+          } > comment.md
+          cat comment.md >> "$GITHUB_STEP_SUMMARY"
+          pr=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:${br}&state=open" --jq '.[0].number // empty')
+          if [ -n "$pr" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/issues/$pr/comments" -F body=@comment.md --jq .html_url
+          else
+            echo "sem PR aberto para $br: os prints ficam em $base e no resumo desta execução"
+          fi
