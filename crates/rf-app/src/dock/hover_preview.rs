@@ -71,6 +71,8 @@ pub struct IconInfo {
 struct Made {
     handle: WindowHandle<PreviewView>,
     hwnd: isize,
+    /// Whether it has been made a frameless pop-up yet (once, when it is first shown).
+    styled: bool,
 }
 
 struct PreviewHost {
@@ -277,12 +279,8 @@ fn ensure_window(island: &Rc<RefCell<IslandGlass>>, cx: &mut App) -> Option<(Win
         v.hwnd = h;
         h
     }).ok().filter(|h| *h != 0)?;
-    // never activated: a tool window with no activation on a click (the same styling as the islands), and no frame: the system's round
-    // corners and shadow go around what is drawn (`island::make_popup`)
-    if let Err(e) = island::make_popup(hwnd) {
-        log::warn!("dock: the preview window could not be styled: {e:#}");
-    }
-    host_g(cx).made = Some(Made { handle, hwnd });
+    // (styled by `show_now` when first shown, outside any update)
+    host_g(cx).made = Some(Made { handle, hwnd, styled: false });
     Some((handle, hwnd, true))
 }
 
@@ -333,8 +331,15 @@ fn show_now(key: String, started: Instant, cx: &mut App) {
         host.rect = rect;
         host.generation
     };
+    let style = host_g(cx).made.as_mut().is_some_and(|m| !std::mem::replace(&mut m.styled, true));
     // show without activating (never brought to the front: the program in front keeps the keyboard), then glass and pictures
     cx.spawn(async move |cx| {
+        // never activated: a tool window with no activation on a click (the same styling as the islands), and no frame: the system's
+        // round corners and shadow go around what is drawn (`island::make_popup`). Outside any update: the frame change makes Windows
+        // send the window a move and a resize at once, which GPUI cannot take inside one ("RefCell already borrowed" in the log)
+        if style && let Err(e) = island::make_popup(hwnd) {
+            log::warn!("dock: the preview window could not be styled: {e:#}");
+        }
         rf_win::window::set_dark_mode(hwnd, dark);
         geo::show_at(hwnd, rect);
         cx.update(|cx| {

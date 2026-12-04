@@ -196,6 +196,8 @@ struct Win {
     hwnd: isize,
     /// The card it shows; `None` while it is free (and hidden).
     id: Option<u32>,
+    /// Whether it has been made a frameless pop-up yet (`island::make_popup`, done once, before it is first shown).
+    styled: bool,
 }
 
 #[derive(Default)]
@@ -292,12 +294,9 @@ fn make_window(cards: Entity<Cards>, cx: &mut App) -> Option<Win> {
     let display = cx.primary_display().map(|d| d.id());
     let handle = popup_win::open_hidden((CARD_W, CARD_H), display, glass, scale, on_window_close, move |_, cx| CardView::new(cards, cx), cx)?;
     let hwnd = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).ok().filter(|h| *h != 0)?;
-    // never activated, no frame: what is drawn is all there is (the same styling as the hover preview)
-    if let Err(e) = island::make_popup(hwnd) {
-        log::warn!("dock: a notification pop-up window could not be styled: {e:#}");
-    }
+    // (styled when first shown, outside any update: see `place`)
     let _ = handle.update(cx, |v, _, _| v.hwnd = hwnd);
-    Some(Win { handle, hwnd, id: None })
+    Some(Win { handle, hwnd, id: None, styled: false })
 }
 
 /// Puts every card in its own window: the stack is laid out as one block (above the dock's middle island, beside a vertical dock or in
@@ -352,6 +351,7 @@ fn place(cx: &mut App) {
         };
         let w = &mut host_g(cx).wins[k];
         w.id = Some(id);
+        let style = !std::mem::replace(&mut w.styled, true);
         let (handle, hwnd) = (w.handle, w.hwnd);
         let _ = handle.update(cx, |v, _, cx| {
             if v.id != Some(id) {
@@ -361,6 +361,12 @@ fn place(cx: &mut App) {
         });
         rects.push((id, rect));
         cx.spawn(async move |cx| {
+            // never activated, no frame: what is drawn is all there is (the same styling as the hover preview). Outside any update: the
+            // frame change makes Windows send the window a move and a resize at once, and inside one GPUI could not take them ("RefCell
+            // already borrowed" in the log, once for each new window)
+            if style && let Err(e) = island::make_popup(hwnd) {
+                log::warn!("dock: a notification pop-up window could not be styled: {e:#}");
+            }
             geo::show_at(hwnd, rect);
             // the glass goes on once the window is on the screen (as the islands' and the hover preview's)
             cx.update(|cx| {
