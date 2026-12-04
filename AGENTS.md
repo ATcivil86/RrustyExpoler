@@ -5,8 +5,10 @@ Short rules for a tool that writes code here (and for the person driving it). Th
 
 ## Before you write anything
 
-1. **Work from today's `main`.** Fixes land every day. `git fetch origin && git rebase origin/main`
-   first, and read the code on `main`, not the released version the issue was written against.
+1. **Work from today's `main`.** Fixes land every day. Rebase on this repository's `main`, not your
+   fork's, which is usually behind: with the fork as `origin` and `gelenmedya/rustyfiles` as
+   `upstream`, `git fetch upstream && git rebase upstream/main`. Read the code on `main`, not the
+   released version the issue was written against.
 2. **Check that the work is still open.** Read the whole issue, its last comments included, and search
    the open and recently merged pull requests for the same fix (`gh pr list --state all --search "<issue number or words>"`).
    Several pull requests have repeated a fix that was already on `main`.
@@ -46,16 +48,24 @@ cargo test -p rf-app -p rf-win -p rf-core
 cargo run -p rf-app --bin rustyfiles -- C:\some\folder
 ```
 
+Before the pull request, what CI runs: `cargo test --workspace` and
+`cargo build --release -p rf-app -p rf-dialog`.
+
 - **Try it in a copy with its own settings**, never on the user's real ones:
   `RUSTYFILES_CONFIG_DIR=<empty folder>` and `RUSTYFILES_MULTI_INSTANCE=1`.
 - Do not end `explorer.exe`, change the shell in the registry, or do anything that asks for
   administrator rights as part of a test.
 - Add a test for logic that can break (parsing, sorting, file operations). Tests that measure speed
   depend on the machine: if one fails, run it alone before believing it, and never loosen its limit.
+- A test that fails may fail on `main` too (some read Windows' own files and depend on its language
+  or version). Run it on a clean `main` before you change it, and name it in the pull request.
 
 ## The pull request's text
 
 - **Title:** short, plain English, under 72 characters, saying what changed.
+- **Commits** read the same way, because the branch is merged as it is: a plain sentence about the
+  result, the issue number in brackets at the end (`Grid: tile names grow with the text (841)`), no
+  `feat:`/`fix:` prefixes and no tool signatures or "Generated with" lines.
 - **Body:** what was wrong and why, what you changed, and how you tried it (Windows version, the
   steps, a picture for anything visible). Link the issue.
 - **Say what you did not try.** "Compiles and the tests pass" is not "works": if the change was never
