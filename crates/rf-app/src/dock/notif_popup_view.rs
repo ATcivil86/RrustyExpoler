@@ -66,8 +66,9 @@ const LEAVE_MS: u64 = 120;
 const RADIUS: f32 = 14.0;
 const APP_ICON: f32 = 28.0;
 const TICK: Duration = Duration::from_millis(16);
-/// The older cards: how see-through and how much narrower (a width, not a true scale: the toolkit has no transform).
-const OLD_OPACITY: f32 = 0.55;
+/// The older cards: how see-through and how much narrower (a width, not a true scale: the toolkit has no transform). 0.55
+/// let the text behind a stacked card bleed through on the notebook, so they stay nearly opaque.
+const OLD_OPACITY: f32 = 0.90;
 const OLD_SCALE: f32 = 0.96;
 
 // ---------------------------------------------------------------- the pure parts
@@ -589,7 +590,7 @@ impl Render for PopupView {
             };
             let hot = self.hover == Some(id) && leaving.is_none();
             // (an older card under the pointer comes forward: its buttons must be readable, and with no glass behind it, as on a
-            // Windows without transparency, 0.55 left them half see-through)
+            // Windows without transparency, the old 0.55 left them half see-through)
             let opacity = opacity * if old && !hot { OLD_OPACITY } else { 1.0 };
             let width = if old && !hot { CARD_W * OLD_SCALE } else { CARD_W };
             let top = card_top(self.place, i, self.slots.len(), shift);
