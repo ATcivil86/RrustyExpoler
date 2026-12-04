@@ -1025,6 +1025,7 @@ pub fn main() {
                     "general" => settings_view::Page::General,
                     "appearance" => settings_view::Page::Appearance,
                     "dock" => settings_view::Page::Dock,
+                    "notifications" => settings_view::Page::Notifications,
                     "filetypes" => settings_view::Page::FileTypes,
                     "hypersearch" => settings_view::Page::Search,
                     "advanced" => settings_view::Page::Advanced,

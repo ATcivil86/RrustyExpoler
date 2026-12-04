@@ -1229,6 +1229,14 @@ pub struct Settings {
     /// Where the dock's own pop-ups show (`dock::notif_popup_view::PopupPlace`): 0 above the middle of the dock (the default), 1 the
     /// bottom right corner of the screen, 2 the top right corner.
     pub dock_popup_place: u8,
+    /// How long a pop-up stays, seconds (`dock::notif_popup_view::PopupLook`): 3, 5 (the default), 8 or 10; 0 until it is closed.
+    pub dock_popup_secs: u8,
+    /// The pop-up cards' size, per cent of the usual 360 px card: 85, 100 (the default) or 120.
+    pub dock_popup_size: u8,
+    /// The pop-up cards' colours: 0 the islands' glass, whose tone follows what is behind it (the default); 1 light; 2 dark.
+    pub dock_popup_theme: u8,
+    /// The most pop-up cards on the screen at once, 1 to 5 (3 by default).
+    pub dock_popup_max: u8,
     /// The order of the right island's own buttons, as keys ("eject", "security", "network", "volume"); empty: the usual order. A list
     /// that names only some, or names a key this version does not know, is completed (`rf_win::dock::status_order`).
     pub dock_status_order: Vec<String>,
@@ -1643,6 +1651,10 @@ impl Default for Settings {
             dock_own_popups: false,
             notif_rules: BTreeMap::new(),
             dock_popup_place: 0,
+            dock_popup_secs: 5,
+            dock_popup_size: 100,
+            dock_popup_theme: 0,
+            dock_popup_max: 3,
             dock_status_order: Vec::new(),
             dock_status_hidden: Vec::new(),
             dock_side_tall: false,

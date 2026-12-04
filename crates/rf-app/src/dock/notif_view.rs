@@ -265,6 +265,14 @@ impl NotifView {
         if !self.shown {
             return;
         }
+        // (while the panel is open the pop-ups' reader is paused: a program seen here for the first time is silenced from here, or
+        // Windows' own banner would show for it until the panel closes; each program is asked once, see `banner_life::silence_new`)
+        if snap.access.may_read() {
+            let apps: Vec<String> = snap.toasts.iter().map(|t| t.app_id.clone()).filter(|a| !a.is_empty()).collect();
+            for a in apps {
+                super::banner_life::silence_new(&a, cx);
+            }
+        }
         // (the programs the user told to ignore are not in the bell, whether the pop-ups are on or not)
         if let Some(rules) = cx.try_global::<crate::settings::Settings>().map(|s| s.notif_rules.clone()) {
             snap.toasts = super::notif_popups::without_ignored(&rules, std::mem::take(&mut snap.toasts));

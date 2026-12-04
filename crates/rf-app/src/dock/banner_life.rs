@@ -17,7 +17,7 @@
 //! The registry is touched by ONE worker thread, in the order the jobs were sent (so a restore never overtakes the silence before
 //! it); [`stop`] and the end of the session restore on the spot, under the same lock inside `banners`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
@@ -118,6 +118,9 @@ struct Life {
     stopped: bool,
     /// Readings of the access that were not "granted", in a row (see [`hold_back`]).
     bad: u8,
+    /// The programs (lower case) already sent to the worker by [`silence_new`] since the last whole silencing: the bell's panel reads
+    /// the list every 2 s, and each program is asked once, not on every reading.
+    asked: HashSet<String>,
 }
 
 impl Global for Life {}
@@ -147,7 +150,7 @@ pub fn start(cx: &mut App) {
         }
     })
     .detach();
-    cx.set_global(Life { tx: worker(dir, adopt_tx), last: None, stopped: false, bad: 0 });
+    cx.set_global(Life { tx: worker(dir, adopt_tx), last: None, stopped: false, bad: 0, asked: HashSet::new() });
     sync(cx);
 }
 
@@ -204,24 +207,29 @@ pub fn sync(cx: &mut App) {
         return;
     }
     life.last = Some(now);
+    // (a whole silencing or a restore starts the programs over: each may be asked again)
+    life.asked.clear();
     let _ = life.tx.send(match action {
         Action::Silence => Job::Silence(rules),
         Action::Restore => Job::Restore,
     });
 }
 
-/// A program that was not there when the dock silenced appeared (task 3's reader): silence it when the feature is on and its rule is
-/// not "Windows".
-pub fn silence_new(aumid: &str, cx: &App) {
+/// A program that was not there when the dock silenced appeared (the pop-ups' reader, or the bell's panel while it is open, when the
+/// pop-ups' reader is paused): silence it when the feature is on and its rule is not "Windows". Each program once (see `Life::asked`).
+pub fn silence_new(aumid: &str, cx: &mut App) {
+    let rules = cx.try_global::<Settings>().map(|s| s.notif_rules.clone()).unwrap_or_default();
     let Some(life) = cx.try_global::<Life>() else { return };
     if life.stopped || life.last.as_ref().is_none_or(|(a, _)| *a != Action::Silence) {
         return;
     }
-    let rules = cx.try_global::<Settings>().map(|s| s.notif_rules.clone()).unwrap_or_default();
     if rule_for(&rules, aumid) == NotifRule::Windows {
         return;
     }
-    let _ = life.tx.send(Job::SilenceOne(aumid.to_string()));
+    if !cx.global_mut::<Life>().asked.insert(aumid.to_lowercase()) {
+        return;
+    }
+    let _ = cx.global::<Life>().tx.send(Job::SilenceOne(aumid.to_string()));
 }
 
 /// The dock is ending (`host::shutdown`): everything goes back now, on this thread, and nothing is silenced again.

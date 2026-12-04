@@ -45,6 +45,8 @@ jobs:
           using System; using System.Runtime.InteropServices; using System.Text; using System.Collections.Generic;
           public static class W {
             [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
+            public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(120); mouse_event(2, 0, 0, 0, UIntPtr.Zero); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
             [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
             public delegate bool EnumProc(IntPtr h, IntPtr l);
             [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
@@ -143,6 +145,12 @@ jobs:
             [W]::SetCursorPos([int](($r[0] + $r[2]) / 2), [int](($r[1] + $r[3]) / 2)) | Out-Null
             Start-Sleep 8
             Shot '05-mouse-em-cima-depois-de-8s'
+            # o "⋯" (à esquerda do x, na linha do título): só ele abre "Só sino" / "Ignorar app"; o mouse em cima sozinho não abre
+            $mx = $r[2] - 14 - 9 - 18 - 6; $my = $r[1] + 12 + 9
+            [W]::Click($mx, $my); Start-Sleep 1
+            Shot '05b-menu-aberto'
+            [W]::Click($mx, $my); Start-Sleep 1
+            Shot '05c-menu-fechado-de-novo'
             [W]::SetCursorPos(5, 5) | Out-Null; Start-Sleep 8
             Shot '06-mouse-fora-depois-de-8s'
           }
@@ -169,11 +177,50 @@ jobs:
             Start-Sleep 7
           }
 
-          # Configurações > Dock (outro processo, o app principal)
-          $s = Start-Process $exe -ArgumentList '--settings=dock' -NoNewWindow -PassThru -RedirectStandardError "$env:OUT\settings.log"
-          Start-Sleep 15
-          Shot '07-configuracoes-dock'
-          Stop-Process -Id $s.Id -Force -ErrorAction SilentlyContinue
+          # a aparência escolhida em Configurações > Notificações: tamanho grande + tema escuro + até eu fechar + no máximo 2
+          Stop-Dock
+          @"
+          language = "pt-BR"
+          dock_own_notifications = true
+          dock_own_popups = true
+          dock_popup_size = 120
+          dock_popup_theme = 2
+          dock_popup_secs = 0
+          dock_popup_max = 2
+          "@ | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\settings.toml"
+          $d = Dock; Start-Sleep 12
+          $base = Windows $d
+          Toast 'Grande e escuro 1' 'Fica até fechar'
+          $c = Wait-Card $d $base 10
+          Toast 'Grande e escuro 2' 'No máximo dois'; Start-Sleep -Milliseconds 700
+          Toast 'Grande e escuro 3' 'A mais nova'; Start-Sleep -Milliseconds 1500
+          Shot '09-grande-escuro-max2'
+          "grande/escuro, janelas: $(Windows $d)"
+          Start-Sleep 8
+          Shot '10-ainda-na-tela-depois-de-8s'
+          # pequeno + claro
+          Stop-Dock
+          @"
+          language = "pt-BR"
+          dock_own_notifications = true
+          dock_own_popups = true
+          dock_popup_size = 85
+          dock_popup_theme = 1
+          "@ | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\settings.toml"
+          $d = Dock; Start-Sleep 12
+          $base = Windows $d
+          Toast 'Pequeno e claro' 'Tema claro'
+          $c = Wait-Card $d $base 10
+          Start-Sleep -Milliseconds 600
+          Shot '11-pequeno-claro'
+
+          # Configurações > Dock e > Notificações (outro processo, o app principal)
+          foreach ($pg in 'dock', 'notifications') {
+            $s = Start-Process $exe -ArgumentList "--settings=$pg" -NoNewWindow -PassThru -RedirectStandardError "$env:OUT\settings-$pg.log"
+            Start-Sleep 15
+            Shot "07-configuracoes-$pg"
+            Stop-Process -Id $s.Id -Force -ErrorAction SilentlyContinue
+          }
 
           Stop-Dock
           Snap '3-depois-de-sair'

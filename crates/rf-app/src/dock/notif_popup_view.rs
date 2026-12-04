@@ -6,7 +6,12 @@
 //! and sitting just above it, or in a corner (`Settings::dock_popup_place`). At most [`MAX_SHOWN`], the newest nearest the dock (on
 //! top in the top corner). Each card shows the app's picture (a letter box until it arrives), the title with "now" and a round x, the
 //! app's name, the body (two lines at most) and a thin line with the time that is left of [`LIFETIME`]. A card goes by itself when its time is up; the pointer on any card pauses the time of ALL cards
-//! ([`remaining`]) and shows, on the card under it, the two rule buttons ("Bell only", "Ignore app").
+//! ([`remaining`]) and shows, on the card under it, a small "more" button next to the x. The two rule buttons ("Bell only", "Ignore
+//! app") show only after that button was pressed, in place of the body, and go again when the pointer leaves the card
+//! ([`menu_after`]): shown on hover alone, they lay right where a click to open the app lands, and were pressed by mistake.
+//!
+//! WHAT THE USER CHOSE (Settings → Notifications, [`PopupLook`]): how long a card stays (or until it is closed), how many show at
+//! once, the cards' size and their colours (the glass, or a solid light or dark card).
 //!
 //! WHAT A CLICK DOES: the card starts the app by its AUMID (as the bell's panel does) and leaves; the x only leaves; "Bell only" and
 //! "Ignore app" save the program's rule in `notif_rules` (`settings::update`, which writes `settings.toml`) and drop every card of
@@ -79,6 +84,78 @@ const TICK: Duration = Duration::from_millis(16);
 /// How often a card's glass is looked at (the engine's state, the brightness behind it).
 const GLASS_TICK: Duration = Duration::from_millis(100);
 
+/// The cards' colours (`Settings::dock_popup_theme`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PopupTheme {
+    /// The islands' glass, whose tone follows what is behind it.
+    #[default]
+    Glass,
+    /// A solid light card, whatever is behind it.
+    Light,
+    /// A solid dark card, whatever is behind it.
+    Dark,
+}
+
+/// What the user chose for the pop-ups on Settings → Notifications: how long a card stays (`None`: until it is closed), how many show
+/// at once, how big they are (`k`, a factor on every size of the card) and their colours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PopupLook {
+    pub lifetime: Option<Duration>,
+    pub max_shown: usize,
+    pub k: f32,
+    pub theme: PopupTheme,
+}
+
+impl Default for PopupLook {
+    fn default() -> Self {
+        PopupLook { lifetime: Some(LIFETIME), max_shown: MAX_SHOWN, k: 1.0, theme: PopupTheme::Glass }
+    }
+}
+
+impl PopupLook {
+    /// From the settings' numbers; a number this version does not know is the default.
+    pub fn from_values(secs: u8, size: u8, theme: u8, max: u8) -> Self {
+        PopupLook {
+            lifetime: match secs {
+                0 => None,
+                3 | 5 | 8 | 10 => Some(Duration::from_secs(u64::from(secs))),
+                _ => Some(LIFETIME),
+            },
+            max_shown: if (1..=5).contains(&max) { usize::from(max) } else { MAX_SHOWN },
+            k: match size {
+                85 => 0.85,
+                120 => 1.2,
+                _ => 1.0,
+            },
+            theme: match theme {
+                1 => PopupTheme::Light,
+                2 => PopupTheme::Dark,
+                _ => PopupTheme::Glass,
+            },
+        }
+    }
+
+    /// The current settings' look (the default without settings).
+    pub fn of(cx: &App) -> Self {
+        cx.try_global::<Settings>()
+            .map(|s| Self::from_values(s.dock_popup_secs, s.dock_popup_size, s.dock_popup_theme, s.dock_popup_max))
+            .unwrap_or_default()
+    }
+
+    pub fn card_w(&self) -> f32 {
+        CARD_W * self.k
+    }
+
+    pub fn card_h(&self) -> f32 {
+        CARD_H * self.k
+    }
+
+    /// The time a card may stay, as [`remaining`] counts it (a card kept until it is closed never runs out).
+    fn life(&self) -> Duration {
+        self.lifetime.unwrap_or(Duration::MAX)
+    }
+}
+
 // ---------------------------------------------------------------- the pure parts
 
 /// Where the pointer `at` is on the stack of cards (`rects`, device px): the card under it, or the one it came from, `current`, while it
@@ -97,10 +174,10 @@ pub fn pointer_on(rects: &[(u32, Rect)], at: Option<(i32, i32)>, current: Option
 /// The time a card has left: `shown_at` is when it appeared, `paused_total` the time it spent paused before, `paused_since` when the
 /// current pause began (`None` when not paused), `now` the moment asked. A pause counts from `paused_since` to `now` without being
 /// added up yet, so the answer does not move while paused.
-pub fn remaining(shown_at: Instant, paused_total: Duration, paused_since: Option<Instant>, now: Instant) -> Duration {
+pub fn remaining(shown_at: Instant, paused_total: Duration, paused_since: Option<Instant>, now: Instant, life: Duration) -> Duration {
     let until = paused_since.unwrap_or(now);
     let running = until.saturating_duration_since(shown_at).saturating_sub(paused_total);
-    LIFETIME.saturating_sub(running)
+    life.saturating_sub(running)
 }
 
 /// How far an animation of `total_ms` has got after `elapsed_ms`, eased out (0.0 to 1.0). With animations off it is done at once.
@@ -117,6 +194,12 @@ pub fn progress(elapsed_ms: u64, total_ms: u64, animate: bool) -> f32 {
 pub fn with_rule(rules: &mut BTreeMap<String, NotifRule>, aumid: &str, rule: NotifRule) {
     rules.retain(|k, _| !k.eq_ignore_ascii_case(aumid));
     rules.insert(aumid.to_string(), rule);
+}
+
+/// The open "more" menu after the pointer moved to `hover`: it stays only while the pointer is on its own card, so the rule buttons are
+/// never under a pointer that came there for something else.
+pub fn menu_after(menu: Option<u32>, hover: Option<u32>) -> Option<u32> {
+    menu.filter(|m| hover == Some(*m))
 }
 
 /// The ids of the queued pop-ups of one program.
@@ -157,9 +240,9 @@ impl PopupPlace {
 
 /// The top of the card in slot `i` of `n` (oldest first), logical px from the stack's top: the newest card is the bottom one, or the
 /// top one in the top corner.
-fn card_top(place: PopupPlace, i: usize, n: usize) -> f32 {
+fn card_top(place: PopupPlace, i: usize, n: usize, card_h: f32) -> f32 {
     let row = if place.newest_on_top() { n - 1 - i } else { i };
-    row as f32 * (CARD_H + GAP)
+    row as f32 * (card_h + GAP)
 }
 
 /// How far a card's content is from its place while it comes in or goes (`shift` from 0 to [`SHIFT`]): from below at the dock, from
@@ -183,9 +266,9 @@ pub fn corner_rect(top: bool, size: (f32, f32), scale: f32, work: Rect, glass: R
 }
 
 /// The size of the stack of `n` cards, logical px (each card's window is its part of it).
-pub fn window_size(n: usize) -> (f32, f32) {
+pub fn window_size(n: usize, look: &PopupLook) -> (f32, f32) {
     let n = n.max(1) as f32;
-    (CARD_W, n * CARD_H + (n - 1.0) * GAP)
+    (look.card_w(), n * look.card_h() + (n - 1.0) * GAP)
 }
 
 // ---------------------------------------------------------------- the host side
@@ -267,9 +350,10 @@ fn sync_now(cx: &mut App) {
         notif_popups::clear(cx);
     }
     let items: Vec<Toast> = cx.global::<PopupQueue>().items().to_vec();
+    let max = PopupLook::of(cx).max_shown;
     // only the newest are drawn; an older one that is pushed out is not drawn later either (it is in the bell)
-    if items.len() > MAX_SHOWN {
-        for t in &items[..items.len() - MAX_SHOWN] {
+    if items.len() > max {
+        for t in &items[..items.len() - max] {
             notif_popups::dismiss(t.id, cx);
         }
         // (the dismissal changes the queue again, which brings this function back with the trimmed list)
@@ -292,7 +376,8 @@ fn sync_now(cx: &mut App) {
 fn make_window(cards: Entity<Cards>, cx: &mut App) -> Option<Win> {
     let (scale, _, glass) = popup_win::anchor_basis(cx)?;
     let display = cx.primary_display().map(|d| d.id());
-    let handle = popup_win::open_hidden((CARD_W, CARD_H), display, glass, scale, on_window_close, move |_, cx| CardView::new(cards, cx), cx)?;
+    let look = PopupLook::of(cx);
+    let handle = popup_win::open_hidden((look.card_w(), look.card_h()), display, glass, scale, on_window_close, move |_, cx| CardView::new(cards, cx), cx)?;
     let hwnd = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).ok().filter(|h| *h != 0)?;
     // (styled when first shown, outside any update: see `place`)
     let _ = handle.update(cx, |v, _, _| v.hwnd = hwnd);
@@ -326,7 +411,8 @@ fn place(cx: &mut App) {
     let Some((scale, work, glass)) = popup_win::anchor_basis(cx) else { return };
     let dock = super::host::size_on(super::host::active(cx), cx);
     let n = ids.len();
-    let size = window_size(n);
+    let look = PopupLook::of(cx);
+    let size = window_size(n, &look);
     let at = cx.try_global::<Settings>().map(|s| PopupPlace::from_setting(s.dock_popup_place)).unwrap_or_default();
     let vertical = super::host::vertical(cx);
     let stack = match at {
@@ -336,8 +422,8 @@ fn place(cx: &mut App) {
     };
     let mut rects = Vec::with_capacity(n);
     for (i, &id) in ids.iter().enumerate() {
-        let top = stack.top + dpx(card_top(at, i, n), scale);
-        let rect = Rect::from_xywh(stack.left, top, stack.width(), dpx(CARD_H, scale).min(stack.bottom - top).max(1));
+        let top = stack.top + dpx(card_top(at, i, n, look.card_h()), scale);
+        let rect = Rect::from_xywh(stack.left, top, stack.width(), dpx(look.card_h(), scale).min(stack.bottom - top).max(1));
         let wins = &host_g(cx).wins;
         let k = match wins.iter().position(|w| w.id == Some(id)).or_else(|| wins.iter().position(|w| w.id.is_none())) {
             Some(k) => k,
@@ -409,8 +495,8 @@ struct Slot {
 }
 
 impl Slot {
-    fn left(&self, now: Instant) -> Duration {
-        remaining(self.shown_at, self.paused_total, self.paused_since, now)
+    fn left(&self, now: Instant, life: Duration) -> Duration {
+        remaining(self.shown_at, self.paused_total, self.paused_since, now, life)
     }
 
     fn resume(&mut self, now: Instant) {
@@ -429,15 +515,17 @@ pub struct Cards {
     place: PopupPlace,
     /// The pointer is on a card: every card's time is paused.
     paused: bool,
-    /// The card whose rule buttons show (the one under the pointer).
+    /// The card under the pointer (highlighted, with its "more" button).
     hover: Option<u32>,
+    /// The card whose "more" menu is open: its rule buttons take the place of the body. It closes when the pointer leaves that card.
+    menu: Option<u32>,
     icons: IconCache,
     ticker: Option<Task<()>>,
 }
 
 impl Cards {
     fn new() -> Self {
-        Cards { slots: Vec::new(), rects: Vec::new(), place: PopupPlace::default(), paused: false, hover: None, icons: IconCache::default(), ticker: None }
+        Cards { slots: Vec::new(), rects: Vec::new(), place: PopupPlace::default(), paused: false, hover: None, menu: None, icons: IconCache::default(), ticker: None }
     }
 
     /// The queue's newest items (at most [`MAX_SHOWN`]) are the cards: new ones come in, ones that are gone fade out.
@@ -483,15 +571,18 @@ impl Cards {
         let (hover, inside) = pointer_on(&self.rects, geo::cursor(), self.hover);
         let moved = hover != self.hover || inside != self.paused;
         self.hover = hover;
+        self.menu = menu_after(self.menu, hover);
         self.set_paused(inside, now);
+        let life = PopupLook::of(cx).life();
         let before = self.slots.len();
         self.slots.retain(|s| s.leaving.is_none_or(|at| now.saturating_duration_since(at).as_millis() < u128::from(LEAVE_MS)));
-        let due: Vec<u32> = self.slots.iter().filter(|s| s.leaving.is_none() && s.left(now).is_zero()).map(|s| s.toast.id).collect();
+        let due: Vec<u32> = self.slots.iter().filter(|s| s.leaving.is_none() && s.left(now, life).is_zero()).map(|s| s.toast.id).collect();
         let changed = self.slots.len() != before;
         let empty = self.slots.is_empty();
         if empty {
             self.ticker = None;
             self.hover = None;
+            self.menu = None;
             self.paused = false;
         }
         // (a redraw only when something on the cards moves: the time line runs while not paused, a card comes in or goes, the pointer
@@ -538,6 +629,12 @@ impl Cards {
         }
     }
 
+    /// The "more" button of a card: opens its menu (the rule buttons), or closes it again.
+    fn toggle_menu(&mut self, id: u32, cx: &mut Context<Self>) {
+        self.menu = if self.menu == Some(id) { None } else { Some(id) };
+        cx.notify();
+    }
+
     fn toast_of(&self, id: u32) -> Option<&Toast> {
         self.slots.iter().find(|s| s.toast.id == id && s.leaving.is_none()).map(|s| &s.toast)
     }
@@ -564,13 +661,13 @@ impl Cards {
         cx.defer(move |cx| choose_rule(aumid, rule, cx));
     }
 
-    /// A program's picture at [`APP_ICON`] px, a first-letter box until it has arrived.
-    fn picture(&mut self, app_id: &str, name: &str, placeholder: Hsla, scale: f32, cx: &mut Context<Self>) -> AnyElement {
-        let px_size = (APP_ICON * scale.max(1.0)).ceil() as u32;
+    /// A program's picture at `icon` px, a first-letter box until it has arrived.
+    fn picture(&mut self, app_id: &str, name: &str, placeholder: Hsla, icon: f32, scale: f32, cx: &mut Context<Self>) -> AnyElement {
+        let px_size = (icon * scale.max(1.0)).ceil() as u32;
         let key = format!("p:{app_id}@{px_size}");
         if !app_id.is_empty() {
             if let Some(img) = self.icons.get(&key) {
-                return gpui_kit::img(img).size(px(APP_ICON)).flex_shrink_0().into_any_element();
+                return gpui_kit::img(img).size(px(icon)).flex_shrink_0().into_any_element();
             }
             if self.icons.start_loading(&key, Instant::now()) {
                 let (k, src) = (key.clone(), IconSource::Packaged(app_id.to_string()));
@@ -591,14 +688,14 @@ impl Cards {
             }
         }
         div()
-            .size(px(APP_ICON))
+            .size(px(icon))
             .flex_shrink_0()
-            .rounded(px(APP_ICON * 0.24))
+            .rounded(px(icon * 0.24))
             .bg(placeholder)
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(APP_ICON * 0.5))
+            .text_size(px(icon * 0.5))
             .child(super::plan::initial(name))
             .into_any_element()
     }
@@ -628,7 +725,7 @@ impl CardView {
     /// The window is on the screen at `rect` (device px): the island glass fills it, with the dock's radius and shadow and the tone
     /// that follows what is behind it. Called again when the window moves: only a new size is told to the engine.
     fn glass_on(&mut self, rect: Rect, scale: f32, cx: &mut Context<Self>) {
-        if self.hwnd == 0 || self.id.is_none() {
+        if self.hwnd == 0 || self.id.is_none() || PopupLook::of(cx).theme != PopupTheme::Glass {
             return;
         }
         let shape = [0.0, 0.0, rect.width() as f32, rect.height() as f32];
@@ -675,23 +772,35 @@ impl Render for CardView {
         let root = div().id("notif-card").relative().size_full().track_focus(&self.focus);
         let Some(id) = self.id else { return root.into_any_element() };
         let now = Instant::now();
-        let (toast, born, left, leaving, hot) = {
+        let look = PopupLook::of(cx);
+        let k = look.k;
+        // every size of the card follows the chosen card size
+        let z = move |v: f32| px(v * k);
+        let (toast, born, left, leaving, hot, menu) = {
             let c = self.cards.read(cx);
             let Some(s) = c.slots.iter().find(|s| s.toast.id == id) else { return root.into_any_element() };
-            (s.toast.clone(), s.shown_at, s.left(now), s.leaving, c.hover == Some(id) && s.leaving.is_none())
+            let live = s.leaving.is_none();
+            (s.toast.clone(), s.shown_at, s.left(now, look.life()), s.leaving, c.hover == Some(id) && live, c.menu == Some(id) && live)
         };
         let place = self.cards.read(cx).place;
         let (env_dark, accent, scale) = cx.try_global::<Env>().map_or((true, 0x0A84FF, 1.0), |e| (e.dark, e.accent, e.scale));
-        // the island's colours: those that suit what is behind the glass, eased (as `host::frame_palette` gives the islands)
+        // the island's colours: those that suit what is behind the glass, eased (as `host::frame_palette` gives the islands); a fixed
+        // light or dark theme is a solid card of that theme, without the glass
         let clock = backdrop::now_ms();
-        let (pal, mut fallback) = match self.glass.as_ref() {
-            Some(g) => {
-                if !g.tone_settled(clock) {
-                    window.request_animation_frame();
-                }
-                (g.palette(clock), g.fallback() || g.plain())
+        let (pal, mut fallback) = match look.theme {
+            PopupTheme::Light | PopupTheme::Dark => {
+                self.glass_off();
+                (Palette { mix: if look.theme == PopupTheme::Dark { 0.0 } else { 1.0 } }, true)
             }
-            None => (Palette { mix: if env_dark { 0.0 } else { 1.0 } }, true),
+            PopupTheme::Glass => match self.glass.as_ref() {
+                Some(g) => {
+                    if !g.tone_settled(clock) {
+                        window.request_animation_frame();
+                    }
+                    (g.palette(clock), g.fallback() || g.plain())
+                }
+                None => (Palette { mix: if env_dark { 0.0 } else { 1.0 } }, true),
+            },
         };
         // a card that goes: the glass cannot fade, so it gives way to the islands' own fill, which fades with the card
         if leaving.is_some() {
@@ -718,23 +827,26 @@ impl Render for CardView {
         let card_hot = pal.hover_fill().hsla();
         let bar = Tint::new(accent & 0xFF_FFFF, 0.85).hsla();
         let words = Words::current();
-        let fraction = (left.as_secs_f32() / LIFETIME.as_secs_f32()).clamp(0.0, 1.0);
-        let picture = self.cards.update(cx, |c, cx| c.picture(&toast.app_id, &toast.app, placeholder, scale, cx));
+        // (kept until closed: no time line)
+        let fraction = look.lifetime.map(|l| (left.as_secs_f32() / l.as_secs_f32()).clamp(0.0, 1.0));
+        let icon = APP_ICON * k;
+        let picture = self.cards.update(cx, |c, cx| c.picture(&toast.app_id, &toast.app, placeholder, icon, scale, cx));
         let heading: SharedString = toast.app.clone().into();
         let when: SharedString = (words.tr)("şimdi").into();
         let cards = self.cards.clone();
+        // the rule buttons, behind the "more" button: shown only once its menu was opened on purpose
         let buttons = |key: &'static str, rule: NotifRule, n: usize| {
             let cards = cards.clone();
             div()
                 .id(("np-rule", n))
                 .flex_1()
-                .h(px(24.))
+                .h(z(24.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(8.))
+                .rounded(z(8.))
                 .bg(button_fill)
-                .text_size(px(11.5))
+                .text_size(z(11.5))
                 .text_color(text)
                 .cursor_pointer()
                 .hover(move |s| s.bg(button_hot))
@@ -745,6 +857,22 @@ impl Render for CardView {
                     cards.update(cx, |c, cx| c.rule(id, rule, cx));
                 })
         };
+        // a small round button of the title row (the x, the "more" menu)
+        let round = move |key: &'static str, icon: L, on: bool| {
+            div()
+                .id(key)
+                .size(z(18.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(if on { button_hot } else { button_fill })
+                .cursor_pointer()
+                .hover(move |s| s.bg(button_hot))
+                .child(Icon::new(icon).size(z(10.)).text_color(secondary))
+        };
+        let menu_cards = self.cards.clone();
         let radius = rf_win::dock::layout::radius();
         let (hover_cards, open_cards) = (self.cards.clone(), self.cards.clone());
         root.rounded(px(radius))
@@ -769,64 +897,59 @@ impl Render for CardView {
                     // (rounded as the card: the clip of `overflow_hidden` is square, so a square highlight showed past the corners)
                     .rounded(px(radius))
                     .when(hot, |d| d.bg(card_hot))
-                    .px(px(PAD))
-                    .py(px(12.))
+                    .px(z(PAD))
+                    .py(z(12.))
                     .flex()
-                    .gap(px(12.))
-                    .child(div().pt(px(2.)).child(picture))
+                    .gap(z(12.))
+                    .child(div().pt(z(2.)).child(picture))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(1.))
+                            .gap(z(1.))
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
-                                    .gap(px(6.))
-                                    .h(px(18.))
-                                    .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(toast.title.clone()))
-                                    .child(div().flex_shrink_0().text_size(px(11.)).text_color(secondary).child(when))
-                                    .child(
-                                        div()
-                                            .id("np-x")
-                                            .size(px(18.))
-                                            .flex_shrink_0()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .rounded_full()
-                                            .bg(button_fill)
-                                            .cursor_pointer()
-                                            .hover(move |s| s.bg(button_hot))
-                                            .child(Icon::new(L::X).size(px(10.)).text_color(secondary))
-                                            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                                                cx.stop_propagation();
-                                                notif_popups::dismiss(id, cx);
-                                            }),
-                                    ),
+                                    .gap(z(6.))
+                                    .h(z(18.))
+                                    .child(div().flex_1().min_w_0().truncate().text_size(z(13.)).font_weight(FontWeight::SEMIBOLD).child(toast.title.clone()))
+                                    .child(div().flex_shrink_0().text_size(z(11.)).text_color(secondary).child(when))
+                                    // "more" only under the pointer: it opens the rule buttons, which are never shown without it
+                                    .when(hot, |d| {
+                                        d.child(round("np-more", L::Ellipsis, menu).on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                            cx.stop_propagation();
+                                            menu_cards.update(cx, |c, cx| c.toggle_menu(id, cx));
+                                        }))
+                                    })
+                                    .child(round("np-x", L::X, false).on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                        cx.stop_propagation();
+                                        notif_popups::dismiss(id, cx);
+                                    })),
                             )
-                            .child(div().h(px(15.)).truncate().text_size(px(11.)).text_color(secondary).child(heading))
-                            // two lines, or none while the rule buttons take their place
-                            .when(!hot, |d| d.child(div().text_size(px(12.)).line_height(px(16.)).max_h(px(32.)).overflow_hidden().child(toast.body.clone())))
-                            .when(hot, |d| {
-                                d.child(div().mt(px(4.)).flex().gap(px(6.)).child(buttons("Yalnızca zil", NotifRule::Bell, 0)).child(buttons("Uygulamayı yoksay", NotifRule::Ignore, 1)))
+                            .child(div().h(z(15.)).truncate().text_size(z(11.)).text_color(secondary).child(heading))
+                            // two lines of the body, or the rule buttons while the "more" menu is open
+                            .when(!menu, |d| d.child(div().text_size(z(12.)).line_height(z(16.)).max_h(z(32.)).overflow_hidden().child(toast.body.clone())))
+                            .when(menu, |d| {
+                                d.child(div().mt(z(4.)).flex().gap(z(6.)).child(buttons("Yalnızca zil", NotifRule::Bell, 0)).child(buttons("Uygulamayı yoksay", NotifRule::Ignore, 1)))
                             }),
                     ),
             )
             // the time that is left: a thin line inside the card's bottom edge
-            .child(
-                div()
-                    .absolute()
-                    .left(px(PAD + APP_ICON + 12.))
-                    .bottom(px(7.))
-                    .h(px(2.))
-                    .w(px((CARD_W - 2. * PAD - APP_ICON - 12.) * fraction))
-                    .rounded_full()
-                    .bg(bar),
-            )
+            .when_some(fraction, |d, fraction| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left(z(PAD + APP_ICON + 12.))
+                        .bottom(z(7.))
+                        .h(px(2.))
+                        .w(z((CARD_W - 2. * PAD - APP_ICON - 12.) * fraction))
+                        .rounded_full()
+                        .bg(bar),
+                )
+            })
             .into_any_element()
     }
 }
@@ -845,23 +968,54 @@ mod tests {
     #[test]
     fn the_time_runs_down_from_five_seconds() {
         let t0 = Instant::now();
-        assert_eq!(remaining(t0, Duration::ZERO, None, t0), LIFETIME);
-        assert_eq!(remaining(t0, Duration::ZERO, None, at(t0, 3_000)), Duration::from_secs(2));
-        assert_eq!(remaining(t0, Duration::ZERO, None, at(t0, 5_000)), Duration::ZERO);
-        assert_eq!(remaining(t0, Duration::ZERO, None, at(t0, 9_000)), Duration::ZERO, "never below zero");
+        assert_eq!(remaining(t0, Duration::ZERO, None, t0, LIFETIME), LIFETIME);
+        assert_eq!(remaining(t0, Duration::ZERO, None, at(t0, 3_000), LIFETIME), Duration::from_secs(2));
+        assert_eq!(remaining(t0, Duration::ZERO, None, at(t0, 5_000), LIFETIME), Duration::ZERO);
+        assert_eq!(remaining(t0, Duration::ZERO, None, at(t0, 9_000), LIFETIME), Duration::ZERO, "never below zero");
+    }
+
+    #[test]
+    fn a_card_kept_until_closed_never_runs_out() {
+        let t0 = Instant::now();
+        let look = PopupLook::from_values(0, 100, 0, 3);
+        assert_eq!(look.lifetime, None);
+        assert!(!remaining(t0, Duration::ZERO, None, at(t0, 86_400_000), look.life()).is_zero());
+        let ten = PopupLook::from_values(10, 100, 0, 3);
+        assert_eq!(remaining(t0, Duration::ZERO, None, at(t0, 8_000), ten.life()), Duration::from_secs(2));
+    }
+
+    #[test]
+    fn the_look_reads_the_settings_and_falls_back_to_the_default() {
+        assert_eq!(PopupLook::from_values(5, 100, 0, 3), PopupLook::default());
+        let d = Settings::default();
+        assert_eq!(PopupLook::from_values(d.dock_popup_secs, d.dock_popup_size, d.dock_popup_theme, d.dock_popup_max), PopupLook::default(), "the defaults are the old look");
+        assert_eq!(PopupLook::from_values(7, 50, 9, 0), PopupLook::default(), "unknown numbers");
+        assert_eq!(PopupLook::from_values(7, 50, 9, 9).max_shown, MAX_SHOWN);
+        let l = PopupLook::from_values(3, 120, 2, 5);
+        assert_eq!((l.lifetime, l.max_shown, l.theme), (Some(Duration::from_secs(3)), 5, PopupTheme::Dark));
+        assert_eq!(l.card_w(), CARD_W * 1.2);
+        assert_eq!(PopupLook::from_values(5, 85, 1, 1).theme, PopupTheme::Light);
+    }
+
+    #[test]
+    fn the_rule_buttons_need_the_more_menu_and_go_with_the_pointer() {
+        assert_eq!(menu_after(Some(1), Some(1)), Some(1), "open while the pointer is on its card");
+        assert_eq!(menu_after(Some(1), Some(2)), None, "another card: closed");
+        assert_eq!(menu_after(Some(1), None), None, "pointer gone: closed");
+        assert_eq!(menu_after(None, Some(1)), None, "the pointer alone never opens it");
     }
 
     #[test]
     fn a_pause_stops_the_clock_and_its_end_gives_the_time_back() {
         let t0 = Instant::now();
         // paused at 3 s: still 2 s left however long the pointer stays
-        assert_eq!(remaining(t0, Duration::ZERO, Some(at(t0, 3_000)), at(t0, 3_000)), Duration::from_secs(2));
-        assert_eq!(remaining(t0, Duration::ZERO, Some(at(t0, 3_000)), at(t0, 60_000)), Duration::from_secs(2));
+        assert_eq!(remaining(t0, Duration::ZERO, Some(at(t0, 3_000)), at(t0, 3_000), LIFETIME), Duration::from_secs(2));
+        assert_eq!(remaining(t0, Duration::ZERO, Some(at(t0, 3_000)), at(t0, 60_000), LIFETIME), Duration::from_secs(2));
         // resumed at 10 s (7 s paused): at 12 s it has run 12 - 7 = 5 s
-        assert_eq!(remaining(t0, Duration::from_secs(7), None, at(t0, 10_000)), Duration::from_secs(2));
-        assert_eq!(remaining(t0, Duration::from_secs(7), None, at(t0, 12_000)), Duration::ZERO);
+        assert_eq!(remaining(t0, Duration::from_secs(7), None, at(t0, 10_000), LIFETIME), Duration::from_secs(2));
+        assert_eq!(remaining(t0, Duration::from_secs(7), None, at(t0, 12_000), LIFETIME), Duration::ZERO);
         // two pauses add up
-        assert_eq!(remaining(t0, Duration::from_millis(1_500), Some(at(t0, 4_000)), at(t0, 8_000)), Duration::from_millis(2_500));
+        assert_eq!(remaining(t0, Duration::from_millis(1_500), Some(at(t0, 4_000)), at(t0, 8_000), LIFETIME), Duration::from_millis(2_500));
     }
 
     #[test]
@@ -921,26 +1075,31 @@ mod tests {
 
     #[test]
     fn the_window_is_as_tall_as_its_cards_and_the_room_to_move() {
-        assert_eq!(window_size(1), (CARD_W, CARD_H));
+        let d = PopupLook::default();
+        assert_eq!(window_size(1, &d), (CARD_W, CARD_H));
         // (the newest card, the last slot: nearest the dock at the bottom, or on top in the top corner; both fill the window exactly)
-        let (n, h) = (3, window_size(3).1);
-        assert_eq!(card_top(PopupPlace::Dock, n - 1, n) + CARD_H, h);
-        assert_eq!(card_top(PopupPlace::Dock, 0, n), 0.0);
-        assert_eq!(card_top(PopupPlace::TopRight, n - 1, n), 0.0);
-        assert_eq!(card_top(PopupPlace::TopRight, 0, n) + CARD_H, h);
+        let (n, h) = (3, window_size(3, &d).1);
+        assert_eq!(card_top(PopupPlace::Dock, n - 1, n, CARD_H) + CARD_H, h);
+        assert_eq!(card_top(PopupPlace::Dock, 0, n, CARD_H), 0.0);
+        assert_eq!(card_top(PopupPlace::TopRight, n - 1, n, CARD_H), 0.0);
+        assert_eq!(card_top(PopupPlace::TopRight, 0, n, CARD_H) + CARD_H, h);
         // (a row coming in starts SHIFT away from the side it comes from: below at the dock, above in the top corner)
         assert_eq!(content_shift(PopupPlace::Dock, SHIFT), SHIFT);
         assert_eq!(content_shift(PopupPlace::TopRight, SHIFT), -SHIFT);
-        assert_eq!(window_size(3).1, 3.0 * CARD_H + 2.0 * GAP);
+        assert_eq!(window_size(3, &d).1, 3.0 * CARD_H + 2.0 * GAP);
         // (the cards do not touch: the next one starts a GAP below)
-        assert_eq!(card_top(PopupPlace::Dock, 1, n) - card_top(PopupPlace::Dock, 0, n), CARD_H + GAP);
-        assert_eq!(window_size(0), window_size(1));
+        assert_eq!(card_top(PopupPlace::Dock, 1, n, CARD_H) - card_top(PopupPlace::Dock, 0, n, CARD_H), CARD_H + GAP);
+        assert_eq!(window_size(0, &d), window_size(1, &d));
+        // (a bigger card: the stack grows with it, the gap stays)
+        let big = PopupLook::from_values(5, 120, 0, 3);
+        assert_eq!(window_size(2, &big), (big.card_w(), 2.0 * big.card_h() + GAP));
+        assert!(big.card_h() > CARD_H);
     }
 
     #[test]
     fn the_corners_keep_off_the_dock_and_the_edges() {
         let work = Rect::from_xywh(0, 0, 1920, 1040);
-        let size = window_size(1);
+        let size = window_size(1, &PopupLook::default());
         let gap = rf_win::dock::layout::px(preview::icon_gap(1.0), 1.0);
         // a bottom dock: the bottom corner sits above its glass, the top one at the top edge, both EDGE from the right
         let glass = Rect::from_xywh(700, 980, 520, 56);
