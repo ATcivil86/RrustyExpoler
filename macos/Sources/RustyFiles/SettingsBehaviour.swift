@@ -177,7 +177,7 @@ extension AppSettings {
 
     /// Whether horizontal swipes navigate back and forward by default.
     static var swipeNavigation: Bool {
-        get { flag("swipeNavigation", false) }
+        get { flag("swipeNavigation", true) }
         set { store(newValue, "swipeNavigation") }
     }
 
