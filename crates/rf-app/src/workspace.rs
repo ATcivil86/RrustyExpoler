@@ -1245,10 +1245,13 @@ impl Workspace {
 
     pub(crate) fn set_picker(&mut self, session: std::rc::Rc<crate::picker::PickSession>, window: &mut Window, cx: &mut Context<Self>) {
         let (patterns, folders_only) = (session.patterns(), session.folders_only());
-        for t in &self.tabs {
-            for v in std::iter::once(&t.left).chain(t.right.as_ref()) {
-                v.update(cx, |v, cx| v.set_picking(patterns.clone(), folders_only, cx));
-            }
+        for t in &mut self.tabs {
+            t.right = None;
+            t.right_active = false;
+            t.left.update(cx, |v, cx| {
+                v.dual = false;
+                v.set_picking(patterns.clone(), folders_only, cx);
+            });
         }
         self.picker = Some(session);
         cx.default_global::<MainPlacements>().0.remove(&window.window_handle().window_id());
@@ -1370,7 +1373,7 @@ impl Workspace {
 
     /// Gives tab `ix` its second pane at `loc` (a tab of the last session that was split); `active`: that pane has the focus.
     fn open_second_pane(&mut self, ix: usize, loc: Location, active: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if ix >= self.tabs.len() || self.tabs[ix].right.is_some() {
+        if self.picker.is_some() || ix >= self.tabs.len() || self.tabs[ix].right.is_some() {
             return;
         }
         let view = self.new_view(loc, window, cx);
@@ -1618,8 +1621,8 @@ impl Workspace {
             .detach();
         }
         self.activate(ix, window, cx);
-        // Settings → "Open new tabs in dual pane"
-        if cx.global::<crate::settings::Settings>().dual_pane_new_tabs && self.tabs[ix].left.read(cx).location().path().is_some() {
+        // Settings → "Open new tabs in dual pane" (pickers stay single-pane)
+        if self.picker.is_none() && cx.global::<crate::settings::Settings>().dual_pane_new_tabs && self.tabs[ix].left.read(cx).location().path().is_some() {
             self.toggle_dual_pane(window, cx);
         }
     }
@@ -1662,8 +1665,8 @@ impl Workspace {
             self.tabs[ix].left.update(cx, |v, _| v.dual = false);
         } else {
             let loc = self.tabs[ix].left.read(cx).location().clone();
-            if matches!(loc, Location::Settings) {
-                return; // Settings stays a single pane (issue 281)
+            if !dual_pane_allowed(self.picker.is_some(), matches!(loc, Location::Settings)) {
+                return; // Pickers and Settings stay single-pane (issues 281, 1005)
             }
             let view = self.new_view(loc, window, cx);
             view.update(cx, |v, _| v.dual = true);
@@ -2346,25 +2349,27 @@ impl Workspace {
                 Item::action(t!("Kompakt görünüme geç"), MenuIcon::Lucide(L::PictureInPicture2), with(|ws, w, cx| ws.toggle_compact(w, cx)))
             },
         ];
-        if split {
-            items.push(Item::sub(
-                t!("Bölmeleri düzenle"),
-                MenuIcon::Lucide(L::LayoutPanelLeft),
-                vec![
-                    Item::action(t!("Yan yana"), MenuIcon::Lucide(L::Columns2), with(|ws, w, cx| ws.arrange_panes(true, w, cx))).checked(vertical),
-                    Item::action(t!("Üst üste"), MenuIcon::Lucide(L::Rows2), with(|ws, w, cx| ws.arrange_panes(false, w, cx))).checked(!vertical),
-                ],
-            ));
-            items.push(Item::action(t!("Etkin bölmeyi kapat"), MenuIcon::Lucide(L::X), with(|ws, w, cx| ws.close_active_pane(w, cx))));
-        } else {
-            items.push(Item::sub(
-                t!("Bölmeyi ayır"),
-                MenuIcon::Lucide(L::LayoutPanelLeft),
-                vec![
-                    Item::action(t!("Yan yana"), MenuIcon::Lucide(L::Columns2), with(|ws, w, cx| ws.split_pane(true, w, cx))).hint("Ctrl+Shift+D"),
-                    Item::action(t!("Üst üste"), MenuIcon::Lucide(L::Rows2), with(|ws, w, cx| ws.split_pane(false, w, cx))),
-                ],
-            ));
+        if self.picker.is_none() {
+            if split {
+                items.push(Item::sub(
+                    t!("Bölmeleri düzenle"),
+                    MenuIcon::Lucide(L::LayoutPanelLeft),
+                    vec![
+                        Item::action(t!("Yan yana"), MenuIcon::Lucide(L::Columns2), with(|ws, w, cx| ws.arrange_panes(true, w, cx))).checked(vertical),
+                        Item::action(t!("Üst üste"), MenuIcon::Lucide(L::Rows2), with(|ws, w, cx| ws.arrange_panes(false, w, cx))).checked(!vertical),
+                    ],
+                ));
+                items.push(Item::action(t!("Etkin bölmeyi kapat"), MenuIcon::Lucide(L::X), with(|ws, w, cx| ws.close_active_pane(w, cx))));
+            } else {
+                items.push(Item::sub(
+                    t!("Bölmeyi ayır"),
+                    MenuIcon::Lucide(L::LayoutPanelLeft),
+                    vec![
+                        Item::action(t!("Yan yana"), MenuIcon::Lucide(L::Columns2), with(|ws, w, cx| ws.split_pane(true, w, cx))).hint("Ctrl+Shift+D"),
+                        Item::action(t!("Üst üste"), MenuIcon::Lucide(L::Rows2), with(|ws, w, cx| ws.split_pane(false, w, cx))),
+                    ],
+                ));
+            }
         }
         items.push(Item::Separator);
         items.push(
@@ -2394,6 +2399,9 @@ impl Workspace {
     }
 
     fn split_pane(&mut self, side_by_side: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picker.is_some() {
+            return;
+        }
         crate::settings::update(cx, |s| s.dual_pane_vertical = side_by_side);
         if self.tabs[self.active].right.is_none() {
             self.toggle_dual_pane(window, cx);
@@ -4251,7 +4259,7 @@ impl Workspace {
                     .when(ext_shown, |d| d.bg(p.selection))
                     .into_any_element()
                 }),
-                "dual" => extra("dual").then(|| {
+                "dual" => (self.picker.is_none() && extra("dual")).then(|| {
                     cmd("cb-dual", L::Columns2, "Çift panel  (Ctrl+Shift+D)", true, look("dual"), cx, |_, w, cx| w.dispatch_action(Box::new(ToggleDualPane), cx))
                         .when(dual_on, |d| d.bg(p.selection))
                         .into_any_element()
@@ -7780,5 +7788,22 @@ mod ctrl_number_tab_tests {
         assert_eq!(tab_index_for_number(1, 0, true, true), None);
         assert_eq!(tab_index_for_number(0, 5, true, true), None);
         assert_eq!(tab_index_for_number(10, 12, true, true), None);
+    }
+}
+
+fn dual_pane_allowed(is_picker: bool, is_settings: bool) -> bool {
+    !is_picker && !is_settings
+}
+
+#[cfg(test)]
+mod picker_single_pane_tests {
+    use super::dual_pane_allowed;
+
+    #[test]
+    fn dual_pane_is_disallowed_in_picker_and_settings() {
+        assert!(dual_pane_allowed(false, false));
+        assert!(!dual_pane_allowed(true, false));
+        assert!(!dual_pane_allowed(false, true));
+        assert!(!dual_pane_allowed(true, true));
     }
 }
