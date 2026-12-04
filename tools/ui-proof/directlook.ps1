@@ -23,7 +23,7 @@ language = "pt-BR"
 directlook_enabled = true
 "@ | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\settings.toml"
 $r = Start-Process $exe -ArgumentList '/select,D:\look\foto.png' -PassThru -RedirectStandardError "$env:OUT\renandock-look.log"
-Start-Sleep 20
+$t = (Get-Date).AddSeconds(20); while ((Get-Date) -lt $t -and -not (Get-Process directlook -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 250 }; Start-Sleep 3
 Stop-DL
 Shot '20-files-antes-do-espaco'
 $w = New-Object -ComObject WScript.Shell

@@ -14,6 +14,10 @@ on:
         description: 'Cenários separados por espaço (notificacoes directlook); vazio = pelo diff'
         required: false
         default: ''
+      completo:
+        description: 'Também posições, processo morto e registro de volta (mais lento)'
+        type: boolean
+        default: false
 
 concurrency:
   group: ui-proof-${{ github.ref }}
@@ -34,6 +38,7 @@ jobs:
       RENANDOCK_NO_DOCK: "1"
       RUST_LOG: warn,rf_app::dock=debug,rf_app::look=debug,rf_win::toasts=debug
       OUT: D:\proof
+      UI_PROOF_FULL: ${{ github.event.inputs.completo == 'true' && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
         with:

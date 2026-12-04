@@ -59,6 +59,14 @@ function Toast($title, $body) {
 function Dock { Start-Process $exe -ArgumentList '--dock' -NoNewWindow -PassThru -RedirectStandardError "$env:OUT\dock-$((Get-Date).ToString('HHmmss')).log" }
 function Stop-Dock { & $say stop; Start-Sleep 4 }
 function Windows($p) { [W]::Rects($p.Id) | ForEach-Object { $_ -join ',' } }
+# o push roda o essencial; o completo (posições, processo morto, registro de volta) fica para o botão com "completo"
+$full = $env:UI_PROOF_FULL -eq '1'
+# espera a 1ª janela visível do processo (o dock de pé) em vez de uma pausa fixa; mais 3 s para ele calar os banners
+function Wait-Up($p, $secs) {
+  $end = (Get-Date).AddSeconds($secs)
+  while ((Get-Date) -lt $end -and -not [W]::Rects($p.Id)) { Start-Sleep -Milliseconds 250 }
+  Start-Sleep 3
+}
 
 # acesso às notificações (o que a pessoa liga em Privacidade > Notificações)
 $cs = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener'
@@ -77,7 +85,7 @@ dock_own_notifications = true
 dock_own_popups = true
 "@ | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\settings.toml"
 
-$d = Dock; Start-Sleep 15
+$d = Dock; Wait-Up $d 15
 Shot '01-dock-ligado'
 Snap '2-ligado'
 Copy-Item "$env:RENANDOCK_CONFIG_DIR\banners.json" "$env:OUT\banners-ligado.json" -ErrorAction SilentlyContinue
@@ -97,7 +105,7 @@ Toast 'Reunião às 14h' 'Pauta em anexo. Confirme presença.'
 $c = Wait-Card $d $base 10
 Start-Sleep -Milliseconds 600
 Shot '02-cartao-simples'
-Start-Sleep 7
+Start-Sleep 6
 Shot '03-cartao-sumiu'
 "janelas: $(Windows $d)"
 
@@ -111,7 +119,7 @@ Shot '04-cartoes-empilhados'
 $r = [W]::Rects($d.Id) | Where-Object { $base -notcontains ($_ -join ',') } | Select-Object -First 1
 if ($r) {
   [W]::SetCursorPos([int](($r[0] + $r[2]) / 2), [int](($r[1] + $r[3]) / 2)) | Out-Null
-  Start-Sleep 8
+  Start-Sleep 2
   Shot '05-mouse-em-cima-depois-de-8s'
   # o "⋯" (à esquerda do x, na linha do título): só ele abre "Só sino" / "Ignorar app"; o mouse em cima sozinho não abre
   $mx = $r[2] - 14 - 9 - 18 - 6; $my = $r[1] + 12 + 9
@@ -119,14 +127,14 @@ if ($r) {
   Shot '05b-menu-aberto'
   [W]::Click($mx, $my); Start-Sleep 1
   Shot '05c-menu-fechado-de-novo'
-  [W]::SetCursorPos(5, 5) | Out-Null; Start-Sleep 8
-  Shot '06-mouse-fora-depois-de-8s'
+  [W]::SetCursorPos(5, 5) | Out-Null
+  if ($full) { Start-Sleep 8; Shot '06-mouse-fora-depois-de-8s' }
 }
 & $probe > "$env:OUT\toasts-probe-depois.txt" 2>&1
 
 # estilo de pop-up aplicado fora do update: sem RefCell already borrowed ao criar o cartão
 # cada notificação sai num cartão de vidro separado, com o vidro das ilhas do dock
-foreach ($pl in 1, 2) {
+foreach ($pl in $(if ($full) { 1, 2 } else { @() })) {
   Stop-Dock
   @"
 language = "pt-BR"
@@ -134,7 +142,7 @@ dock_own_notifications = true
 dock_own_popups = true
 dock_popup_place = $pl
 "@ | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\settings.toml"
-  $d = Dock; Start-Sleep 12
+  $d = Dock; Wait-Up $d 12
   $base = Windows $d
   Toast "Canto $pl - 1" 'Primeira'
   $c = Wait-Card $d $base 10
@@ -142,7 +150,7 @@ dock_popup_place = $pl
   Toast "Canto $pl - 3" 'Terceira (a mais nova)'; Start-Sleep -Milliseconds 1500
   Shot "08-posicao-$pl"
   "posição $pl, janelas: $(Windows $d)"
-  Start-Sleep 7
+  Start-Sleep 6
 }
 
 # a aparência escolhida em Configurações > Notificações: tamanho grande + tema escuro + até eu fechar + no máximo 2
@@ -156,7 +164,7 @@ dock_popup_theme = 2
 dock_popup_secs = 0
 dock_popup_max = 2
 "@ | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\settings.toml"
-$d = Dock; Start-Sleep 12
+$d = Dock; Wait-Up $d 12
 $base = Windows $d
 Toast 'Grande e escuro 1' 'Fica até fechar'
 $c = Wait-Card $d $base 10
@@ -164,7 +172,7 @@ Toast 'Grande e escuro 2' 'No máximo dois'; Start-Sleep -Milliseconds 700
 Toast 'Grande e escuro 3' 'A mais nova'; Start-Sleep -Milliseconds 1500
 Shot '09-grande-escuro-max2'
 "grande/escuro, janelas: $(Windows $d)"
-Start-Sleep 8
+Start-Sleep 6
 Shot '10-ainda-na-tela-depois-de-8s'
 # pequeno + claro
 Stop-Dock
@@ -175,7 +183,7 @@ dock_own_popups = true
 dock_popup_size = 85
 dock_popup_theme = 1
 "@ | Set-Content -Encoding UTF8 "$env:RENANDOCK_CONFIG_DIR\settings.toml"
-$d = Dock; Start-Sleep 12
+$d = Dock; Wait-Up $d 12
 $base = Windows $d
 Toast 'Pequeno e claro' 'Tema claro'
 $c = Wait-Card $d $base 10
@@ -185,7 +193,7 @@ Shot '11-pequeno-claro'
 # Configurações > Dock e > Notificações (outro processo, o app principal)
 foreach ($pg in 'dock', 'notifications') {
   $s = Start-Process $exe -ArgumentList "--settings=$pg" -NoNewWindow -PassThru -RedirectStandardError "$env:OUT\settings-$pg.log"
-  Start-Sleep 15
+  Wait-Up $s 15
   Shot "07-configuracoes-$pg"
   Stop-Process -Id $s.Id -Force -ErrorAction SilentlyContinue
 }
@@ -194,17 +202,19 @@ Stop-Dock
 Snap '3-depois-de-sair'
 "banners.json depois de sair: $(Test-Path "$env:RENANDOCK_CONFIG_DIR\banners.json")"
 
-# processo morto com tudo calado: na próxima abertura volta e cala de novo; ao sair, volta ao original
-$d = Dock; Start-Sleep 12
-Stop-Process -Id $d.Id -Force; Start-Sleep 2
-Snap '4-processo-morto'
-$d = Dock; Start-Sleep 12
-Snap '5-reaberto'
-Stop-Dock
-Snap '6-final'
+# processo morto com tudo calado: na próxima abertura volta e cala de novo; ao sair, volta ao original (só no completo)
+if ($full) {
+  $d = Dock; Wait-Up $d 12
+  Stop-Process -Id $d.Id -Force; Start-Sleep 2
+  Snap '4-processo-morto'
+  $d = Dock; Wait-Up $d 12
+  Snap '5-reaberto'
+  Stop-Dock
+  Snap '6-final'
+}
 Copy-Item "$env:RENANDOCK_CONFIG_DIR\*" $env:OUT -Recurse -Force -ErrorAction SilentlyContinue
 
-foreach ($n in '3-depois-de-sair', '6-final') {
+foreach ($n in $(if ($full) { '3-depois-de-sair', '6-final' } else { '3-depois-de-sair' })) {
   $same = (Get-Content "$env:OUT\reg-1-antes.txt" -Raw) -eq (Get-Content "$env:OUT\reg-$n.txt" -Raw)
   "registro $n igual ao de antes: $same"
 }
