@@ -399,6 +399,10 @@ impl MiddleIsland {
                 self.load_icons(cx);
                 cx.notify();
             }
+            // the same apps at another width: the distance between the icons changed in the settings
+            if self.report_width(cx) {
+                cx.notify();
+            }
             return;
         }
         // the same apps in the same places (another window came to the front, a pin was read again from its own copy): an icon in the hand,
@@ -429,12 +433,20 @@ impl MiddleIsland {
         self.icon_srcs = icon_sources(&self.items);
         self.prune_icons(cx);
         self.load_icons(cx);
-        let w = self.width();
-        if (w - self.reported).abs() > 0.5 {
-            self.reported = w;
-            super::host::set_width(self.mon, Kind::Middle, w, cx);
-        }
+        self.report_width(cx);
         cx.notify();
+    }
+
+    /// Tells the host the island's width at rest when it is not the one told before. Whether it was told.
+    fn report_width(&mut self, cx: &mut Context<Self>) -> bool {
+        let w = self.width();
+        if (w - self.reported).abs() <= 0.5 {
+            return false;
+        }
+        self.reported = w;
+        self.min_told = None;
+        super::host::set_width(self.mon, Kind::Middle, w, cx);
+        true
     }
 
     /// The dock unit (the display scale times the dock's size) is not the one the cached icons were asked for. Not while the Dock page's
