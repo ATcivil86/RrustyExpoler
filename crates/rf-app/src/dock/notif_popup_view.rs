@@ -24,8 +24,12 @@
 //!
 //! MOTION: a card's content comes in with [`ENTER_MS`] of fade and an 8 px rise and leaves with [`LEAVE_MS`] of fade and an 8 px drop
 //! (the glass cannot fade: a card that goes gives it up for the islands' own fill, which fades with it); with
-//! animations off (`settings::animations`) it just appears and disappears. The pointer is also read in the 16 ms tick, because
-//! Windows sends a window no last move when the pointer leaves it (the same reason the hover preview reads it).
+//! animations off (`settings::animations`) it just appears and disappears.
+//!
+//! THE POINTER is read in the 16 ms tick against the cards' places ([`pointer_on`]), not taken from the windows' own hover: Windows
+//! sends a window no last move when the pointer leaves it, so a window went on thinking the pointer was still on it, and coming back
+//! to that card from another one was never seen (the buttons stayed on the other card). The gaps between the cards count as the
+//! stack, so going from one card to the next neither restarts the clock nor makes the buttons blink.
 //!
 //! WITH A FULL-SCREEN PROGRAM in front the queue is emptied instead of drawn (the notifications are in the bell).
 
@@ -76,6 +80,19 @@ const TICK: Duration = Duration::from_millis(16);
 const GLASS_TICK: Duration = Duration::from_millis(100);
 
 // ---------------------------------------------------------------- the pure parts
+
+/// Where the pointer `at` is on the stack of cards (`rects`, device px): the card under it, or the one it came from, `current`, while it
+/// crosses a gap between two cards; and whether it is on the stack at all (the cards and the gaps between them), which pauses the clock.
+pub fn pointer_on(rects: &[(u32, Rect)], at: Option<(i32, i32)>, current: Option<u32>) -> (Option<u32>, bool) {
+    let Some((x, y)) = at else { return (None, false) };
+    if let Some(&(id, _)) = rects.iter().find(|(_, r)| r.contains(x, y)) {
+        return (Some(id), true);
+    }
+    let mut all = rects.iter().map(|(_, r)| *r);
+    let Some(first) = all.next() else { return (None, false) };
+    let stack = all.fold(first, |a, r| Rect { left: a.left.min(r.left), top: a.top.min(r.top), right: a.right.max(r.right), bottom: a.bottom.max(r.bottom) });
+    if stack.contains(x, y) { (current.filter(|c| rects.iter().any(|(id, _)| id == c)), true) } else { (None, false) }
+}
 
 /// The time a card has left: `shown_at` is when it appeared, `paused_total` the time it spent paused before, `paused_since` when the
 /// current pause began (`None` when not paused), `now` the moment asked. A pause counts from `paused_since` to `now` without being
@@ -457,10 +474,10 @@ impl Cards {
     /// Returns whether the ticking goes on.
     fn tick(&mut self, cx: &mut Context<Self>) -> bool {
         let now = Instant::now();
-        if self.paused && !self.pointer_inside() {
-            self.set_paused(false, now);
-            self.hover = None;
-        }
+        let (hover, inside) = pointer_on(&self.rects, geo::cursor(), self.hover);
+        let moved = hover != self.hover || inside != self.paused;
+        self.hover = hover;
+        self.set_paused(inside, now);
         let before = self.slots.len();
         self.slots.retain(|s| s.leaving.is_none_or(|at| now.saturating_duration_since(at).as_millis() < u128::from(LEAVE_MS)));
         let due: Vec<u32> = self.slots.iter().filter(|s| s.leaving.is_none() && s.left(now).is_zero()).map(|s| s.toast.id).collect();
@@ -471,7 +488,12 @@ impl Cards {
             self.hover = None;
             self.paused = false;
         }
-        cx.notify();
+        // (a redraw only when something on the cards moves: the time line runs while not paused, a card comes in or goes, the pointer
+        // went to another card; three windows redrawn every 16 ms for nothing made the hover stutter)
+        let moving = self.slots.iter().any(|s| s.leaving.is_some() || now.saturating_duration_since(s.shown_at).as_millis() < u128::from(ENTER_MS));
+        if !self.paused || moving || moved || changed {
+            cx.notify();
+        }
         if !due.is_empty() {
             cx.defer(move |cx| {
                 for id in due {
@@ -484,10 +506,6 @@ impl Cards {
             cx.defer(place);
         }
         !empty
-    }
-
-    fn pointer_inside(&self) -> bool {
-        geo::cursor().is_some_and(|(x, y)| self.rects.iter().any(|(_, r)| r.contains(x, y)))
     }
 
     fn set_paused(&mut self, on: bool, now: Instant) {
@@ -504,18 +522,14 @@ impl Cards {
         }
     }
 
-    /// The pointer came onto a card (or left it): on one, every card's time stops; the pause ends in the tick, once the pointer is on
-    /// none of them (going from one card to the next crosses the gap between their windows without ending it).
+    /// The pointer came onto a card: shown at once, without waiting for the tick (which alone decides when it has left, see
+    /// [`pointer_on`]).
     fn hover_card(&mut self, id: u32, on: bool, cx: &mut Context<Self>) {
-        if on {
+        if on && self.hover != Some(id) {
+            self.hover = Some(id);
             self.set_paused(true, Instant::now());
-            if self.hover != Some(id) {
-                self.hover = Some(id);
-            }
-        } else if self.hover == Some(id) {
-            self.hover = None;
+            cx.notify();
         }
-        cx.notify();
     }
 
     fn toast_of(&self, id: u32) -> Option<&Toast> {
@@ -746,6 +760,8 @@ impl Render for CardView {
                     .size_full()
                     .relative()
                     .top(px(shift))
+                    // (rounded as the card: the clip of `overflow_hidden` is square, so a square highlight showed past the corners)
+                    .rounded(px(radius))
                     .when(hot, |d| d.bg(card_hot))
                     .px(px(PAD))
                     .py(px(12.))
@@ -883,6 +899,18 @@ mod tests {
         let items = vec![toast(1, "A!A"), toast(2, "B!B"), toast(3, "a!a")];
         assert_eq!(ids_of_app(&items, "A!A"), [1, 3]);
         assert!(ids_of_app(&items, "C!C").is_empty());
+    }
+
+    #[test]
+    fn the_pointer_is_read_against_the_cards_and_the_gaps_keep_the_card() {
+        let rects = [(1, Rect::from_xywh(0, 0, 100, 50)), (2, Rect::from_xywh(0, 60, 100, 50))];
+        assert_eq!(pointer_on(&rects, Some((10, 10)), None), (Some(1), true));
+        assert_eq!(pointer_on(&rects, Some((10, 70)), Some(1)), (Some(2), true), "back and forth between cards is always seen");
+        assert_eq!(pointer_on(&rects, Some((10, 55)), Some(1)), (Some(1), true), "in the gap: still the card it came from, still paused");
+        assert_eq!(pointer_on(&rects, Some((10, 55)), Some(9)), (None, true), "a card that has gone is not kept");
+        assert_eq!(pointer_on(&rects, Some((200, 55)), Some(1)), (None, false));
+        assert_eq!(pointer_on(&rects, None, Some(1)), (None, false));
+        assert_eq!(pointer_on(&[], Some((0, 0)), None), (None, false));
     }
 
     #[test]
