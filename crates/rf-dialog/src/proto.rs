@@ -21,6 +21,25 @@ pub struct Filter {
     pub spec: String,
 }
 
+/// What the picker tells the DLL while a dialog is open: one length-prefixed JSON frame on the
+/// request's pipe, before the final [`Response`]. An old DLL never sends a request with
+/// `live_events`/`window_events`, so an old picker never sends it a frame it cannot decode.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum PickEvent {
+    /// The name box's text changed: the DLL keeps `GetFileName` current; no app event.
+    FileName { name: String },
+    /// The selection changed: the DLL updates its live folder/name and calls `OnSelectionChange`.
+    SelectionChange { paths: Vec<String>, folder: String, file_name: String },
+    /// The user moved to another folder: the DLL calls `OnFolderChange`.
+    FolderChange { folder: String },
+    /// The chosen file type changed: the DLL calls `OnTypeChange`.
+    TypeChange { index: u32 },
+    /// The picker's own window, once it exists, for `IOleWindow::GetWindow`. Sent only when the
+    /// request set `window_events`.
+    Window { hwnd: isize },
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct Request {
     pub mode: Mode,
@@ -51,6 +70,15 @@ pub struct Request {
     /// to the folder last picked in for this app, as Windows' own dialog does with its memory (HANO on Discord, 2026-12-05).
     #[serde(default)]
     pub folder_from_app: Option<bool>,
+    /// Whether this DLL understands the live events (`SelectionChange`, `FolderChange`,
+    /// `TypeChange`, `FileName`). An older DLL does not send events at all; the picker then
+    /// keeps the request/answer flow only. (An old picker ignores the field.)
+    #[serde(default)]
+    pub live_events: bool,
+    /// Whether this DLL understands [`PickEvent::Window`] and wants the picker's HWND for
+    /// `IOleWindow::GetWindow`. (An old picker ignores it; an old DLL never sends it.)
+    #[serde(default)]
+    pub window_events: bool,
 }
 
 /// Whether an app that showed an Open dialog also takes a folder from it, from what its OK button says for each kind of selection.
@@ -237,6 +265,29 @@ mod tests {
         let mut buf = Vec::new();
         write_msg(&mut buf, &r).unwrap();
         assert_eq!(read_msg::<Request>(&mut buf.as_slice()).unwrap(), r);
+    }
+
+    #[test]
+    fn live_events_round_trip_and_an_old_request_has_none() {
+        let events = [
+            PickEvent::FileName { name: "a.txt".into() },
+            PickEvent::SelectionChange { paths: vec![r"C:\a.txt".into()], folder: r"C:\".into(), file_name: "a.txt".into() },
+            PickEvent::FolderChange { folder: r"C:\Windows".into() },
+            PickEvent::TypeChange { index: 2 },
+            PickEvent::Window { hwnd: 0x1234 },
+        ];
+        for e in events {
+            let json = serde_json::to_value(&e).unwrap();
+            assert!(json.get("event").is_some(), "an event frame is tagged: {json}");
+            let back: PickEvent = serde_json::from_value(json).unwrap();
+            assert_eq!(back, e);
+        }
+        let mut v = serde_json::to_value(Request::default()).unwrap();
+        let obj = v.as_object_mut().unwrap();
+        obj.remove("live_events");
+        obj.remove("window_events");
+        let old: Request = serde_json::from_value(v).unwrap();
+        assert!(!old.live_events && !old.window_events, "an old DLL sends no live frames");
     }
 
     #[test]

@@ -13,7 +13,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rf_core::Location;
-use rustyfiles_dialog::proto::{Mode, Request, Response, first_ext, read_msg, write_msg};
+use rustyfiles_dialog::proto::{Mode, PickEvent, Request, Response, first_ext, read_msg, write_msg};
 
 use crate::folder_view::FolderView;
 use crate::t;
@@ -25,6 +25,47 @@ pub const PICK_PREFIX: &str = "\u{1}pick:";
 
 /// At most this many folders of rustyfiles' windows come into the dialog as tabs.
 const MORE_TABS: usize = 12;
+
+/// What the app can ask for in its event handlers (`GetFolder`, `GetResults`, `GetFileName`,
+/// ...): the picker keeps the DLL's copy of that state current, one change at a time.
+fn sync_live(ws: &Workspace, s: &PickSession, cx: &App) {
+    let folder = ws.active_view().read(cx).picker_get_folder().unwrap_or_default();
+    let paths: Vec<String> = selection(ws, cx).iter().map(|(p, _)| p.to_string_lossy().into_owned()).collect();
+    let file_name = s.name.read(cx).value().to_string();
+    let index = s.filter_ix.get();
+    let (selection_changed, folder_changed, name_changed, index_changed);
+    {
+        let mut last = s.last_live.borrow_mut();
+        selection_changed = paths != last.selection;
+        folder_changed = folder != last.folder;
+        name_changed = file_name != last.file_name;
+        index_changed = index != last.index;
+        if selection_changed {
+            last.selection = paths.clone();
+        }
+        if folder_changed {
+            last.folder = folder.clone();
+        }
+        if name_changed {
+            last.file_name = file_name.clone();
+        }
+        if index_changed {
+            last.index = index;
+        }
+    }
+    if index_changed {
+        s.send_event(PickEvent::TypeChange { index });
+    }
+    if folder_changed {
+        s.send_event(PickEvent::FolderChange { folder: folder.clone() });
+    }
+    if name_changed {
+        s.send_event(PickEvent::FileName { name: file_name.clone() });
+    }
+    if selection_changed {
+        s.send_event(PickEvent::SelectionChange { paths, folder, file_name });
+    }
+}
 
 pub struct PickSession {
     pub req: Request,
@@ -42,6 +83,17 @@ pub struct PickSession {
     _sub: RefCell<Option<Subscription>>,
     /// Where the Open / Save button was last drawn, for Windows' "Snap To" (issue 148).
     pub ok_at: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// What the picker last told the app, so only changes are sent.
+    last_live: RefCell<LiveSent>,
+}
+
+/// The live state last sent to the DLL: the app reads it through its getters.
+#[derive(Default, Clone, PartialEq, Eq)]
+struct LiveSent {
+    folder: String,
+    selection: Vec<String>,
+    file_name: String,
+    index: u32,
 }
 
 impl PickSession {
@@ -52,6 +104,20 @@ impl PickSession {
 
     pub fn folders_only(&self) -> bool {
         self.req.mode == Mode::Folder
+    }
+
+    /// Tells the DLL what the user just did: it passes it to the app's event sinks and keeps
+    /// its live getters current. An older DLL never asked for these (it would read a frame as
+    /// the answer); the window it did ask for is the one exception.
+    pub(crate) fn send_event(&self, event: PickEvent) {
+        if !self.req.live_events && !matches!(event, PickEvent::Window { .. }) {
+            return;
+        }
+        if let Some(pipe) = self.pipe.borrow_mut().as_mut() {
+            if let Err(e) = write_msg(pipe, &event) {
+                dialog_log(&format!("app picker: an event to the app did not go through: {e}"));
+            }
+        }
     }
 
     /// Written right here, before the window closes: when rustyfiles was started only for this
@@ -411,6 +477,13 @@ fn open_window(pipe: File, req: Request, cx: &mut App) {
             // (the box's own words, shown while it is empty: the strip has no label beside it any more)
             let hint = if req.mode == Mode::Folder { t!("Klasör:") } else { t!("Dosya adı:") }.trim_end_matches(':').to_string();
             let name = cx.new(|cx| InputState::new(window, cx).placeholder(hint).default_value(req.file_name.clone()));
+            // (what the app was told is on screen when the picker opens: only later changes are events)
+            let live0 = LiveSent {
+                folder: req.folder.clone().unwrap_or_default(),
+                selection: Vec::new(),
+                file_name: req.file_name.clone(),
+                index: req.filter_index.max(1),
+            };
             let session = Rc::new(PickSession {
                 filter_ix: Cell::new(req.filter_index.max(1)),
                 req,
@@ -420,6 +493,7 @@ fn open_window(pipe: File, req: Request, cx: &mut App) {
                 touched: Cell::new(false),
                 _sub: RefCell::new(None),
                 ok_at: Rc::new(Cell::new(None)),
+                last_live: RefCell::new(live0),
             });
             let sub = cx.subscribe_in(&name, window, |ws: &mut Workspace, _, ev: &InputEvent, window, cx| {
                 if let InputEvent::PressEnter { .. } = ev {
@@ -430,6 +504,13 @@ fn open_window(pipe: File, req: Request, cx: &mut App) {
             let save = session.req.mode == Mode::Save;
             let ok_at = session.ok_at.clone();
             ws.set_picker(session, window, cx);
+            if let Some(s) = ws.picker() {
+                // The wrapper's `IOleWindow::GetWindow` answers the picker's own window once it
+                // exists. Only a DLL that asked for it (the request flag) gets the event.
+                if s.req.window_events {
+                    s.send_event(PickEvent::Window { hwnd });
+                }
+            }
             // Windows' "Snap To" (Mouse settings: "Automatically move pointer to the default button in a dialog box"): its own Open
             // and Save dialogs put the pointer on their Open / Save button, and a browser's "Save as" through ours did not (issue 148,
             // "this works for deleting or renaming items, but not ... when the save download window appears"). Once the dialog is
@@ -857,6 +938,8 @@ fn tell(msg: &str, window: &mut Window, cx: &mut App) {
 /// The strip at the bottom of the window.
 pub(crate) fn footer(ws: &mut Workspace, s: &Rc<PickSession>, p: &Palette, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     sync_name(ws, s, window, cx);
+    // What the app may ask for in its handlers: the folder, selection, name and type on screen.
+    sync_live(ws, s, cx);
     // the button says what it will do: the app's own words for a folder while a folder is what OK answers with
     let ok: SharedString = {
         let dir = ws.active_view().read(cx).current_dir();
