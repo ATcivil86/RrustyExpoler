@@ -169,20 +169,30 @@ pub(crate) fn item_tip_card(
     v_flex().min_w(px(220.)).max_w(px(360.)).py(px(2.)).gap(px(8.)).child(title).child(div().h(px(1.)).bg(p.divider)).child(table).into_any_element()
 }
 
-/// "Today / yesterday / this week ..." of a time.
+/// "Today / yesterday / this week / last week ..." of a time, newest first.
+///
+/// (Discussion 1095: "when grouping by date, there are no these groups: in the future, last week, last month, last year", as
+/// Directory Opus has them; File Explorer has last week and last month too.)
 fn relative_day(ms: i64, now: chrono::DateTime<chrono::Local>) -> (u32, String) {
     use chrono::{Datelike, TimeZone};
     let Some(t) = chrono::Local.timestamp_millis_opt(ms).single().filter(|_| ms > 0) else {
-        return (6, "Bilinmiyor".into());
+        return (10, "Bilinmiyor".into());
     };
-    let days = (now.date_naive() - t.date_naive()).num_days();
+    let (day, today) = (t.date_naive(), now.date_naive());
+    let days = (today - day).num_days();
+    let last_week = (today - chrono::Duration::days(7)).iso_week();
+    let (last_month_year, last_month) = if now.month() == 1 { (now.year() - 1, 12) } else { (now.year(), now.month() - 1) };
     match days {
-        d if d <= 0 => (0, "Bugün".into()),
-        1 => (1, "Dün".into()),
-        d if d < 7 && t.iso_week() == now.iso_week() => (2, "Bu hafta".into()),
-        _ if t.year() == now.year() && t.month() == now.month() => (3, "Bu ay".into()),
-        _ if t.year() == now.year() => (4, "Bu yıl".into()),
-        _ => (5, "Daha eski".into()),
+        d if d < 0 => (0, "Gelecekte".into()),
+        0 => (1, "Bugün".into()),
+        1 => (2, "Dün".into()),
+        d if d < 7 && day.iso_week() == today.iso_week() => (3, "Bu hafta".into()),
+        d if d < 14 && day.iso_week() == last_week => (4, "Geçen hafta".into()),
+        _ if t.year() == now.year() && t.month() == now.month() => (5, "Bu ay".into()),
+        _ if t.year() == last_month_year && t.month() == last_month => (6, "Geçen ay".into()),
+        _ if t.year() == now.year() => (7, "Bu yıl".into()),
+        _ if t.year() == now.year() - 1 => (8, "Geçen yıl".into()),
+        _ => (9, "Daha eski".into()),
     }
 }
 
@@ -847,6 +857,9 @@ pub struct FolderView {
     settings_scroll: ScrollHandle,
     /// A wheel click's auto-scroll while it runs (see [`FolderView::begin_autoscroll`]).
     autoscroll: Option<AutoScroll>,
+    /// A drag held near the list's top or bottom edge: the scroll's speed (pixels a frame, negative up) and when a drag event
+    /// last said so. See [`FolderView::drag_near_edge`].
+    drag_edge: Option<(f32, Instant)>,
     /// The Details columns this folder was given in it (see [`FolderView::col_prefs`]); `None`: those of Settings.
     own_cols: Option<crate::settings::ColumnPrefs>,
     pub focus: FocusHandle,
@@ -941,6 +954,9 @@ pub struct FolderView {
     git_commits: Option<Arc<std::collections::HashMap<String, rf_win::git::Commit>>>,
     /// Columns view: listings of ancestor / next folders (sorted, filtered).
     column_cache: std::collections::HashMap<PathBuf, Arc<Vec<Entry>>>,
+    /// What the side columns were listed with (the Open/Save window's type patterns, folders only, the sort): the cache is
+    /// emptied when it changes (see `ensure_column`).
+    column_spec: Option<(String, bool, SortSpec)>,
     column_pending: HashSet<PathBuf>,
     /// Folder sizes for the Size column: clicked ("Boyutu hesapla") or all visible ones
     /// (Settings → "Calculate folder sizes").
@@ -1155,6 +1171,7 @@ impl FolderView {
             scroll: UniformListScrollHandle::new(),
             settings_scroll: ScrollHandle::new(),
             autoscroll: None,
+            drag_edge: None,
             own_cols: None,
             focus: cx.focus_handle(),
             reselect: None,
@@ -1210,6 +1227,7 @@ impl FolderView {
             git: None,
             git_commits: None,
             column_cache: Default::default(),
+            column_spec: None,
             column_pending: HashSet::new(),
             folder_sizes: Default::default(),
             adaptive_pending: false,
@@ -1414,6 +1432,12 @@ impl FolderView {
     }
 
     fn ensure_column(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        // (listed with other types or another order: everything is listed again)
+        let now = (self.filter.patterns.clone(), self.filter.folders_only, self.sort);
+        if self.column_spec.as_ref() != Some(&now) {
+            self.column_cache.clear();
+            self.column_spec = Some(now);
+        }
         if self.column_cache.contains_key(&dir) || !self.column_pending.insert(dir.clone()) {
             return;
         }
@@ -1422,26 +1446,36 @@ impl FolderView {
         }
         // the list's own visibility rules: hidden, system and dot files (issue 51: "Hidden files and dotfiles can't be hidden as
         // they can in other layouts"; the side columns only looked at the hidden attribute)
+        // And, as the current column has them, the Open/Save window's file types and the list's sort. WHY (issue 1177, a video of an
+        // app's Open window in Columns, "Programs" chosen as the type): a side column listed every file in the default order, and
+        // the moment one of its files was clicked it became the current column, lost every file of another type and took the list's
+        // order, so its content jumped under the pointer.
         let shown = Filter {
             show_hidden: self.filter.show_hidden,
             show_system: self.filter.show_system,
             dot_hidden: self.filter.dot_hidden,
+            patterns: self.filter.patterns.clone(),
+            folders_only: self.filter.folders_only,
             ..Default::default()
         };
+        let spec = self.column_sort(&dir, cx);
         let d2 = dir.clone();
         let work = cx.background_spawn(async move {
             let mut v = Vec::new();
             let _ = rf_win::list_dir(&d2, 4096, &|| false, &mut |b| v.extend(b));
             v.retain(|e| shown.accepts(e));
-            let spec = SortSpec::default();
             v.sort_by(|a, b| spec.compare(a, b));
             v
         });
+        let listed_with = self.column_spec.clone();
         cx.spawn(async move |this, cx| {
             let v = work.await;
             let _ = this.update(cx, |t, cx| {
                 t.column_pending.remove(&dir);
-                t.column_cache.insert(dir, Arc::new(v));
+                // (listed with types or an order that changed meanwhile: dropped, the next frame asks again)
+                if t.column_spec == listed_with {
+                    t.column_cache.insert(dir, Arc::new(v));
+                }
                 cx.notify();
             });
         })
@@ -1499,7 +1533,7 @@ impl FolderView {
                     }))
                     // a press anywhere else applies the new name, as in Explorer (issue 180)
                     .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| this.commit_rename_if_open(window, cx)))
-                    .child(crate::text_menu::input(&inp).appearance(false).small().px_0())
+                    .child(crate::text_menu::input(&inp).appearance(false).small().px_0().mt(px(-RENAME_TEXT_LIFT)))
                     .into_any_element(),
                 None => div()
                     .flex_1()
@@ -3274,12 +3308,63 @@ impl FolderView {
             return;
         }
         let Location::Path(p) = self.location().clone() else { return };
-        let (l, adaptive) = match crate::layouts::get(&p, cx) {
+        let (l, adaptive) = folder_layout_for(&p, &s, cx);
+        self.apply_layout_values(l, adaptive, cx);
+    }
+
+    /// The order a side column of the Columns view is listed in: the one its folder gets when it is opened (its own remembered
+    /// layout, or the adaptive one), or the tab's when one layout is used for every folder.
+    fn column_sort(&self, dir: &Path, cx: &mut App) -> SortSpec {
+        let s = cx.global::<crate::settings::Settings>().clone();
+        if s.sync_layout {
+            return self.sort;
+        }
+        let (l, _) = folder_layout_for(dir, &s, cx);
+        SortSpec { key: l.sort, dir: if l.desc { SortDir::Desc } else { SortDir::Asc }, dirs_first: l.dirs_first, files_first: l.files_first }
+    }
+
+    fn apply_layout_values(&mut self, l: crate::layouts::FolderLayout, adaptive: bool, cx: &mut Context<Self>) {
+
+        self.view_mode = match l.view {
+            1 | 3 | 4 => ViewMode::Grid,
+            2 => ViewMode::Columns,
+            _ => ViewMode::Details,
+        };
+        self.grid_style = match l.view {
+            3 => GridStyle::Cards,
+            4 => GridStyle::List,
+            _ => GridStyle::Tiles,
+        };
+        self.sort = SortSpec { key: l.sort, dir: if l.desc { SortDir::Desc } else { SortDir::Asc }, dirs_first: l.dirs_first, files_first: l.files_first };
+        self.row_size = l.row_size.min(ROW_SIZES.len() as u8 - 1);
+        self.grid_size = l.grid_size.min(GRID_SIZES.len() as u8 - 1);
+        self.group = GroupBy::from_index(l.group);
+        self.collapsed.clear();
+        if self.group == GroupBy::Tag {
+            self.refresh_tag_snap(cx);
+        }
+        self.adaptive_pending = adaptive;
+    }
+
+}
+
+/// Known folders with a layout of their own in adaptive mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KnownKind {
+    Pictures,
+    Downloads,
+}
+
+/// Pictures and Videos (and folders inside them), or Downloads itself.
+/// The layout a folder opens with when every folder keeps its own: the one remembered for it, the adaptive one (Pictures and
+/// Videos as a grid, Downloads newest first in date groups), else the defaults of Settings. True: adaptive, decided once listed.
+fn folder_layout_for(p: &Path, s: &crate::settings::Settings, cx: &mut App) -> (crate::layouts::FolderLayout, bool) {
+    match crate::layouts::get(p, cx) {
             Some(l) => (l, false),
             // Adaptive, like Explorer's folder types: Pictures and Videos as a grid, Downloads
             // newest first in date groups (the rest is decided once the folder is listed)
-            None if s.default_view == crate::settings::DefaultView::Adaptive && known_kind(&p).is_some() => {
-                let grid = known_kind(&p) != Some(KnownKind::Downloads);
+            None if s.default_view == crate::settings::DefaultView::Adaptive && known_kind(p).is_some() => {
+                let grid = known_kind(p) != Some(KnownKind::Downloads);
                 (
                     crate::layouts::FolderLayout {
                         view: if grid { 1 } else { 0 },
@@ -3313,42 +3398,9 @@ impl FolderView {
                 },
                 s.default_view == crate::settings::DefaultView::Adaptive,
             ),
-        };
-        self.apply_layout_values(l, adaptive, cx);
-    }
-
-    fn apply_layout_values(&mut self, l: crate::layouts::FolderLayout, adaptive: bool, cx: &mut Context<Self>) {
-        self.view_mode = match l.view {
-            1 | 3 | 4 => ViewMode::Grid,
-            2 => ViewMode::Columns,
-            _ => ViewMode::Details,
-        };
-        self.grid_style = match l.view {
-            3 => GridStyle::Cards,
-            4 => GridStyle::List,
-            _ => GridStyle::Tiles,
-        };
-        self.sort = SortSpec { key: l.sort, dir: if l.desc { SortDir::Desc } else { SortDir::Asc }, dirs_first: l.dirs_first, files_first: l.files_first };
-        self.row_size = l.row_size.min(ROW_SIZES.len() as u8 - 1);
-        self.grid_size = l.grid_size.min(GRID_SIZES.len() as u8 - 1);
-        self.group = GroupBy::from_index(l.group);
-        self.collapsed.clear();
-        if self.group == GroupBy::Tag {
-            self.refresh_tag_snap(cx);
         }
-        self.adaptive_pending = adaptive;
-    }
-
 }
 
-/// Known folders with a layout of their own in adaptive mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum KnownKind {
-    Pictures,
-    Downloads,
-}
-
-/// Pictures and Videos (and folders inside them), or Downloads itself.
 fn known_kind(p: &std::path::Path) -> Option<KnownKind> {
     use rf_win::known::KnownFolder;
     static PATHS: std::sync::OnceLock<Vec<(std::path::PathBuf, KnownKind)>> = std::sync::OnceLock::new();
@@ -4285,7 +4337,7 @@ impl FolderView {
                     }))
                     // a press anywhere else applies the new name, as in Explorer (issue 180)
                     .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| this.commit_rename_if_open(window, cx)))
-                    .child(crate::text_menu::input(&inp).appearance(false).small().px_0()),
+                    .child(crate::text_menu::input(&inp).appearance(false).small().px_0().mt(px(-RENAME_TEXT_LIFT))),
             )
         } else {
             match style {
@@ -5636,6 +5688,52 @@ impl FolderView {
         .detach();
     }
 
+    /// A drag over the list, `speed` pixels a frame from [`drag_edge_speed`] (0: away from the edges). Near an edge the list scrolls
+    /// by itself while the drag stays there, as File Explorer's does.
+    ///
+    /// WHY (Discord, 2026-12-04: "If the list too long, dragging the files not scrolling automatically"). A file dragged to a folder
+    /// further down a long list could not reach it: the wheel does not turn while a drag holds the button, so the drag had to be
+    /// given up. Windows' drag loop repeats the drag-over event while the pointer rests, but not in a steady rhythm, so the scroll
+    /// runs on a timer of its own and stops once no drag event has come for a moment (the drag left the list, or ended).
+    fn drag_near_edge(&mut self, speed: f32, window: &mut Window, cx: &mut Context<Self>) {
+        if speed == 0. {
+            self.drag_edge = None;
+            return;
+        }
+        let running = self.drag_edge.is_some();
+        self.drag_edge = Some((speed, Instant::now()));
+        if running || self.view_mode == ViewMode::Columns {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(16)).await;
+                let go = this
+                    .update(cx, |v, cx| {
+                        let Some((speed, seen)) = v.drag_edge else { return false };
+                        // (no drag event for a while: the drag has left the list or ended)
+                        if seen.elapsed() > Duration::from_millis(300) {
+                            v.drag_edge = None;
+                            return false;
+                        }
+                        let handle = v.scroll.0.borrow().base_handle.clone();
+                        let (off, max) = (handle.offset(), handle.max_offset());
+                        let y = (f32::from(off.y) - speed).clamp(-f32::from(max.y), 0.);
+                        if (y - f32::from(off.y)).abs() > f32::EPSILON {
+                            handle.set_offset(point(off.x, px(y)));
+                            cx.notify();
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+                if !go {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     /// One frame of the auto-scroll: false when it has ended.
     fn autoscroll_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(a) = &self.autoscroll else { return false };
@@ -6634,7 +6732,7 @@ impl FolderView {
                     }))
                     // a press anywhere else applies the new name, as in Explorer (issue 180)
                     .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| this.commit_rename_if_open(window, cx)))
-                    .child(crate::text_menu::input(&inp).appearance(false).small().px_0())
+                    .child(crate::text_menu::input(&inp).appearance(false).small().px_0().mt(px(-RENAME_TEXT_LIFT)))
                     .into_any_element(),
                 None => {
                     let plain = div()
@@ -7114,7 +7212,7 @@ impl FolderView {
                             cx.notify();
                         }
                     }))
-                    .on_drag_move::<ExternalPaths>(cx.listener(|this, ev: &DragMoveEvent<ExternalPaths>, _, cx| {
+                    .on_drag_move::<ExternalPaths>(cx.listener(|this, ev: &DragMoveEvent<ExternalPaths>, window, cx| {
                         // (only while the pointer is over the list: every listener hears every move, and the tree's or a tab's
                         // own effect must not be overwritten by the list's)
                         if ev.bounds.contains(&ev.event.position)
@@ -7122,8 +7220,15 @@ impl FolderView {
                         {
                             show_drop_effect(ev.drag(cx).paths(), &dir);
                         }
+                        let speed = if ev.bounds.contains(&ev.event.position) {
+                            drag_edge_speed(f32::from(ev.event.position.y - ev.bounds.top()), f32::from(ev.bounds.size.height))
+                        } else {
+                            0.
+                        };
+                        this.drag_near_edge(speed, window, cx);
                     }))
                     .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                        this.drag_edge = None;
                         if let Some(dir) = this.current_dir() {
                             crate::workspace::drop_files(paths, dir, cx);
                         } else if let Some(dest) = this.shell_dest() {
@@ -8199,6 +8304,9 @@ fn empty_state(p: &Palette, icon: L, title: String, sub: &'static str) -> impl I
 /// Inline rename: how far the edit box reaches left of the name (its border plus padding), so
 /// the text inside starts exactly where the name was drawn.
 const RENAME_INSET: f32 = 5.;
+/// How far the rename field is lifted: the kit's text field draws its line 2 px lower than the row draws the same name, so the
+/// name jumped down when F2 opened the box (issue 1146). Measured in Details (rows of 22 to 52 px), List and Columns.
+const RENAME_TEXT_LIFT: f32 = 2.;
 
 /// The empty strip between the rows of the details list and the list's right edge (the preview pane, the other pane, the window).
 ///
@@ -8585,6 +8693,21 @@ struct AutoScroll {
 
 /// How far the list moves in one frame (16 ms) for the pointer `dy` pixels below the spot of the wheel click (above: negative). Still
 /// within a small circle around it, then faster the farther the pointer goes, with a ceiling.
+/// How fast a drag scrolls the list, in pixels a frame: 0 away from the edges, faster the nearer the pointer is to the top
+/// (negative: up) or the bottom edge (positive). `y` is the pointer's distance from the list's top, `height` the list's height. Pure.
+pub(crate) fn drag_edge_speed(y: f32, height: f32) -> f32 {
+    // the band at each edge that scrolls, smaller on a short list so that its middle still takes a drop
+    let band = (height / 5.).clamp(12., 48.);
+    const FASTEST: f32 = 18.;
+    if y < band {
+        -FASTEST * (1. - y.max(0.) / band).max(0.15)
+    } else if y > height - band {
+        FASTEST * (1. - (height - y).max(0.) / band).max(0.15)
+    } else {
+        0.
+    }
+}
+
 pub(crate) fn autoscroll_step(dy: f32) -> f32 {
     const STILL: f32 = 12.;
     let d = dy.abs() - STILL;
@@ -9458,5 +9581,51 @@ mod autoscroll_tests {
         assert!(near > 0. && far > near, "{near} {far}");
         assert_eq!(super::autoscroll_step(-200.), -far, "above: the same speed upwards");
         assert!(super::autoscroll_step(5000.) <= 120.);
+    }
+
+    /// Discord, 2026-12-04: a drag near the list's top or bottom edge scrolls it, faster nearer the edge; the middle stays still.
+    #[test]
+    fn a_drag_near_an_edge_scrolls_the_list_and_the_middle_does_not() {
+        let h = 600.;
+        assert_eq!(super::drag_edge_speed(300., h), 0., "the middle");
+        assert!(super::drag_edge_speed(2., h) < 0., "the top edge scrolls up");
+        assert!(super::drag_edge_speed(598., h) > 0., "the bottom edge scrolls down");
+        assert!(super::drag_edge_speed(2., h).abs() > super::drag_edge_speed(40., h).abs(), "faster nearer the edge");
+        assert_eq!(super::drag_edge_speed(60., h), 0., "outside the band");
+        // a short list keeps a middle that takes a drop
+        assert_eq!(super::drag_edge_speed(50., 100.), 0.);
+    }
+}
+
+#[cfg(test)]
+mod date_group_tests {
+    use chrono::TimeZone;
+
+    fn at(y: i32, m: u32, d: u32) -> chrono::DateTime<chrono::Local> {
+        chrono::Local.with_ymd_and_hms(y, m, d, 12, 0, 0).single().unwrap()
+    }
+
+    /// Discussion 1095: the future, last week, last month and last year have groups of their own, in time order.
+    #[test]
+    fn dates_fall_into_their_groups_newest_first() {
+        // Saturday 5 December 2026
+        let now = at(2026, 12, 5);
+        let group = |t: chrono::DateTime<chrono::Local>| super::relative_day(t.timestamp_millis(), now).1;
+        assert_eq!(group(at(2026, 12, 9)), "Gelecekte");
+        assert_eq!(group(at(2026, 12, 5)), "Bugün");
+        assert_eq!(group(at(2026, 12, 4)), "Dün");
+        assert_eq!(group(at(2026, 12, 1)), "Bu hafta", "Tuesday of the same week");
+        assert_eq!(group(at(2026, 11, 26)), "Geçen hafta");
+        assert_eq!(group(at(2026, 11, 20)), "Geçen ay");
+        assert_eq!(group(at(2026, 6, 1)), "Bu yıl");
+        assert_eq!(group(at(2025, 3, 1)), "Geçen yıl");
+        assert_eq!(group(at(2020, 3, 1)), "Daha eski");
+        // a January: last month is December of the year before
+        assert_eq!(super::relative_day(at(2026, 12, 20).timestamp_millis(), at(2027, 1, 20)).1, "Geçen ay");
+        let order: Vec<u32> = [at(2026, 12, 9), at(2026, 12, 5), at(2026, 12, 4), at(2026, 12, 1), at(2026, 11, 26), at(2026, 11, 20), at(2026, 6, 1), at(2025, 3, 1), at(2020, 3, 1)]
+            .iter()
+            .map(|t| super::relative_day(t.timestamp_millis(), now).0)
+            .collect();
+        assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
     }
 }

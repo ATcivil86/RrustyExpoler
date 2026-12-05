@@ -1,6 +1,7 @@
 //! rustyfiles ve DirectLook'un ortak kodu; iki program da bu kütüphaneyi kullanır.
 
 mod actions;
+mod admin_helper;
 mod state_api;
 mod aliases;
 mod app_icon;
@@ -912,7 +913,9 @@ pub fn main() {
         DEFAULT_FM.store(
             rf_win::default_fm::is_enabled(rf_win::default_fm::CLASSES),
             std::sync::atomic::Ordering::Relaxed,
-        )
+        );
+        // the switch for the jobs that need administrator rights shows whether the helper's task is there
+        crate::admin_helper::refresh_state();
     });
 
     // more folders on the command line (`rustyfiles.exe "C:\My Pictures" "D:\My Videos"`): each one a tab of the same window, after the
@@ -1171,6 +1174,10 @@ pub fn main() {
         // updates from GitHub Releases (installed copies only)
         installer::set_beta_updates(cx.global::<settings::Settings>().beta_updates);
         installer::spawn_checks(cx, |cx| cx.refresh_windows());
+        // HyperDownload's browser registration, when an older rustyfiles wrote it without an extension id this one knows
+        if std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_none() && !bar_preview {
+            let _ = std::thread::Builder::new().name("hd-host".into()).spawn(hyperdownload::refresh_host_if_stale);
+        }
         // DirectLook ayrı süreç: önceden başlatılır ki ilk Boşluk beklemesin (testlerde değil)
         if cx.global::<settings::Settings>().directlook_enabled && std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_none() && !bar_preview {
             look::ipc::send(look::ipc::Msg::Wake, true);

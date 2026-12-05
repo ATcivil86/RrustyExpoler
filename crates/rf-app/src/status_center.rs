@@ -1554,6 +1554,8 @@ pub fn delete_ex(cx: &mut App, paths: Vec<std::path::PathBuf>, permanent: bool, 
     });
     let id = start_with_id(cx, title, move |t| {
         noted.note_delete(&paths);
+        // the preview pane lets go of a file it shows from these first (issue 1134, see `release_paths`)
+        rf_win::preview_host::release_paths(&paths, std::time::Duration::from_secs(2));
         // permanent: our parallel delete (the shell takes what it can't); recycle bin: the shell
         let r = if permanent && fast {
             rf_win::fastdelete::delete_permanent(&paths, t.clone(), rf_win::fastdelete::threads_for(&paths))

@@ -6322,6 +6322,11 @@ fn render_backend_badge(p: &Palette) -> impl IntoElement + use<> {
 /// "C:\Users\x" → [("C:", C:\), ("Users", C:\Users), ("x", C:\Users\x)]
 /// The address bar's crumbs: one per folder of `path`, named as Explorer names them, or with `real` as on the disk (issue 442).
 fn breadcrumbs(path: &Path, real: bool) -> Vec<(String, Location)> {
+    // A server without a share (`\\synology`) is no UNC prefix to Rust: its parts are a root and a name, and rebuilt from them
+    // the crumb led to `\synology`, which a pin then kept (discussion 737). It is one crumb, the server itself.
+    if let Some(server) = rf_win::network::server_root(path) {
+        return vec![(rf_core::history::redact_credentials(&server), Location::Path(path.to_path_buf()))];
+    }
     let mut out = Vec::new();
     let mut acc = PathBuf::new();
     for comp in path.components() {
@@ -6873,8 +6878,9 @@ impl Render for Workspace {
                 .child(action("coffee-later", t!("Sonra"), 1))
                 .child(action("coffee-no", t!("Bir daha gösterme"), 2))
         });
-        // Taskbar title follows the active folder.
-        let title = format!("{} — rustyfiles", self.active_tab().read(cx).title(cx));
+        // Taskbar title follows the active folder. With a plain hyphen, as Windows' own titles have ("Downloads - File Explorer");
+        // the em dash was the odd one out on the taskbar and in Alt+Tab (discussion 861).
+        let title = format!("{} - rustyfiles", self.active_tab().read(cx).title(cx));
         if title != self.last_title {
             window.set_window_title(&title);
             self.last_title = title;
@@ -7508,6 +7514,11 @@ mod tests {
         assert_ne!(users, "");
         assert_eq!(c[0].1, Location::Path(PathBuf::from(r"C:\")));
         assert_eq!(parse_location("d:"), Some(Location::Path(PathBuf::from(r"d:\"))));
+        // a server's own crumb leads to the server, not to `\server` (discussion 737)
+        let s = breadcrumbs(Path::new(r"\\synology"), false);
+        assert_eq!(s, vec![("synology".to_string(), Location::Path(PathBuf::from(r"\\synology")))]);
+        let share = breadcrumbs(Path::new(r"\\synology\series\a"), false);
+        assert_eq!(share.last().map(|c| &c.1), Some(&Location::Path(PathBuf::from(r"\\synology\series\a"))));
     }
 
     #[test]

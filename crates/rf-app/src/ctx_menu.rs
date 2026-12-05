@@ -445,7 +445,13 @@ impl FolderView {
         }
         v.push(Item::Separator);
         if mp.copy_path {
-            v.push(Item::action(t!("Öğe yolunu kopyala"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path(cx))).hint(crate::keymap_editor::menu_keys("Ctrl+Shift+C", cx)));
+            // the same in quotation marks, as File Explorer's "Copy as path" gives it, beside the row (discussion 1033: pasting into a
+            // terminal a path with a space in it; Ctrl+Alt+C did it already, but nothing in the menu said so)
+            v.push(
+                Item::action(t!("Öğe yolunu kopyala"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path(cx)))
+                    .hint(crate::keymap_editor::menu_keys("Ctrl+Shift+C", cx))
+                    .side(L::Quote, t!("Tırnak içinde kopyala (Ctrl+Alt+C)"), false, act(me, |v, _, cx| v.copy_path_with(true, cx))),
+            );
         }
         // The commands seldom needed come with Shift held (Shift+right click, Shift+F10), as Explorer's extended commands do, or always
         // with Settings › General › "Always show every command" (the full menus are long).
@@ -516,11 +522,18 @@ impl FolderView {
         // type-specific actions (Files: rotate, set as background, install font, run as administrator)
         let type_from = v.len();
         if !items.is_empty() && items.iter().all(|p| rf_win::rotate::can_rotate(p) && crate::archive_view::split(p).is_none()) {
-            // one row, two halves: left and right
-            v.push(Item::Pair {
-                left: crate::fluent_menu::Half::new(t!("Sola döndür"), L::RotateCcwSquare, act(me, |v, w, cx| v.rotate_selection(false, w, cx))),
-                right: crate::fluent_menu::Half::new(t!("Sağa döndür"), L::RotateCwSquare, act(me, |v, w, cx| v.rotate_selection(true, w, cx))),
-            });
+            // one row, two halves: left and right; two rows when the two names are too long to share one (issue 1145: in Polish
+            // "Obróć w lewo" stood cut off beside "Obróć w prawo")
+            let (left, right) = (t!("Sola döndür"), t!("Sağa döndür"));
+            if pair_fits(left, right) {
+                v.push(Item::Pair {
+                    left: crate::fluent_menu::Half::new(left, L::RotateCcwSquare, act(me, |v, w, cx| v.rotate_selection(false, w, cx))),
+                    right: crate::fluent_menu::Half::new(right, L::RotateCwSquare, act(me, |v, w, cx| v.rotate_selection(true, w, cx))),
+                });
+            } else {
+                v.push(Item::action(left, icon(L::RotateCcwSquare), act(me, |v, w, cx| v.rotate_selection(false, w, cx))));
+                v.push(Item::action(right, icon(L::RotateCwSquare), act(me, |v, w, cx| v.rotate_selection(true, w, cx))));
+            }
         }
         if items.len() == 1 {
             let p = items[0].clone();
@@ -2218,6 +2231,14 @@ pub fn more_left_out(st: &crate::settings::Settings, key: &str) -> bool {
 }
 
 /// The More menu would have nothing in it: its button is not drawn (issue 443).
+/// Whether two labels fit side by side in one row of the menu, as the two halves of an `Item::Pair`: each half has about half the
+/// menu's text width beside its icon. Counted in characters (the menu's font is not measured here); a wide character (CJK) counts
+/// as two. Pure.
+pub(crate) fn pair_fits(left: &str, right: &str) -> bool {
+    let width = |s: &str| s.chars().map(|c| if (c as u32) >= 0x1100 && !c.is_ascii() && c.len_utf8() >= 3 { 2 } else { 1 }).sum::<usize>();
+    width(left) <= 11 && width(right) <= 11
+}
+
 pub fn more_is_empty(st: &crate::settings::Settings) -> bool {
     MORE_KEYS.iter().all(|k| more_left_out(st, k))
 }
@@ -2302,5 +2323,18 @@ mod access_key_tests {
         own_access_keys(&mut items);
         let keys: Vec<Option<char>> = items.iter().map(|i| i.mnemonic_char()).collect();
         assert_eq!(keys, [Some('o'), Some('w'), Some('u'), Some('x'), None]);
+    }
+}
+
+#[cfg(test)]
+mod pair_tests {
+    /// Issue 1145: two halves of one row only while both names are short enough.
+    #[test]
+    fn rotate_left_and_right_share_a_row_only_when_their_names_are_short() {
+        assert!(super::pair_fits("Sola döndür", "Sağa döndür"), "Turkish fits");
+        assert!(super::pair_fits("向左旋转", "向右旋转"), "Chinese fits");
+        assert!(!super::pair_fits("Obróć w lewo", "Obróć w prawo"), "Polish goes on two rows");
+        assert!(!super::pair_fits("Rotate left", "Rotate right"), "a 12-character name too");
+        assert!(!super::pair_fits("左に回転させる操作です", "右"), "wide characters count double");
     }
 }

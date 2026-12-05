@@ -107,8 +107,52 @@ pub fn records_recent(path: &Path) -> bool {
 }
 
 /// Opens a file with its default handler (same as double-click in Explorer).
+///
+/// A file whose type no program opens gets Windows' "Pick an app" chooser straight away ([`open_with`]), as File Explorer does,
+/// instead of the shell's "open" on it. That "open" goes through the fallback verb of unknown types (`HKCR\Unknown\shell\openas`),
+/// which other programs rewrite: 360 Total Security points it at its own program and renames its `DelegateExecute`, after which the
+/// chooser never appeared from rustyfiles while it still did from Explorer (issue 1147, found by the reporter).
 pub fn open(path: &Path) -> anyhow::Result<()> {
+    if no_app_opens(path) {
+        if UI_THREAD.with(|c| c.get()) {
+            // (the chooser is modal: never on the interface's thread)
+            let p = path.to_path_buf();
+            std::thread::spawn(move || {
+                if let Err(e) = open_with(&p) {
+                    log::warn!("open with: {e:#}");
+                }
+            });
+            return Ok(());
+        }
+        return open_with(path);
+    }
     exec(path, None, None)
+}
+
+/// Whether `path` is a file whose type no program on this machine opens: asked without Windows' fallback for unknown types, so
+/// only a real handler counts (a Store app's too: its type has a name even without a command line). Anything that is not a file
+/// (a folder, an address) and any other answer than "no association" keep the shell's own "open".
+fn no_app_opens(path: &Path) -> bool {
+    use windows::Win32::Foundation::ERROR_NO_ASSOCIATION;
+    use windows::Win32::UI::Shell::{ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW};
+    if !path.is_file() {
+        return false;
+    }
+    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_else(|| ".".to_string());
+    let ext = wide(ext);
+    let mut buf = [0u16; 260];
+    let mut len = buf.len() as u32;
+    let hr = unsafe {
+        AssocQueryStringW(
+            ASSOCF_INIT_IGNOREUNKNOWN,
+            ASSOCSTR_FRIENDLYAPPNAME,
+            PCWSTR(ext.as_ptr()),
+            windows::core::w!("open"),
+            Some(windows::core::PWSTR(buf.as_mut_ptr())),
+            &mut len,
+        )
+    };
+    hr == ERROR_NO_ASSOCIATION.to_hresult()
 }
 
 /// Shows the shell's "Open with" chooser for `path`, and opens the file with the app picked there (with "Always" the app becomes the
@@ -407,6 +451,22 @@ pub fn open_with_dialog(owner: windows::Win32::Foundation::HWND, path: &Path) ->
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+
+    /// Issue 1147: a type nothing opens is told from one a program (a Store app too) opens, without Windows' fallback.
+    #[test]
+    fn a_file_type_nothing_opens_is_told_apart() {
+        let dir = std::env::temp_dir().join(format!("rf-noapp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let unknown = dir.join("a.rfzzqq9");
+        let text = dir.join("a.txt");
+        std::fs::write(&unknown, b"x").unwrap();
+        std::fs::write(&text, b"x").unwrap();
+        assert!(super::no_app_opens(&unknown));
+        assert!(!super::no_app_opens(&text), "Notepad opens .txt on every Windows");
+        assert!(!super::no_app_opens(&dir), "a folder is not a file");
+        assert!(!super::no_app_opens(Path::new("https://rustyfiles.com")), "an address is not a file");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// a private security report: an FTP address (which can hold a password) never goes to Windows' recent items.
     #[test]

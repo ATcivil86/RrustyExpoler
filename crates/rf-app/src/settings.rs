@@ -838,6 +838,9 @@ pub struct Settings {
     /// case ("firefox.exe") to the folder. Set and cleared with the pin button of the dialog itself; listed in Settings › Advanced.
     /// A user on Discord, 2026-11-21: "per program default ... Say I use firefox ... open default storage location where i set it".
     pub dialog_folders: std::collections::BTreeMap<String, String>,
+    /// The folder each app's Open / Save window was last finished in (its program name in lower case to the folder): the next one
+    /// starts there unless the app names a folder itself or one is pinned (`dialog_folders`). See `picker::start_folders`.
+    pub dialog_last_folders: std::collections::BTreeMap<String, String>,
     /// Programs (lower-case names, "myapp.exe") whose Open / Save windows stay Windows' own (issue 371). Added with the dialog's
     /// own button, removed in Settings › Advanced; mirrored to the file the dialog DLL reads (`rf_dialog::proto::windows_apps_path`).
     pub dialog_windows_apps: Vec<String>,
@@ -1237,6 +1240,9 @@ pub struct Settings {
     pub dock_show_desktop: bool,
     /// The Dock's clock shows the seconds, and is then drawn again every second (off by default).
     pub dock_clock_seconds: bool,
+    /// The battery button shows the percentage under its symbol, and both take a colour when it runs low or charges (off). A user
+    /// on Discord, 2026-12-05: "I forget to charge my laptop because the icon remains white and with no battery level".
+    pub dock_battery_level: bool,
     /// The app's name under each icon of the middle island (off). Issue 137: "would really like to see app names under the icon".
     pub dock_labels: bool,
     /// Pinned apps that are not running stand in the left island, as launchers; the middle one holds the running apps (off). Issue 137:
@@ -1459,6 +1465,7 @@ impl Default for Settings {
             show_extensions: true,
             keybindings: Default::default(),
             dialog_folders: Default::default(),
+            dialog_last_folders: Default::default(),
             dialog_windows_apps: Vec::new(),
             window: None,
             window_display: None,
@@ -1631,6 +1638,7 @@ impl Default for Settings {
             dock_performance: false,
             dock_show_desktop: false,
             dock_clock_seconds: false,
+            dock_battery_level: false,
             dock_labels: false,
             dock_pins_left: false,
             dock_hide_places: false,

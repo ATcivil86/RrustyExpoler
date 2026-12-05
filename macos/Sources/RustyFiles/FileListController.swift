@@ -255,7 +255,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
             col.icon = { [weak self] item, path in self?.display.icon(item, path: path) ?? NSImage() }
             col.onOpenFolder = { [weak self] u in self?.onOpenFolder?(u) }
             col.onPick = { [weak self] u in self?.onReveal?(u) }
-            col.onMenu = { [weak self] u, isDir in self?.sideColumnMenu(u, isDir: isDir) }
+            col.onMenu = { [weak self] u, isDir, isPackage in self?.sideColumnMenu(u, isDir: isDir, isPackage: isPackage) }
             col.onOpenInNewTab = { [weak self] u in self?.onOpenInNewTab?(u) }
             card.addSubview(col)
         }
@@ -648,6 +648,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     }
 
     private func reloadItems() {
+        Self.volumeUsedCache.removeAll()
         computeGroups()
         listWidths = nil
         switch viewMode {
@@ -782,6 +783,9 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
             rearrange()
         case "showHidden":
             showHidden = AppSettings.showHidden
+        case "packageExtensions":
+            if folder != nil { reloadItems() }
+            for column in millerLeft + [millerNext] { column.documentView?.needsDisplay = true }
         case "hoverDetails", "alternatingRows":
             if folder != nil { reloadItems() }
         case "tileNameLines", "videoBadge":
@@ -815,6 +819,10 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
             card.needsLayout = true
         case "listBackground", "listImage", "listImageVisibility":
             card.applyBackground()
+        case "compactItems":
+            table.rowHeight = Metrics.rowHeight
+            tileSizeChanged()
+            reloadItems()
         case "fontFamily", "textPercent":
             table.rowHeight = Metrics.rowHeight
             reloadItems()
@@ -967,7 +975,8 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     }
 
     private func selectionChanged() {
-        if AppSettings.selectionBoxes, viewMode == .details {
+        // Details and the active column share the same table and name cells.
+        if AppSettings.selectionBoxes, !viewMode.isGrid {
             let sel = table.selectedRowIndexes
             table.enumerateAvailableRowViews { _, row in
                 (self.table.view(atColumn: 0, row: row, makeIfNecessary: false) as? NameCellView)?.checked = sel.contains(row)
@@ -1346,12 +1355,30 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     /// ⌘ with the wheel zooms instead of scrolling; false: an ordinary scroll.
     func commandScrolled(_ event: NSEvent) -> Bool {
         guard event.modifierFlags.contains(.command) else { return false }
-        pinch += event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.01 : 0.1)
+        // (with ⇧ held a mouse wheel turns into a sideways scroll)
+        let dy = event.scrollingDeltaY != 0 ? event.scrollingDeltaY : event.scrollingDeltaX
+        pinch += dy * (event.hasPreciseScrollingDeltas ? 0.01 : 0.1)
         if abs(pinch) >= 0.3 {
-            zoom(pinch > 0 ? 1 : -1)
+            let step = pinch > 0 ? 1 : -1
             pinch = 0
+            if AppSettings.wheelLayouts && !event.modifierFlags.contains(.shift) {
+                stepLayout(-step)
+            } else if AppSettings.wheelLayouts {
+                if viewMode == .tiles { zoom(step) }
+            } else {
+                zoom(step)
+            }
         }
         return true
+    }
+
+    /// The next (or previous) layout, in the order Windows steps through them.
+    func stepLayout(_ delta: Int) {
+        guard !pageShown else { return }
+        let order: [ViewMode] = [.details, .list, .cards, .tiles, .columns]
+        let i = order.firstIndex(of: viewMode) ?? 0
+        let n = min(max(i + delta, 0), order.count - 1)
+        if n != i { setViewMode(order[n]) }
     }
 
     func tileSizeChanged() {
@@ -1537,6 +1564,8 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     }
 
     var onGoUp: (() -> Void)?
+    /// Settings › Typing in a folder: letters typed in the list go to the filter box.
+    var onTypeToFilter: ((String) -> Void)?
     /// The list (or its grid) took the keyboard: in a dual pane, its pane becomes the active one.
     var onFocus: (() -> Void)?
     /// Whether the columns were made for a gathered listing (with the Folder column).
@@ -1544,6 +1573,13 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     /// The grid's groups: the first row of each, and its title.
     var gridStarts: [Int] = [0]
     var gridTitles: [String] = []
+
+    var selectedPackageURL: URL? {
+        guard archive == nil, selectedRows.count == 1, let row = selectedRows.first,
+              let folder, let item = folder.item(row: UInt32(row)), display.isPackage(item),
+              let path = folder.childPath(row: UInt32(row)) else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
 
     func openSelected() {
         guard let folder else { return }
@@ -1665,12 +1701,16 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
 
     /// The menu of an item in a side column of the Columns view: open it, here or in a new tab,
     /// show it in its folder, copy it or its path, put it in the Trash, its properties.
-    func sideColumnMenu(_ u: URL, isDir: Bool) -> NSMenu {
+    func sideColumnMenu(_ u: URL, isDir: Bool, isPackage: Bool) -> NSMenu {
         let b = MenuBuilder()
         b.add(String(localized: "Open"), "folder-open") { [weak self] in
-            if isDir { self?.onOpenFolder?(u) } else { NSWorkspace.shared.open(u) }
+            if isDir && !isPackage { self?.onOpenFolder?(u) } else { NSWorkspace.shared.open(u) }
         }
-        if isDir { b.add(String(localized: "Open in new tab"), "plus") { [weak self] in self?.onOpenInNewTab?(u) } }
+        if isPackage {
+            b.add(String(localized: "Show Package Contents"), "folder-open") { [weak self] in self?.onOpenFolder?(u) }
+        } else if isDir {
+            b.add(String(localized: "Open in new tab"), "plus") { [weak self] in self?.onOpenInNewTab?(u) }
+        }
         b.add(String(localized: "Show in folder"), "folder-search") { [weak self] in self?.onReveal?(u) }
         b.separator()
         b.add(String(localized: "Copy"), "copy") { Clipboard.put([u], cut: false) }
@@ -1797,6 +1837,9 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         ])
 
         b.add(String(localized: "Open"), "square-arrow-out-up-right", key: "\r", mods: []) { [weak self] in self?.openSelected() }
+        if let u = selectedPackageURL {
+            b.add(String(localized: "Show Package Contents"), "folder-open") { [weak self] in self?.onOpenFolder?(u) }
+        }
         let singleArchive = archive == nil && items.count == 1 && !items[0].isDir && AppSettings.archivesAsFolders && urls.first.map { isArchive(path: $0.path) } == true
         if singleDir || singleArchive, let u = urls.first {
             b.add(String(localized: "Open in new tab"), "square-plus") { [weak self] in self?.onOpenInNewTab?(u) }
@@ -2160,11 +2203,14 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
             } else if item.isDir, let path = folder.childPath(row: UInt32(row)) {
                 // App bundles are directories too: they must get a folder size rather than
                 // an empty cell just because isPackage() treats them as files elsewhere.
-                if let size = Self.rememberedSize(Self.sizeKey(path), path: path) {
+                if let used = Self.volumeUsed(path) {
+                    // a drive itself (in /Volumes, say): its used space at once, not a walk of the whole disk (issue 963)
+                    cell.text = used == 0 ? "" : formatSize(bytes: used)
+                } else if let size = Self.rememberedSize(Self.sizeKey(path), path: path) {
                     cell.text = formatSize(bytes: size)
                 } else if Self.sizing.contains(Self.sizeKey(path)) {
                     cell.text = String(localized: "Calculating…")
-                } else if AppSettings.autoFolderSizes, !showsVolumeRoot {
+                } else if AppSettings.autoFolderSizes, !showsVolumeRoot, AppSettings.folderSizesOnNetwork || !onNetwork {
                     // Files › Calculate folder sizes: asked for as soon as the row shows
                     cell.text = String(localized: "Calculating…")
                     DispatchQueue.main.async { [weak self] in self?.calculateSize(path) }
@@ -2182,6 +2228,26 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     }
 
     /// Sizes on disk and in bytes are kept apart.
+    /// A drive's used space when `path` is the top of a drive (a mount point, or a link to one
+    /// such as /Volumes/Macintosh HD), else nil; asked once per path.
+    private static var volumeUsedCache: [String: UInt64?] = [:]
+    static func volumeUsed(_ path: String) -> UInt64? {
+        if let c = volumeUsedCache[path] { return c }
+        let u = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        var used: UInt64?
+        if let v = try? u.resourceValues(forKeys: [.isVolumeKey, .volumeIsBrowsableKey, .volumeTotalCapacityKey, .volumeAvailableCapacityKey]),
+            v.isVolume == true {
+            // a drive macOS hides (Recovery) gets no number: its figures are the whole APFS container's
+            if v.volumeIsBrowsable == false {
+                used = 0
+            } else if let total = v.volumeTotalCapacity, let free = v.volumeAvailableCapacity, total >= free {
+                used = UInt64(total - free)
+            }
+        }
+        volumeUsedCache[path] = used
+        return used
+    }
+
     private static func sizeKey(_ path: String) -> String { (AppSettings.folderSizeOnDisk ? "disk:" : "") + path }
 
     /// Two folders are measured at a time, so a long list doesn't swamp the disk.
@@ -2215,6 +2281,17 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     /// What a folder takes on the disk (allocated blocks), on its own disk only (rf-mac).
     nonisolated private static func sizeOnDisk(_ path: String) -> UInt64 {
         folderSizeWith(path: path, onDisk: true)
+    }
+
+    /// The folder shown is on a network share (its sizes are counted only when asked, unless
+    /// Settings › Files › On network drives too); worked out once per folder.
+    private var networkCache: (URL, Bool)?
+    var onNetwork: Bool {
+        guard let url, url.isFileURL else { return false }
+        if let c = networkCache, c.0 == url { return c.1 }
+        let net = (try? url.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == false
+        networkCache = (url, net)
+        return net
     }
 
     /// The folder shown is a disk's top (/, a USB stick's root): there the folders' sizes add
@@ -2357,6 +2434,11 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         case (String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!)), _) where viewMode == .columns:
             onGoUp?()
         case ("\u{7f}", [.command]), (String(Character(UnicodeScalar(NSDeleteFunctionKey)!)), _): trashSelected()
+        case _ where AppSettings.typeToFilter && mods.subtracting([.shift, .capsLock]).isEmpty && !pageShown:
+            // Settings › Typing in a folder › Filters this folder: a letter starts the filter box
+            guard let text = event.characters, let c = text.unicodeScalars.first, text.unicodeScalars.count == 1,
+                c.value >= 0x21, !(0xF700...0xF8FF).contains(c.value) else { return false }
+            onTypeToFilter?(text)
         default: return false
         }
         return true
