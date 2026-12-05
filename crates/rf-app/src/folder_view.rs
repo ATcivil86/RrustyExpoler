@@ -124,6 +124,10 @@ const TIP_LABEL_W: f32 = 96.;
 /// agree on what a page is.
 const PAGE_STEP: isize = 20;
 
+/// How long the pointer rests on an item before its details card comes. The toolkit's own half second showed the card on
+/// every short stop of the pointer while moving through a folder (felt as disturbing, 2026-12-05); a second is about what File Explorer's own tip takes.
+const ITEM_TIP_DELAY: std::time::Duration = std::time::Duration::from_millis(1000);
+
 /// The card an item shows when the pointer rests on it: its name with a dot in its kind's colour, then its details as a table
 /// with the labels dimmed, so that the eye finds the value it is after, and its Git state spelled out.
 ///
@@ -165,20 +169,30 @@ fn item_tip_card(
     v_flex().min_w(px(220.)).max_w(px(360.)).py(px(2.)).gap(px(8.)).child(title).child(div().h(px(1.)).bg(p.divider)).child(table).into_any_element()
 }
 
-/// "Today / yesterday / this week ..." of a time.
+/// "Today / yesterday / this week / last week ..." of a time, newest first.
+///
+/// (Discussion 1095: "when grouping by date, there are no these groups: in the future, last week, last month, last year", as
+/// Directory Opus has them; File Explorer has last week and last month too.)
 fn relative_day(ms: i64, now: chrono::DateTime<chrono::Local>) -> (u32, String) {
     use chrono::{Datelike, TimeZone};
     let Some(t) = chrono::Local.timestamp_millis_opt(ms).single().filter(|_| ms > 0) else {
-        return (6, "Bilinmiyor".into());
+        return (10, "Bilinmiyor".into());
     };
-    let days = (now.date_naive() - t.date_naive()).num_days();
+    let (day, today) = (t.date_naive(), now.date_naive());
+    let days = (today - day).num_days();
+    let last_week = (today - chrono::Duration::days(7)).iso_week();
+    let (last_month_year, last_month) = if now.month() == 1 { (now.year() - 1, 12) } else { (now.year(), now.month() - 1) };
     match days {
-        d if d <= 0 => (0, "Bugün".into()),
-        1 => (1, "Dün".into()),
-        d if d < 7 && t.iso_week() == now.iso_week() => (2, "Bu hafta".into()),
-        _ if t.year() == now.year() && t.month() == now.month() => (3, "Bu ay".into()),
-        _ if t.year() == now.year() => (4, "Bu yıl".into()),
-        _ => (5, "Daha eski".into()),
+        d if d < 0 => (0, "Gelecekte".into()),
+        0 => (1, "Bugün".into()),
+        1 => (2, "Dün".into()),
+        d if d < 7 && day.iso_week() == today.iso_week() => (3, "Bu hafta".into()),
+        d if d < 14 && day.iso_week() == last_week => (4, "Geçen hafta".into()),
+        _ if t.year() == now.year() && t.month() == now.month() => (5, "Bu ay".into()),
+        _ if t.year() == last_month_year && t.month() == last_month => (6, "Geçen ay".into()),
+        _ if t.year() == now.year() => (7, "Bu yıl".into()),
+        _ if t.year() == now.year() - 1 => (8, "Geçen yıl".into()),
+        _ => (9, "Daha eski".into()),
     }
 }
 
@@ -843,6 +857,9 @@ pub struct FolderView {
     settings_scroll: ScrollHandle,
     /// A wheel click's auto-scroll while it runs (see [`FolderView::begin_autoscroll`]).
     autoscroll: Option<AutoScroll>,
+    /// A drag held near the list's top or bottom edge: the scroll's speed (pixels a frame, negative up) and when a drag event
+    /// last said so. See [`FolderView::drag_near_edge`].
+    drag_edge: Option<(f32, Instant)>,
     /// The Details columns this folder was given in it (see [`FolderView::col_prefs`]); `None`: those of Settings.
     own_cols: Option<crate::settings::ColumnPrefs>,
     pub focus: FocusHandle,
@@ -1036,8 +1053,9 @@ impl FolderView {
         cx.observe_global::<crate::settings::Settings>(move |this, cx| {
             let s = cx.global::<crate::settings::Settings>();
             let sizes = (s.default_row_size, s.default_grid_size);
-            if sizes != std::mem::replace(&mut default_sizes, sizes) {
-                this.default_sizes_changed(sizes, cx);
+            let before = std::mem::replace(&mut default_sizes, sizes);
+            if sizes != before {
+                this.default_sizes_changed(before, sizes, cx);
             }
             let s = cx.global::<crate::settings::Settings>();
             let (hidden, system, dot) = (s.show_hidden, s.show_system_files, !s.show_dot_files);
@@ -1150,6 +1168,7 @@ impl FolderView {
             scroll: UniformListScrollHandle::new(),
             settings_scroll: ScrollHandle::new(),
             autoscroll: None,
+            drag_edge: None,
             own_cols: None,
             focus: cx.focus_handle(),
             reselect: None,
@@ -1393,6 +1412,21 @@ impl FolderView {
         }
     }
 
+    /// Goes to `to`; when it is a folder above the one shown (a click on a folder of the address bar), as Up does it, any number of
+    /// levels at once: the list comes back where it stood in that folder and the folder one came down through is selected, under the
+    /// same setting (issue 1003: back to the top of the list instead). Anything else is an ordinary visit.
+    pub fn go_up_to(&mut self, to: Location, cx: &mut Context<Self>) {
+        let Some(name) = rf_core::history::child_toward(self.location(), &to) else {
+            self.navigate(to, cx);
+            return;
+        };
+        if self.view_mode == ViewMode::Columns || cx.global::<crate::settings::Settings>().select_previous_on_up {
+            self.reselect = Some(name);
+        }
+        self.return_to_place(&to);
+        self.navigate(to, cx);
+    }
+
     fn ensure_column(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         if self.column_cache.contains_key(&dir) || !self.column_pending.insert(dir.clone()) {
             return;
@@ -1536,7 +1570,7 @@ impl FolderView {
                     .on_mouse_down(MouseButton::Middle, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.middle_open(vi, ev.modifiers.shift, cx)))
                     .when_some(self.path_of(ei), |d, path| file_drop_target(d, path, is_dir, &p))
                     // (not while a menu is open: the details stood behind the right-click menu, a Discord report)
-                    .when(item_tips, |d| d.tooltip(move |w, cx| {
+                    .when(item_tips, |d| d.tooltip_show_delay(ITEM_TIP_DELAY).tooltip(move |w, cx| {
                             let media: HoverMedia = tip_path.as_ref().and_then(|path| hover_media_cache().lock().get(path).cloned()).map(|m| (*m).clone()).unwrap_or_default();
                             let (entry, path, size) = (tip_entry.clone(), tip_path.clone(), tip_folder_size.clone());
                             gpui_kit::component::tooltip::Tooltip::element(move |window, _| item_tip_card(&entry, path.as_ref(), size.clone(), &media, tip_git, &Palette::for_window(window))).build(w, cx)
@@ -3146,18 +3180,37 @@ impl FolderView {
         });
     }
 
-    /// Settings › the default row or icon size changed: a folder shown with the defaults (no layout of its own, the layouts not
-    /// shared) takes the new size now, not only when it is opened again (issue 878: "no visible effect").
-    fn default_sizes_changed(&mut self, (row, grid): (u8, u8), cx: &mut Context<Self>) {
+    /// Settings › the default row or icon size changed: a folder shown with the defaults (no layout of its own) takes the new size
+    /// now, not only when it is opened again (issue 878: "no visible effect").
+    ///
+    /// WITH THE LAYOUTS SHARED ("the same layout in all folders") there is one layout, so the default size IS its size: every tab takes
+    /// the size that changed and the shared layout keeps it. Until 1.0.10 the setting was never read in that mode (a new tab began
+    /// with the built-in size or the shared layout's): one way it can "still not work" after the two earlier fixes.
+    fn default_sizes_changed(&mut self, before: (u8, u8), now: (u8, u8), cx: &mut Context<Self>) {
+        let (row, grid) = (now.0.min(ROW_SIZES.len() as u8 - 1), now.1.min(GRID_SIZES.len() as u8 - 1));
         if cx.global::<crate::settings::Settings>().sync_layout {
+            // (only the size that was changed: the other may have been chosen in the tab)
+            if before.0 != now.0 {
+                self.row_size = row;
+            }
+            if before.1 != now.1 {
+                self.grid_size = grid;
+            }
+            let key = std::path::Path::new(SHARED_LAYOUT);
+            let mut shared = crate::layouts::get(key, cx).unwrap_or_else(|| self.layout_now());
+            let sizes = shared_sizes_after((shared.row_size, shared.grid_size), before, (row, grid));
+            if sizes != (shared.row_size, shared.grid_size) {
+                (shared.row_size, shared.grid_size) = sizes;
+                crate::layouts::set(key, shared, cx);
+            }
             return;
         }
         let Location::Path(p) = self.location().clone() else { return };
         if crate::layouts::get(&p, cx).is_some() {
             return;
         }
-        self.row_size = row.min(ROW_SIZES.len() as u8 - 1);
-        self.grid_size = grid.min(GRID_SIZES.len() as u8 - 1);
+        self.row_size = row;
+        self.grid_size = grid;
     }
 
     /// Per-folder memory: the user changed the view, sort or grouping of this folder.
@@ -3221,8 +3274,15 @@ impl FolderView {
         let first = !std::mem::replace(&mut self.layout_seeded, true);
         if s.sync_layout {
             // the tab keeps its own from folder to folder; a new tab (and every tab at a start) begins with the shared one
-            if first && let Some(l) = crate::layouts::get(std::path::Path::new(SHARED_LAYOUT), cx) {
-                self.apply_layout_values(l, false, cx);
+            if first {
+                match crate::layouts::get(std::path::Path::new(SHARED_LAYOUT), cx) {
+                    Some(l) => self.apply_layout_values(l, false, cx),
+                    // nothing shared yet: the default sizes of Settings, as without sharing (issue 878)
+                    None => {
+                        self.row_size = s.default_row_size.min(ROW_SIZES.len() as u8 - 1);
+                        self.grid_size = s.default_grid_size.min(GRID_SIZES.len() as u8 - 1);
+                    }
+                }
             }
             return;
         }
@@ -4331,7 +4391,7 @@ impl FolderView {
             .on_mouse_down(MouseButton::Middle, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.middle_open(vi, ev.modifiers.shift, cx)))
             .when_some(self.path_of(ei), |d, path| file_drop_target(d, path, e.is_dir(), &p))
             // (not while a menu is open: the details stood behind the right-click menu, a Discord report)
-            .when(item_tips, |d| d.tooltip(move |w, cx| {
+            .when(item_tips, |d| d.tooltip_show_delay(ITEM_TIP_DELAY).tooltip(move |w, cx| {
                     let media: HoverMedia = tip_path.as_ref().and_then(|path| hover_media_cache().lock().get(path).cloned()).map(|m| (*m).clone()).unwrap_or_default();
                     let (entry, path, size) = (tip_entry.clone(), tip_path.clone(), tip_folder_size.clone());
                     gpui_kit::component::tooltip::Tooltip::element(move |window, _| item_tip_card(&entry, path.as_ref(), size.clone(), &media, tip_git, &Palette::for_window(window))).build(w, cx)
@@ -4778,6 +4838,10 @@ impl FolderView {
     fn on_drag_motion(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(press) = &self.drag_origin else { return };
         if ev.pressed_button != Some(MouseButton::Left) {
+            // (issue 1067, a drag that does not start: a press given up here while the button is really down is one way to lose it)
+            if rf_win::keys::left_button_down() {
+                log::warn!("drag: a press on an item was given up: a mouse move came without the left button ({:?}) while the button is down", ev.pressed_button);
+            }
             self.drag_origin = None;
             return;
         }
@@ -5552,6 +5616,52 @@ impl FolderView {
             loop {
                 cx.background_executor().timer(Duration::from_millis(16)).await;
                 if !this.update_in(cx, |v, window, cx| v.autoscroll_tick(window, cx)).unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// A drag over the list, `speed` pixels a frame from [`drag_edge_speed`] (0: away from the edges). Near an edge the list scrolls
+    /// by itself while the drag stays there, as File Explorer's does.
+    ///
+    /// WHY (Discord, 2026-12-04: "If the list too long, dragging the files not scrolling automatically"). A file dragged to a folder
+    /// further down a long list could not reach it: the wheel does not turn while a drag holds the button, so the drag had to be
+    /// given up. Windows' drag loop repeats the drag-over event while the pointer rests, but not in a steady rhythm, so the scroll
+    /// runs on a timer of its own and stops once no drag event has come for a moment (the drag left the list, or ended).
+    fn drag_near_edge(&mut self, speed: f32, window: &mut Window, cx: &mut Context<Self>) {
+        if speed == 0. {
+            self.drag_edge = None;
+            return;
+        }
+        let running = self.drag_edge.is_some();
+        self.drag_edge = Some((speed, Instant::now()));
+        if running || self.view_mode == ViewMode::Columns {
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(16)).await;
+                let go = this
+                    .update(cx, |v, cx| {
+                        let Some((speed, seen)) = v.drag_edge else { return false };
+                        // (no drag event for a while: the drag has left the list or ended)
+                        if seen.elapsed() > Duration::from_millis(300) {
+                            v.drag_edge = None;
+                            return false;
+                        }
+                        let handle = v.scroll.0.borrow().base_handle.clone();
+                        let (off, max) = (handle.offset(), handle.max_offset());
+                        let y = (f32::from(off.y) - speed).clamp(-f32::from(max.y), 0.);
+                        if (y - f32::from(off.y)).abs() > f32::EPSILON {
+                            handle.set_offset(point(off.x, px(y)));
+                            cx.notify();
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+                if !go {
                     break;
                 }
             }
@@ -6750,7 +6860,7 @@ impl FolderView {
                 })
                 .children(prop_cells)))
                 // (not while a menu is open: the details stood behind the right-click menu, a Discord report)
-                .when(item_tips, |d| d.tooltip(move |w, cx| {
+                .when(item_tips, |d| d.tooltip_show_delay(ITEM_TIP_DELAY).tooltip(move |w, cx| {
                         let media: HoverMedia = tip_path.as_ref().and_then(|path| hover_media_cache().lock().get(path).cloned()).map(|m| (*m).clone()).unwrap_or_default();
                         let (entry, path, size) = (tip_entry.clone(), tip_path.clone(), tip_folder_size.clone());
                         gpui_kit::component::tooltip::Tooltip::element(move |window, _| item_tip_card(&entry, path.as_ref(), size.clone(), &media, tip_git, &Palette::for_window(window))).build(w, cx)
@@ -7046,7 +7156,7 @@ impl FolderView {
                             cx.notify();
                         }
                     }))
-                    .on_drag_move::<ExternalPaths>(cx.listener(|this, ev: &DragMoveEvent<ExternalPaths>, _, cx| {
+                    .on_drag_move::<ExternalPaths>(cx.listener(|this, ev: &DragMoveEvent<ExternalPaths>, window, cx| {
                         // (only while the pointer is over the list: every listener hears every move, and the tree's or a tab's
                         // own effect must not be overwritten by the list's)
                         if ev.bounds.contains(&ev.event.position)
@@ -7054,8 +7164,15 @@ impl FolderView {
                         {
                             show_drop_effect(ev.drag(cx).paths(), &dir);
                         }
+                        let speed = if ev.bounds.contains(&ev.event.position) {
+                            drag_edge_speed(f32::from(ev.event.position.y - ev.bounds.top()), f32::from(ev.bounds.size.height))
+                        } else {
+                            0.
+                        };
+                        this.drag_near_edge(speed, window, cx);
                     }))
                     .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                        this.drag_edge = None;
                         if let Some(dir) = this.current_dir() {
                             crate::workspace::drop_files(paths, dir, cx);
                         } else if let Some(dest) = this.shell_dest() {
@@ -8517,6 +8634,21 @@ struct AutoScroll {
 
 /// How far the list moves in one frame (16 ms) for the pointer `dy` pixels below the spot of the wheel click (above: negative). Still
 /// within a small circle around it, then faster the farther the pointer goes, with a ceiling.
+/// How fast a drag scrolls the list, in pixels a frame: 0 away from the edges, faster the nearer the pointer is to the top
+/// (negative: up) or the bottom edge (positive). `y` is the pointer's distance from the list's top, `height` the list's height. Pure.
+pub(crate) fn drag_edge_speed(y: f32, height: f32) -> f32 {
+    // the band at each edge that scrolls, smaller on a short list so that its middle still takes a drop
+    let band = (height / 5.).clamp(12., 48.);
+    const FASTEST: f32 = 18.;
+    if y < band {
+        -FASTEST * (1. - y.max(0.) / band).max(0.15)
+    } else if y > height - band {
+        FASTEST * (1. - (height - y).max(0.) / band).max(0.15)
+    } else {
+        0.
+    }
+}
+
 pub(crate) fn autoscroll_step(dy: f32) -> f32 {
     const STILL: f32 = 12.;
     let d = dy.abs() - STILL;
@@ -8678,6 +8810,26 @@ fn cut_to_width(text: &str, avail: Pixels, width: &dyn Fn(&str) -> Pixels) -> St
         }
     }
     "…".to_string()
+}
+
+/// The shared layout's (row, grid) sizes after the default sizes of Settings went from `before` to `now`: the one that changed is
+/// taken, the other stays as the shared layout has it. Pure.
+fn shared_sizes_after(shared: (u8, u8), before: (u8, u8), now: (u8, u8)) -> (u8, u8) {
+    (if before.0 != now.0 { now.0 } else { shared.0 }, if before.1 != now.1 { now.1 } else { shared.1 })
+}
+
+#[cfg(test)]
+mod shared_size_tests {
+    use super::shared_sizes_after;
+
+    #[test]
+    fn the_default_size_that_changed_becomes_the_shared_layouts_and_the_other_stays() {
+        // (issue 878, with the same layout in all folders) the row default goes from 1 to 4: the shared grid size, chosen in a tab, stays
+        assert_eq!(shared_sizes_after((1, 3), (1, 2), (4, 2)), (4, 3));
+        assert_eq!(shared_sizes_after((2, 3), (1, 2), (1, 0)), (2, 0));
+        assert_eq!(shared_sizes_after((2, 3), (1, 2), (4, 0)), (4, 0));
+        assert_eq!(shared_sizes_after((2, 3), (1, 2), (1, 2)), (2, 3));
+    }
 }
 
 /// The key in the layouts file under which "the same layout in all folders" keeps its one layout (`<` cannot start a real path).
@@ -9370,5 +9522,51 @@ mod autoscroll_tests {
         assert!(near > 0. && far > near, "{near} {far}");
         assert_eq!(super::autoscroll_step(-200.), -far, "above: the same speed upwards");
         assert!(super::autoscroll_step(5000.) <= 120.);
+    }
+
+    /// Discord, 2026-12-04: a drag near the list's top or bottom edge scrolls it, faster nearer the edge; the middle stays still.
+    #[test]
+    fn a_drag_near_an_edge_scrolls_the_list_and_the_middle_does_not() {
+        let h = 600.;
+        assert_eq!(super::drag_edge_speed(300., h), 0., "the middle");
+        assert!(super::drag_edge_speed(2., h) < 0., "the top edge scrolls up");
+        assert!(super::drag_edge_speed(598., h) > 0., "the bottom edge scrolls down");
+        assert!(super::drag_edge_speed(2., h).abs() > super::drag_edge_speed(40., h).abs(), "faster nearer the edge");
+        assert_eq!(super::drag_edge_speed(60., h), 0., "outside the band");
+        // a short list keeps a middle that takes a drop
+        assert_eq!(super::drag_edge_speed(50., 100.), 0.);
+    }
+}
+
+#[cfg(test)]
+mod date_group_tests {
+    use chrono::TimeZone;
+
+    fn at(y: i32, m: u32, d: u32) -> chrono::DateTime<chrono::Local> {
+        chrono::Local.with_ymd_and_hms(y, m, d, 12, 0, 0).single().unwrap()
+    }
+
+    /// Discussion 1095: the future, last week, last month and last year have groups of their own, in time order.
+    #[test]
+    fn dates_fall_into_their_groups_newest_first() {
+        // Saturday 5 December 2026
+        let now = at(2026, 12, 5);
+        let group = |t: chrono::DateTime<chrono::Local>| super::relative_day(t.timestamp_millis(), now).1;
+        assert_eq!(group(at(2026, 12, 9)), "Gelecekte");
+        assert_eq!(group(at(2026, 12, 5)), "Bugün");
+        assert_eq!(group(at(2026, 12, 4)), "Dün");
+        assert_eq!(group(at(2026, 12, 1)), "Bu hafta", "Tuesday of the same week");
+        assert_eq!(group(at(2026, 11, 26)), "Geçen hafta");
+        assert_eq!(group(at(2026, 11, 20)), "Geçen ay");
+        assert_eq!(group(at(2026, 6, 1)), "Bu yıl");
+        assert_eq!(group(at(2025, 3, 1)), "Geçen yıl");
+        assert_eq!(group(at(2020, 3, 1)), "Daha eski");
+        // a January: last month is December of the year before
+        assert_eq!(super::relative_day(at(2026, 12, 20).timestamp_millis(), at(2027, 1, 20)).1, "Geçen ay");
+        let order: Vec<u32> = [at(2026, 12, 9), at(2026, 12, 5), at(2026, 12, 4), at(2026, 12, 1), at(2026, 11, 26), at(2026, 11, 20), at(2026, 6, 1), at(2025, 3, 1), at(2020, 3, 1)]
+            .iter()
+            .map(|t| super::relative_day(t.timestamp_millis(), now).0)
+            .collect();
+        assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
     }
 }
