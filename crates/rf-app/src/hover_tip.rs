@@ -1,6 +1,6 @@
 //! File-list item hover details card in its own never-activated, click-through popup window.
-//! Shown above Windows preview handler windows (`rf_win::preview_host`) with a leave-grace timer
-//! so moving the pointer along rows or tiles swaps in place without flickering (issue 293).
+//! Shown above Windows preview handler windows (`rf_win::preview_host`). A short leave-grace timer keeps the card across
+//! the gap between two rows or tiles; the next item hides it at once and waits its own dwell (issue 293).
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -17,7 +17,7 @@ use crate::theme::{self, Palette};
 /// How long the pointer must rest on an item before the card opens: the same second the toolkit tooltip waits (upstream 1bc04a08),
 /// so a short stop while moving through a folder shows nothing.
 pub const DWELL_MS: u64 = crate::folder_view::ITEM_TIP_DELAY.as_millis() as u64;
-/// How long an open card stays up after leaving an item so crossing row/tile gaps swaps without flicker.
+/// How long an open card stays up after leaving an item so crossing a row/tile gap onto the same item does not flicker.
 pub const LEAVE_GRACE_MS: u64 = 120;
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 
@@ -31,7 +31,6 @@ pub enum TipInput<K> {
 pub enum TipOutput<K> {
     Nothing,
     Show(K),
-    Swap(K),
     Hide,
 }
 
@@ -87,11 +86,14 @@ impl<K: Clone + PartialEq> HoverTipMachine<K> {
                         self.dwell = None;
                         if cur == next {
                             TipOutput::Nothing
-                        } else if self.suppressed.as_ref() == Some(&next) {
-                            TipOutput::Nothing
                         } else {
-                            self.shown = Some(next.clone());
-                            TipOutput::Swap(next)
+                            // Another item: the card goes at once and waits its own dwell for this one (a card for an item the
+                            // pointer only passed over stayed a second, Ruchir's test 2026-12-05).
+                            self.shown = None;
+                            if self.suppressed.as_ref() != Some(&next) {
+                                self.dwell = Some((next, now_ms.saturating_add(DWELL_MS)));
+                            }
+                            TipOutput::Hide
                         }
                     }
                     (Some(_), None) => {
@@ -312,12 +314,6 @@ fn act(out: TipOutput<ItemTipKey>, cx: &mut App) {
         TipOutput::Show(key) => {
             cx.spawn(async move |cx| {
                 cx.update(|cx| show_now(key, false, cx));
-            })
-            .detach();
-        }
-        TipOutput::Swap(key) => {
-            cx.spawn(async move |cx| {
-                cx.update(|cx| show_now(key, true, cx));
             })
             .detach();
         }
@@ -561,24 +557,33 @@ mod tests {
     }
 
     #[test]
-    fn moving_between_items_while_open_swaps_without_hiding() {
+    fn moving_to_another_item_hides_at_once_and_waits_the_dwell_again() {
         let mut m = HoverTipMachine::new();
         m.input(0, TipInput::Item(Some(1)));
         assert_eq!(m.tick(D), TipOutput::Show(1));
-        assert_eq!(m.input(D + 20, TipInput::Item(Some(2))), TipOutput::Swap(2));
+        assert_eq!(m.input(D + 20, TipInput::Item(Some(2))), TipOutput::Hide);
+        assert_eq!(m.shown(), None);
+        assert_eq!(m.tick(D + 20 + D - 1), TipOutput::Nothing);
+        assert_eq!(m.tick(D + 20 + D), TipOutput::Show(2));
         assert_eq!(m.shown(), Some(&2));
     }
 
     #[test]
-    fn brief_gap_between_items_swaps_without_hiding_long_gap_hides() {
+    fn brief_gap_keeps_the_card_but_the_next_item_hides_it_and_a_long_gap_hides() {
         let mut m = HoverTipMachine::new();
         m.input(0, TipInput::Item(Some(1)));
         assert_eq!(m.tick(D), TipOutput::Show(1));
         assert_eq!(m.input(D + 50, TipInput::Item(None)), TipOutput::Nothing);
         assert_eq!(m.tick(D + 120), TipOutput::Nothing);
-        assert_eq!(m.input(D + 130, TipInput::Item(Some(2))), TipOutput::Swap(2));
+        assert_eq!(m.input(D + 130, TipInput::Item(Some(2))), TipOutput::Hide);
         assert_eq!(m.input(D + 200, TipInput::Item(None)), TipOutput::Nothing);
-        assert_eq!(m.tick(D + 320), TipOutput::Hide);
+        assert_eq!(m.tick(D + 320), TipOutput::Nothing);
+
+        let mut m = HoverTipMachine::new();
+        m.input(0, TipInput::Item(Some(1)));
+        assert_eq!(m.tick(D), TipOutput::Show(1));
+        assert_eq!(m.input(D + 50, TipInput::Item(None)), TipOutput::Nothing);
+        assert_eq!(m.tick(D + 170), TipOutput::Hide);
     }
 
     #[test]
