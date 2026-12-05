@@ -1228,6 +1228,10 @@ pub struct Settings {
     /// With auto-hide on: the dock hides only while a window lies where it stands, and comes back up when that window is minimised,
     /// closed or moved away (off: it hides whenever the pointer leaves it). A user on Discord, 2026-11-20.
     pub dock_autohide_windows: bool,
+    /// With auto-hide on: how long the pointer has to stay at the screen's edge before the dock comes up, in tens of milliseconds
+    /// (0: at once, as it always did). With a wait, the buttons along the bottom of a window can be used without the dock coming up
+    /// over them each time the pointer passes the edge.
+    pub dock_reveal_delay: u8,
     /// The dock's islands on a solid fill instead of the glass (off; issue 113).
     pub dock_opaque: bool,
     /// The glass's tone follows what is behind it (on): light glass with dark text over a bright page. Off: the theme alone decides,
@@ -1633,6 +1637,7 @@ impl Default for Settings {
             dock_side_tall: false,
             dock_autohide: false,
             dock_autohide_windows: false,
+            dock_reveal_delay: 0,
             dock_opaque: false,
             dock_adaptive_tone: true,
             dock_performance: false,
