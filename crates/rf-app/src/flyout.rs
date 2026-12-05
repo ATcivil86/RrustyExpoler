@@ -74,7 +74,7 @@ pub fn toggle(key: &'static str, pos: Point<Pixels>, width: f32, body: Body, exp
     // Settings › Appearance › the popup menus' material, when it is not Automatic: this flyout follows it as the menus do (issue
     // 380); an opaque one is drawn as the Explorer look's card
     let material = cx.global::<crate::settings::Settings>().menu_material;
-    let chosen = material.for_panel(crate::glass::liquid(crate::look::window::hwnd_of(owner)), explorer_style, crate::settings::materials_available());
+    let chosen = material.for_panel(crate::glass::liquid(crate::look::window::hwnd_of(owner)), explorer_style, crate::settings::materials_available(), crate::settings::glass_available());
     let (liquid, explorer_style, backdrop) = match chosen {
         Some((liquid, bg, opaque)) => (liquid, opaque, bg),
         None => (liquid, explorer_style, if explorer_style { WindowBackgroundAppearance::Opaque } else { crate::theme::popup_material(liquid) }),
@@ -174,6 +174,8 @@ impl Render for FlyoutView {
             .when(self.explorer_style, |d| d.rounded(crate::theme::RADIUS).bg(p.card_bg).border_1().border_color(p.border).shadow_lg())
             .when(!self.explorer_style, |d| d.when_some(fill, |d, f| d.bg(f)))
             .track_focus(&self.focus)
+            // (a window of its own, opened without the main window's root: the font chosen in Settings is set here, issue 913)
+            .font_family(gpui_kit::component::theme::Theme::global(cx).font_family.clone())
             .text_color(p.text)
             .on_key_down(|ev: &KeyDownEvent, _, cx| {
                 if ev.keystroke.key == "escape" {

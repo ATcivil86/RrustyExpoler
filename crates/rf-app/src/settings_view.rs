@@ -298,10 +298,10 @@ pub(crate) fn sw(id: &'static str, p: &Palette, on: bool, set: fn(&mut Settings,
 }
 
 /// A button showing the current value; clicking opens the choices in our menu.
-/// The five size steps of the list's rows or of the grid's tiles, by their height in pixels (names like "Medium" read as other
+/// The size steps of the list's rows or of the grid's tiles, by their height in pixels (names like "Medium" read as other
 /// things in some languages: "Orta" had become "Fair"); the default step is marked.
-fn size_steps(px: [f32; 5], default: u8) -> Vec<(u8, String)> {
-    (0..5u8)
+fn size_steps<const N: usize>(px: [f32; N], default: u8) -> Vec<(u8, String)> {
+    (0..N as u8)
         .map(|i| {
             let mut label = format!("{} px", px[i as usize] as u32);
             if i == default {
@@ -1272,6 +1272,13 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     ));
     v.push(card(
         p,
+        L::Columns2,
+        t!("Çift bölmede sekmede iki bölmenin klasörü"),
+        Some(t!("Çift bölmeli sekme başlığında her iki bölmenin klasörünü gösterir (sol bölme önce); etkin bölmenin kısmı vurgulanır")),
+        sw("dual-tab-titles", p, s.dual_pane_tab_titles, |s, v| s.dual_pane_tab_titles = v),
+    ));
+    v.push(card(
+        p,
         L::SquareSplitHorizontal,
         t!("Çift bölme yönü"),
         None,
@@ -1296,7 +1303,7 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         None,
         move || {
             type Set = fn(&mut Settings, bool);
-            let rows: [(&str, bool, Set); 16] = [
+            let rows: [(&str, bool, Set); 18] = [
                 (t!("Yeni sekmede aç"), m.open_in_new_tab, |s, v| s.menu.open_in_new_tab = v),
                 (t!("Yeni sekmede arka planda aç"), m.open_in_background_tab, |s, v| s.menu.open_in_background_tab = v),
                 (t!("Yeni pencerede aç"), m.open_in_new_window, |s, v| s.menu.open_in_new_window = v),
@@ -1304,11 +1311,13 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 (t!("Kısayol oluştur"), m.create_shortcut, |s, v| s.menu.create_shortcut = v),
                 (t!("Kenar çubuğuna sabitle"), m.pin, |s, v| s.menu.pin = v),
                 (t!("Sıkıştır / Çıkar"), m.compress, |s, v| s.menu.compress = v),
+                (t!("Dönüştür"), m.convert, |s, v| s.menu.convert = v),
                 (t!("Etiketler"), m.tags, |s, v| s.menu.tags = v),
                 (t!("Seç"), m.select, |s, v| s.menu.select = v),
                 (t!("Rafa ekle"), m.shelf, |s, v| s.menu.shelf = v),
                 (t!("Terminalde aç"), m.terminal, |s, v| s.menu.terminal = v),
                 (t!("Gönder"), m.send_to, |s, v| s.menu.send_to = v),
+                (t!("Yazdır"), m.print, |s, v| s.menu.print = v),
                 (t!("Aç"), m.open, |s, v| s.menu.open = v),
                 (t!("Özellikler"), m.properties, |s, v| s.menu.properties = v),
                 (t!("Yenile"), m.refresh, |s, v| s.menu.refresh = v),
@@ -2144,6 +2153,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                     (93, t!("Küçük").into()),
                     (100, t!("Normal").into()),
                     (112, t!("Büyük").into()),
+                    (125, t!("Çok büyük").into()),
                 ],
                 |s, v| s.sidebar_text_percent = v as u16,
             ),
@@ -2154,6 +2164,13 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             t!("Sıkışık kenar çubuğu"),
             Some(t!("Kenar çubuğunun satırları incelir, kaydırmadan daha çok yer görünür")),
             sw("sidebar-compact", p, s.sidebar_compact, |s, v| s.sidebar_compact = v),
+        )),
+        (AppearanceGroup::Sidebar, card(
+            p,
+            L::PanelLeft,
+            t!("Kenar çubuğu simge şeridi"),
+            Some(t!("Açıkken kenar çubuğu dar bir simge şeridine dönüşür ve üstüne gelince açılır. Kenarını sürükleyerek de değiştirebilirsiniz.")),
+            sw("sidebar-rail", p, s.sidebar_rail, |s, v| s.sidebar_rail = v),
         )),
         (AppearanceGroup::Files, card(
             p,
@@ -2353,7 +2370,8 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             u32::from(s.text_percent),
             // (four steps since issue 89: "a font size in between small and normal". What was Small is Extra small, at the same
             // size, so nobody's text changes; the new step is 13 px where Normal is 14.)
-            vec![(87, t!("Çok küçük").into()), (93, t!("Küçük").into()), (100, t!("Normal").into()), (112, t!("Büyük").into())],
+            // (a fifth since issue 1105: "an extra-large font size")
+            vec![(87, t!("Çok küçük").into()), (93, t!("Küçük").into()), (100, t!("Normal").into()), (112, t!("Büyük").into()), (125, t!("Çok büyük").into())],
             |s, v| s.text_percent = v as u16,
         ),
     )));
@@ -2821,6 +2839,7 @@ fn layout(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                     (DefaultView::Grid, t!("Izgara").into()),
                     (DefaultView::Columns, t!("Sütunlar").into()),
                     (DefaultView::List, t!("Liste").into()),
+                    (DefaultView::Cards, t!("Kartlar").into()),
                     (DefaultView::Adaptive, t!("Uyarlanabilir").into()),
                 ],
                 |s, v| s.default_view = v,
@@ -2959,6 +2978,9 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     ));
     v.push(card(p, L::FileType, t!("Dosya uzantılarını göster"), None, sw("ext", p, s.show_extensions, |s, v| s.show_extensions = v)));
     v.push(card(p, L::Image, t!("Küçük resimleri göster"), None, sw("thumbs", p, s.show_thumbnails, |s, v| s.show_thumbnails = v)));
+    if s.show_thumbnails {
+        v.push(card(p, L::List, t!("Liste düzeninde de küçük resim göster"), None, sw("thumbs-list", p, s.list_thumbnails, |s, v| s.list_thumbnails = v)));
+    }
     let placeholder_choices = || {
         vec![
             (PlaceholderIconsPref::Off, t!("Kapalı").into()),
@@ -4396,7 +4418,9 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             Some(t!("Uyarılar ve hatalar rustyfiles.log dosyasına yazılır (en çok 1 MB; dolunca eskisi .old olur). Bir sorunu bildirirken eklenebilir.")),
             button("log-open", p, t!("Klasörde göster"), |_, cx| {
                 if let Some(path) = crate::logfile::path() {
-                    crate::workspace::route_ipc(format!("{}{}", crate::workspace::SELECT_PREFIX, path.display()), cx);
+                    // (after this window's own update: a window cannot be given a tab while it handles the click, and a second
+                    // window was made instead: see `workspace::show_in_folder_from`)
+                    cx.defer(move |cx| crate::workspace::route_ipc(format!("{}{}", crate::workspace::SELECT_TAB_PREFIX, path.display()), cx));
                 }
             }),
         ),
@@ -4423,7 +4447,8 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
         State::Checking => t!("Denetleniyor…").to_string(),
         State::UpToDate => t!("rustyfiles güncel.").to_string(),
         State::Available(v) => format!("{} {v}", t!("Yeni sürüm var:")),
-        State::Downloading(v, pct) => format!("{} {v} · %{pct}", t!("İndiriliyor:")),
+        // (the percent sign where the language puts it: issue 1114, "%85" in a language that writes "85%")
+        State::Downloading(v, pct) => format!("{} {v} · {}", t!("İndiriliyor:"), crate::i18n::pct(*pct as f32)),
         State::Ready(v) => format!("{} {v}. {}", t!("İndirildi:"), t!("Yeniden başlatınca uygulanır.")),
         State::Failed(e) => format!("{} {e}", t!("Denetlenemedi:")),
     };
@@ -4460,6 +4485,8 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
     // behind the row: a light sweeping while checking, a bar filling while downloading, full when done
     let tint = p.accent;
     let layer = match state {
+        // The sweep runs at the display's rate: drawn at the slow redraw's pace it stuttered at about 5 frames a second (user,
+        // 2026-12-04). It asks for frames only while the card is on screen.
         State::Checking => Some(
             glow(tint, 0.22)
                 .w(relative(0.3))
@@ -4480,14 +4507,13 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
                 .overflow_hidden()
                 .bg(tint.opacity(0.18))
                 .child(
-                    // a soft highlight running along the filled part
-                    glow(tint, 0.2)
-                        .w(px(120.))
-                        .with_animation(
-                            "upd-run",
-                            Animation::new(std::time::Duration::from_millis(1000)).repeat(),
-                            |el, t| el.left(relative(-0.2 + 1.2 * t)),
-                        ),
+                    // a soft highlight running along the filled part, at the display's rate: it asks for frames only while the card
+                    // is on screen (a hidden or closed Settings window draws nothing)
+                    glow(tint, 0.2).w(px(120.)).with_animation(
+                        "upd-run",
+                        Animation::new(std::time::Duration::from_millis(1000)).repeat(),
+                        |el, t| el.left(relative(-0.2 + 1.2 * t)),
+                    ),
                 )
                 .into_any_element(),
         ),
@@ -4815,7 +4841,7 @@ fn program_key_name(key: &str) -> &'static str {
 /// the automatic set would index with and without hard drives, so the card can draw every drive
 /// with its switch already right. Refreshed while the page is open: a drive plugged in
 /// meanwhile shows up.
-type DrivePick = (Vec<rf_win::drives::Drive>, Vec<String>, Vec<String>);
+type DrivePick = (Vec<rf_win::drives::Drive>, Vec<String>, Vec<String>, Vec<rf_win::syncroots::SyncRoot>);
 
 fn drive_pick(cx: &mut App) -> DrivePick {
     static PICK: parking_lot::Mutex<Option<(std::time::Instant, DrivePick)>> = parking_lot::Mutex::new(None);
@@ -4830,7 +4856,7 @@ fn drive_pick(cx: &mut App) -> DrivePick {
                     let letters = |roots: Vec<std::path::PathBuf>| {
                         roots.iter().filter_map(|r| r.to_string_lossy().chars().next().map(|c| c.to_ascii_uppercase().to_string())).collect::<Vec<_>>()
                     };
-                    (drives, letters(rf_win::indexer::local_roots(false)), letters(rf_win::indexer::local_roots(true)))
+                    (drives, letters(rf_win::indexer::local_roots(false)), letters(rf_win::indexer::local_roots(true)), rf_win::syncroots::list())
                 })
                 .await;
             *PICK.lock() = Some((std::time::Instant::now(), pick));
@@ -4839,14 +4865,14 @@ fn drive_pick(cx: &mut App) -> DrivePick {
         })
         .detach();
     }
-    PICK.lock().as_ref().map(|(_, d)| d.clone()).unwrap_or_else(|| (Vec::new(), Vec::new(), Vec::new()))
+    PICK.lock().as_ref().map(|(_, d)| d.clone()).unwrap_or_else(|| (Vec::new(), Vec::new(), Vec::new(), Vec::new()))
 }
 
 /// The drives of the name index, one switch each (issue 736). Toggling one freezes the automatic
 /// set into the list of drives to index, so a drive that appears later is not indexed unasked —
 /// and a network drive (SMB share) only ever is when it was picked here.
 fn index_drives_card(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
-    let (drives, auto_soft, auto_hard) = drive_pick(cx);
+    let (drives, auto_soft, auto_hard, clouds) = drive_pick(cx);
     let auto: HashSet<String> = if s.index_hard_drives { auto_hard } else { auto_soft }.into_iter().collect();
     let mut rows = v_flex().py_1();
     for d in drives {
@@ -4882,11 +4908,62 @@ fn index_drives_card(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
                 )),
         );
     }
+    // the cloud sync folders (OneDrive, Proton Drive, …): their directories are reparse points
+    // the walk now enters, so a folder not picked here is left out of its drive's walk like an
+    // excluded folder — the switch holds either way (issue 885)
+    if !clouds.is_empty() {
+        rows = rows
+            .child(div().h(px(1.)).bg(p.divider))
+            .child(
+                h_flex()
+                    .min_h(px(36.))
+                    .pl(px(56.))
+                    .pr_4()
+                    .gap_2()
+                    .items_center()
+                    .child(Icon::new(L::Cloud).size(px(14.)).text_color(p.text_secondary))
+                    .child(
+                        v_flex()
+                            .child(div().text_sm().child(t!("Bulut klasörleri")))
+                            .child(div().text_xs().text_color(p.text_secondary).child(t!("OneDrive ve benzeri bulut klasörleri buradan seçilir: seçilen klasörün kendi dizini tutulur, seçilmeyen disk taranırken atlanır."))),
+                    ),
+            );
+        for r in clouds {
+            let path = r.path.to_string_lossy().trim_end_matches('\\').to_string();
+            let on = s.index_clouds.iter().any(|c| c.eq_ignore_ascii_case(&path));
+            let picked = path.clone();
+            rows = rows.child(
+                h_flex()
+                    .min_h(px(40.))
+                    .pl(px(56.))
+                    .pr_4()
+                    .gap_3()
+                    .items_center()
+                    .child(Icon::new(L::Cloud).size(px(14.)).text_color(p.text_secondary))
+                    .child(div().flex_1().min_w_0().text_sm().text_ellipsis().overflow_hidden().whitespace_nowrap().child(if r.name.is_empty() { path.clone() } else { r.name }))
+                    .child(switch(
+                        ElementId::Name(SharedString::from(format!("idx-cloud-{path}"))),
+                        p,
+                        on,
+                        move |_, cx| {
+                            let picked = picked.clone();
+                            settings::update(cx, |s| {
+                                if s.index_clouds.iter().any(|c| c.eq_ignore_ascii_case(&picked)) {
+                                    s.index_clouds.retain(|c| !c.eq_ignore_ascii_case(&picked));
+                                } else {
+                                    s.index_clouds.push(picked);
+                                }
+                            });
+                        },
+                    )),
+            );
+        }
+    }
     card(
         p,
         L::Network,
         t!("Dizine alınacak sürücüler"),
-        Some(t!("Ağ sürücüleri (SMB paylaşımları) buradan seçilirse dizine alınır: değişiklikler izlenir ve dizin arada bir yeniden taranır. Hiçbir sürücü seçilmemişse yerel diskler otomatik dizine alınır.")),
+        Some(t!("Ağ sürücüleri (SMB paylaşımları) buradan seçilirse dizine alınır: değişiklikler izlenir ve dizin arada bir yeniden taranır. Bulut klasörleri (OneDrive ve benzeri) de buradan seçilir. Hiçbir sürücü seçilmemişse yerel diskler otomatik dizine alınır.")),
         rows.into_any_element(),
     )
 }
@@ -5014,6 +5091,23 @@ mod search_tests {
         assert_eq!(titles("ÖNİZLEME"), vec!["Önizleme paneli"]);
         assert_eq!(titles("ilerleme"), vec!["İlerleme çubuğu"]);
         assert!(titles("   ").is_empty());
+    }
+
+    #[test]
+    fn sidebar_rail_setting_is_searchable_by_rail_and_sidebar() {
+        for lang in [crate::i18n::Lang::Tr, crate::i18n::Lang::En] {
+            crate::i18n::set(lang);
+            let entry = Found {
+                title: crate::t!("Kenar çubuğu simge şeridi").into(),
+                desc: Some(crate::t!("Açıkken kenar çubuğu dar bir simge şeridine dönüşür ve üstüne gelince açılır. Kenarını sürükleyerek de değiştirebilirsiniz.").into()),
+                page: Page::Appearance,
+                expander: None,
+            };
+            for q in ["rail", "sidebar", "icon rail"] {
+                assert_eq!(matching(vec![entry.clone()], q).len(), 1, "query {q:?} missed in {lang:?}");
+            }
+        }
+        crate::i18n::set(crate::i18n::Lang::Tr);
     }
 
     /// Builds the Dock page the way the search does (the builders note their texts) and returns what was noted.

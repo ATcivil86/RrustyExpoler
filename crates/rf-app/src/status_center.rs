@@ -1467,6 +1467,31 @@ pub fn compress_level(cx: &mut App, sources: Vec<std::path::PathBuf>, dest: std:
     });
 }
 
+/// Pictures written in another format next to their originals (the converter). Nothing is replaced: a name that is taken gets a
+/// number. The files run a few at a time; one that cannot be read is named when the work ends, and the others are still made.
+pub fn convert_pictures(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::PictureFormat, options: rf_convert::PictureOptions) {
+    let title = format!("{} {} → {}", t!("Dönüştürülüyor:"), named(&sources), format.label());
+    start(cx, title, move |t| {
+        let progress = |done: u32, total: u32, name: &str| (t.on_progress)(total, done, Some(name.to_string()));
+        let outcomes = rf_win::convert::pictures(&sources, format, &options, &t.cancel, &progress);
+        let failed: Vec<(String, String)> = outcomes
+            .iter()
+            .filter_map(|o| o.result.as_ref().err().map(|e| (rf_core::history::display_name(&o.source), format!("{e:#}"))))
+            .collect();
+        for (name, why) in &failed {
+            log::warn!("convert to {}: {name}: {why}", format.label());
+        }
+        match failed.first() {
+            Some((name, why)) => anyhow::bail!(
+                "{}",
+                t!("{n} dosya dönüştürülemedi. İlki: {name}: {why}").replace("{n}", &failed.len().to_string()).replace("{name}", name).replace("{why}", why)
+            ),
+            // (stopped before every file was begun: cancelled, not done)
+            None => Ok(outcomes.len() == sources.len()),
+        }
+    });
+}
+
 /// A place only Windows' own engine reaches: an item of a shell folder (a phone's, `::{...}`) or of an FTP server.
 fn is_shell_name(p: &std::path::Path) -> bool {
     p.to_string_lossy().starts_with("::") || rf_win::ftp::is_ftp(p)
@@ -2281,7 +2306,7 @@ fn open_popup(ops: &Entity<Ops>, owner: AnyWindowHandle, cx: &mut App) -> Option
     // the popup menus' material when it is not Automatic, as the menus have it (issue 380); an opaque one draws the card
     let material = cx.global::<crate::settings::Settings>().menu_material;
     // on HyperGlass the panel is on the same glass as the menus (it was Acrylic there)
-    let (liquid, bg) = material.resolve(crate::glass::liquid(owner_hwnd), explorer_style, crate::settings::materials_available());
+    let (liquid, bg) = material.resolve(crate::glass::liquid(owner_hwnd), explorer_style, crate::settings::materials_available(), crate::settings::glass_available());
     let explorer_style = bg == WindowBackgroundAppearance::Opaque;
     let backdrop = if bg == WindowBackgroundAppearance::Blurred { crate::theme::window_material(bg) } else { bg };
     let top = theme::titlebar_h() + px(theme::address_row_h(false) - 4.);
@@ -2378,6 +2403,8 @@ impl Render for ScView {
                 d.when_some(fill, |d, f| d.bg(f))
             })
             .track_focus(&self.focus)
+            // (a window of its own, opened without the main window's root: the font chosen in Settings is set here, issue 913)
+            .font_family(gpui_kit::component::theme::Theme::global(cx).font_family.clone())
             .text_color(p.text)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
                 if ev.keystroke.key == "escape" {
@@ -2555,6 +2582,8 @@ pub fn update_toast(p: &Palette, picker: bool) -> Option<AnyElement> {
                     .border_color(edge)
                     .when(important, |d| d.border_2())
                     .shadow_lg()
+                    // the pointer on the card is not on the row under it: no hover, no hover details from the list behind (user, 2026-12-04)
+                    .occlude()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(Icon::new(sign).size(px(16.)).text_color(edge))
                     .child(

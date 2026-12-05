@@ -158,6 +158,14 @@ enum SettingsContent {
                 .card(
                     title: String(localized: "Show thumbnails"), detail: String(localized: "Pictures of the files themselves in the Tiles layout."), icon: "image",
                     control: .toggle(get: { AppSettings.showThumbnails }, set: { AppSettings.showThumbnails = $0 })),
+                .card(
+                    title: String(localized: "Mark videos"), detail: String(localized: "A small play mark on a video's picture in the grid, so it is told from a photo."), icon: "circle-play",
+                    control: .toggle(get: { AppSettings.videoBadge }, set: { AppSettings.videoBadge = $0 })),
+                .card(
+                    title: String(localized: "Name lines in the grid"), detail: String(localized: "How many lines of a long name show under a tile."), icon: "text",
+                    control: .choice(
+                        options: [("2", "2"), ("3", "3"), ("4", "4")],
+                        get: { String(AppSettings.tileNameLines) }, set: { AppSettings.tileNameLines = Int($0) ?? 2 })),
                 .section(String(localized: "Behaviours")),
                 .card(
                     title: String(localized: "Size format"), detail: String(localized: "Binary: 1 KB = 1024 bytes. Decimal: 1 KB = 1000 bytes, as macOS counts."),
@@ -269,6 +277,14 @@ extension SettingsContent {
                 control: .choice(
                     options: [("home", String(localized: "Home")), ("current", String(localized: "The current folder"))],
                     get: { AppSettings.newTabOpens }, set: { AppSettings.newTabOpens = $0 })),
+            .card(
+                title: String(localized: "Dual pane: each pane shows its path"), detail: nil, icon: "columns-2",
+                control: .toggle(get: { AppSettings.dualPanePaths }, set: { AppSettings.dualPanePaths = $0 })),
+            .card(
+                title: String(localized: "Closing the last tab"), detail: nil, icon: "square-x",
+                control: .choice(
+                    options: [("window", String(localized: "Closes the window")), ("home", String(localized: "Keeps the window and shows Home"))],
+                    get: { AppSettings.lastTabClose }, set: { AppSettings.lastTabClose = $0 })),
             .card(
                 title: String(localized: "Always switch to a newly opened tab"), detail: nil, icon: "arrow-right-left",
                 control: .toggle(get: { AppSettings.switchToNewTab }, set: { AppSettings.switchToNewTab = $0 })),
@@ -766,8 +782,10 @@ final class SettingsCardView: FlippedView {
     var detail: String? { didSet { needsDisplay = true; superview?.superview?.superview?.needsLayout = true } }
     let icon: String?
     let control: NSView?
+    private let drawsBackground: Bool
 
-    init(title: String, detail: String?, icon: String?, control: NSView?) {
+    init(title: String, detail: String?, icon: String?, control: NSView?, drawsBackground: Bool = true) {
+        self.drawsBackground = drawsBackground
         self.title = title
         self.detail = detail
         self.icon = icon
@@ -820,16 +838,18 @@ final class SettingsCardView: FlippedView {
 
     override func draw(_ dirtyRect: NSRect) {
         let p = Palette.of(self)
-        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let path = NSBezierPath(roundedRect: r, xRadius: Metrics.radius, yRadius: Metrics.radius)
-        p.hover.setFill()
-        path.fill()
-        if marked {
-            p.accent.withAlphaComponent(0.18).setFill()
+        if drawsBackground {
+            let r = bounds.insetBy(dx: 0.5, dy: 0.5)
+            let path = NSBezierPath(roundedRect: r, xRadius: Metrics.radius, yRadius: Metrics.radius)
+            p.hover.setFill()
             path.fill()
+            if marked {
+                p.accent.withAlphaComponent(0.18).setFill()
+                path.fill()
+            }
+            (marked ? p.accent : p.border).setStroke()
+            path.stroke()
         }
-        (marked ? p.accent : p.border).setStroke()
-        path.stroke()
         if let icon {
             Draw.icon(icon, in: NSRect(x: 16, y: 0, width: 18, height: bounds.height), size: 18, color: p.text)
         }
@@ -1413,7 +1433,7 @@ final class SettingsListCard: FlippedView {
 
     init(title: String, detail: String?, icon: String?, entries: [(String, String?, NSColor?)], empty: String,
          rowActions: [(String, (Int) -> Void)], control: NSView?) {
-        head = SettingsCardView(title: title, detail: detail, icon: icon, control: control)
+        head = SettingsCardView(title: title, detail: detail, icon: icon, control: control, drawsBackground: false)
         self.entries = entries
         self.empty = empty
         super.init(frame: .zero)
@@ -1487,10 +1507,10 @@ final class SettingsListCard: FlippedView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        // one card: the head draws its own box; the list continues it below with dividers
+        // The header and rows share one outline; draw only separators inside it.
         let p = Palette.of(self)
         let hh = head.height(for: bounds.width)
-        let r = NSRect(x: 0.5, y: hh - 8, width: bounds.width - 1, height: bounds.height - hh + 8 - 0.5)
+        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
         let path = NSBezierPath(roundedRect: r, xRadius: Metrics.radius, yRadius: Metrics.radius)
         p.hover.setFill()
         path.fill()

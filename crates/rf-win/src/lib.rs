@@ -13,6 +13,7 @@ pub mod apps_direct;
 pub mod bench;
 pub mod cert;
 pub mod clipboard;
+pub mod collate;
 pub mod vfiles;
 pub mod complete;
 pub mod ctxmenu;
@@ -23,6 +24,7 @@ pub mod default_fm;
 pub mod desktop;
 pub mod design;
 pub mod psd_thumb;
+pub mod embedded_thumb;
 pub mod dialog_reg;
 pub mod dialogs;
 pub mod diskusage;
@@ -104,6 +106,8 @@ pub mod sysstatus;
 pub mod shortcut;
 pub mod internet_shortcut;
 pub mod app_icon;
+pub mod convert;
+pub mod device_eject;
 pub mod scrollbars;
 pub mod sendto;
 pub mod startup;
@@ -115,6 +119,7 @@ pub mod shellhost;
 pub mod sta;
 pub mod stayup;
 pub mod switcher;
+pub mod holders;
 pub mod removal;
 pub mod pane_picture;
 pub mod rotate;
@@ -148,6 +153,17 @@ pub(crate) static TEST_QUIET: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub use drives::{Drive, DriveKind, list_drives};
 pub use known::{KnownFolder, known_folders};
 pub use listing::{ListError, list_dir, stat_entry};
+
+/// Milliseconds since Explorer's process was created (the one whose taskbar it is). `None` without an Explorer taskbar. For the
+/// start-up timing at sign-in: Explorer is the first thing of the desktop Windows starts, so this is "how long after the sign-in".
+pub fn explorer_age_ms() -> Option<u64> {
+    use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
+    let live = rf_shellguard::win::tbwin::list_taskbar_windows().ok()?;
+    let start = live.iter().find(|w| w.class == rf_shellguard::tbmodel::PRIMARY && w.explorer && w.start != 0)?.start;
+    let now = unsafe { GetSystemTimePreciseAsFileTime() };
+    let now = ((now.dwHighDateTime as u64) << 32) | now.dwLowDateTime as u64;
+    Some(now.saturating_sub(start) / 10_000)
+}
 
 /// Milliseconds since this process was created (start-up timing).
 pub fn process_age_ms() -> u64 {

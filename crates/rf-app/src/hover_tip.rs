@@ -14,8 +14,9 @@ use rf_win::git::FileState;
 
 use crate::theme::{self, Palette};
 
-/// How long the pointer must rest on an item before the card opens.
-pub const DWELL_MS: u64 = 400;
+/// How long the pointer must rest on an item before the card opens: the same second the toolkit tooltip waits (upstream 1bc04a08),
+/// so a short stop while moving through a folder shows nothing.
+pub const DWELL_MS: u64 = crate::folder_view::ITEM_TIP_DELAY.as_millis() as u64;
 /// How long an open card stays up after leaving an item so crossing row/tile gaps swaps without flicker.
 pub const LEAVE_GRACE_MS: u64 = 120;
 const LOOK_EVERY: Duration = Duration::from_millis(100);
@@ -548,14 +549,14 @@ impl Render for HoverTipView {
 
 #[cfg(test)]
 mod tests {
-    use super::{HoverTipMachine, Rect, TipInput, TipOutput, place_tip};
+    use super::{DWELL_MS as D, HoverTipMachine, Rect, TipInput, TipOutput, place_tip};
 
     #[test]
-    fn dwell_opens_after_400_ms_and_not_before() {
+    fn dwell_opens_after_the_dwell_and_not_before() {
         let mut m = HoverTipMachine::new();
         assert_eq!(m.input(0, TipInput::Item(Some(1))), TipOutput::Nothing);
-        assert_eq!(m.tick(399), TipOutput::Nothing);
-        assert_eq!(m.tick(400), TipOutput::Show(1));
+        assert_eq!(m.tick(D - 1), TipOutput::Nothing);
+        assert_eq!(m.tick(D), TipOutput::Show(1));
         assert_eq!(m.shown(), Some(&1));
     }
 
@@ -563,8 +564,8 @@ mod tests {
     fn moving_between_items_while_open_swaps_without_hiding() {
         let mut m = HoverTipMachine::new();
         m.input(0, TipInput::Item(Some(1)));
-        assert_eq!(m.tick(400), TipOutput::Show(1));
-        assert_eq!(m.input(420, TipInput::Item(Some(2))), TipOutput::Swap(2));
+        assert_eq!(m.tick(D), TipOutput::Show(1));
+        assert_eq!(m.input(D + 20, TipInput::Item(Some(2))), TipOutput::Swap(2));
         assert_eq!(m.shown(), Some(&2));
     }
 
@@ -572,24 +573,24 @@ mod tests {
     fn brief_gap_between_items_swaps_without_hiding_long_gap_hides() {
         let mut m = HoverTipMachine::new();
         m.input(0, TipInput::Item(Some(1)));
-        assert_eq!(m.tick(400), TipOutput::Show(1));
-        assert_eq!(m.input(450, TipInput::Item(None)), TipOutput::Nothing);
-        assert_eq!(m.tick(520), TipOutput::Nothing);
-        assert_eq!(m.input(530, TipInput::Item(Some(2))), TipOutput::Swap(2));
-        assert_eq!(m.input(600, TipInput::Item(None)), TipOutput::Nothing);
-        assert_eq!(m.tick(720), TipOutput::Hide);
+        assert_eq!(m.tick(D), TipOutput::Show(1));
+        assert_eq!(m.input(D + 50, TipInput::Item(None)), TipOutput::Nothing);
+        assert_eq!(m.tick(D + 120), TipOutput::Nothing);
+        assert_eq!(m.input(D + 130, TipInput::Item(Some(2))), TipOutput::Swap(2));
+        assert_eq!(m.input(D + 200, TipInput::Item(None)), TipOutput::Nothing);
+        assert_eq!(m.tick(D + 320), TipOutput::Hide);
     }
 
     #[test]
     fn press_hides_and_suppresses_until_leave() {
         let mut m = HoverTipMachine::new();
         m.input(0, TipInput::Item(Some(1)));
-        assert_eq!(m.tick(400), TipOutput::Show(1));
-        assert_eq!(m.input(410, TipInput::Press), TipOutput::Hide);
-        m.input(420, TipInput::Item(Some(1)));
-        assert_eq!(m.tick(900), TipOutput::Nothing);
-        m.input(910, TipInput::Item(Some(2)));
-        assert_eq!(m.tick(1310), TipOutput::Show(2));
+        assert_eq!(m.tick(D), TipOutput::Show(1));
+        assert_eq!(m.input(D + 10, TipInput::Press), TipOutput::Hide);
+        m.input(D + 20, TipInput::Item(Some(1)));
+        assert_eq!(m.tick(D + 500), TipOutput::Nothing);
+        m.input(D + 510, TipInput::Item(Some(2)));
+        assert_eq!(m.tick(2 * D + 510), TipOutput::Show(2));
     }
 
     #[test]

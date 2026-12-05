@@ -686,6 +686,8 @@ impl DesktopView {
         let gen_now = self.wall_gen;
         let cache_name = self.wall_cache;
         let cache_dir = crate::settings::local_data_dir().map(|d| d.join(cache_name));
+        let cover = self.cover.is_some();
+        let target = b.infos.get(b.canvas).map(|m| (m.rect, m.device_key.clone()));
         self.wall_busy = true;
         cx.spawn(async move |this, cx| {
             if !first {
@@ -705,7 +707,14 @@ impl DesktopView {
                 return;
             };
             let canvas = b.canvas;
-            let rendered = cx.background_spawn(async move { wall::render(&wp, canvas, want, cache_dir) }).await;
+            let rendered = cx
+                .background_spawn(async move {
+                    match (cover, target) {
+                        (true, Some((rect, device))) => wall::render_cover(&wp, rect, &device, canvas, want, cache_dir),
+                        _ => wall::render(&wp, canvas, want, cache_dir),
+                    }
+                })
+                .await;
             let _ = this.update(cx, |v, cx| {
                 v.wall_busy = false;
                 if v.wall_gen == gen_now && v.wall_asked == Some(want) {
@@ -735,7 +744,7 @@ impl DesktopView {
         let g = ops.read(cx).glance();
         let busy = g.running.is_some();
         self.ops_line = g.running.map(|(title, pct)| match pct {
-            Some(p) => format!("{title} %{p}"),
+            Some(p) => format!("{title} {}", crate::i18n::pct(p as f32)),
             None => title,
         });
         self.ops_busy_changed(busy);

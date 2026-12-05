@@ -139,11 +139,20 @@ mod com {
         }
     }
 
+    /// The picked paths as an item array, each item made as [`item_for`] makes one: a real item of the file system.
+    ///
+    /// WHY (issue 1107: Free Download Manager, a Qt 6 app, took no folder from rustyfiles' picker: "dialog.log: GetResults -> ok",
+    /// and the path box kept the old folder). The array was made of bare ID lists (`SHSimpleIDListFromPath`), which carry no
+    /// attributes: Qt's dialog code asks each item whether it is a file system item (SFGAO_FILESYSTEM) before it reads its path, got
+    /// no, and read nothing. Windows' own dialog gives real items, as `GetResult` here already did (print drivers check the same).
     fn items_for(paths: &[String]) -> Result<IShellItemArray> {
         let mut pidls: Vec<*mut ITEMIDLIST> = Vec::new();
         for p in paths {
-            let wide: Vec<u16> = p.encode_utf16().chain(std::iter::once(0)).collect();
-            let pidl = unsafe { SHSimpleIDListFromPath(PCWSTR(wide.as_ptr())) };
+            // (the item's own ID list; a bare one only where the item cannot be made)
+            let pidl = item_for(p).ok().and_then(|i| unsafe { SHGetIDListFromObject(&i) }.ok()).unwrap_or_else(|| {
+                let wide: Vec<u16> = p.encode_utf16().chain(std::iter::once(0)).collect();
+                unsafe { SHSimpleIDListFromPath(PCWSTR(wide.as_ptr())) }
+            });
             if !pidl.is_null() {
                 pidls.push(pidl);
             }
@@ -198,6 +207,35 @@ mod com {
         save: bool,
         real: IFileDialog,
         st: RefCell<State>,
+    }
+
+    impl Dialog {
+        /// The paths picked, copied out: the state's borrow is over before a Shell call made with them.
+        ///
+        /// WHY (issue 1126, a private review: "GetResult, GetResults, GetSelectedItems, GetFolder, and GetCurrentSelection hold
+        /// self.st.borrow() across Shell/COM item_for/items_for calls"). A borrow taken in an `if let` lives through its whole
+        /// block. A Shell call made there can come back into this dialog (a Shell extension, the app's own event sink), and a
+        /// `borrow_mut` then panics, inside the app that asked for the dialog.
+        fn picked(&self) -> Option<Vec<String>> {
+            self.st.borrow().result.clone()
+        }
+
+        fn first_picked(&self) -> Option<String> {
+            self.st.borrow().result.as_ref().and_then(|r| r.first().cloned())
+        }
+    }
+
+    /// Windows' dialog is told to forget the relays this wrapper gave it before the wrapper goes (issue 1126: a relay holds the
+    /// wrapper's address without a count, see `Relay`; Windows' dialog could outlive the wrapper while a caller still holds it and
+    /// call a relay that points at freed memory). Each app sink still advised is unadvised here.
+    impl Drop for Dialog {
+        fn drop(&mut self) {
+            let cookies: Vec<u32> = self.st.get_mut().sinks.drain(..).map(|(c, _)| c).collect();
+            for c in cookies {
+                // SAFETY: `real` is alive until this struct is gone, and the cookie came from its own Advise
+                let _ = unsafe { self.real.Unadvise(c) };
+            }
+        }
     }
 
     /// The interfaces a [`Dialog`] has a table for, with the number of entries in each.
@@ -574,7 +612,7 @@ mod com {
         }
         fn GetFolder(&self) -> Result<IShellItem> {
             trace("GetFolder");
-            if let Some(first) = self.st.borrow().result.as_ref().and_then(|r| r.first().cloned()) {
+            if let Some(first) = self.first_picked() {
                 crate::log("GetFolder");
                 if let Some(dir) = std::path::Path::new(&first).parent() {
                     return item_for(&dir.to_string_lossy());
@@ -585,10 +623,11 @@ mod com {
         fn GetCurrentSelection(&self) -> Result<IShellItem> {
             trace("GetCurrentSelection");
             // (while the app is asked what it does with a selection: that selection)
-            if let Some(p) = self.st.borrow().probe.clone() {
+            let probe = self.st.borrow().probe.clone();
+            if let Some(p) = probe {
                 return item_for(&p);
             }
-            if let Some(first) = self.st.borrow().result.as_ref().and_then(|r| r.first().cloned()) {
+            if let Some(first) = self.first_picked() {
                 return item_for(&first);
             }
             unsafe { self.real.GetCurrentSelection() }
@@ -625,7 +664,7 @@ mod com {
         }
         fn GetResult(&self) -> Result<IShellItem> {
             trace("GetResult");
-            if let Some(first) = self.st.borrow().result.as_ref().and_then(|r| r.first().cloned()) {
+            if let Some(first) = self.first_picked() {
                 let r = item_for(&first);
                 // whether the app gets a file system item (what print drivers check)
                 let fs = r.as_ref().ok().and_then(|i| unsafe { i.GetAttributes(windows::Win32::System::SystemServices::SFGAO_FILESYSTEM) }.ok()).is_some_and(|a| a.0 & windows::Win32::System::SystemServices::SFGAO_FILESYSTEM.0 != 0);
@@ -667,8 +706,8 @@ mod com {
     impl IFileOpenDialog_Impl for Dialog_Impl {
         fn GetResults(&self) -> Result<IShellItemArray> {
             trace("GetResults");
-            if let Some(r) = self.st.borrow().result.as_ref() {
-                let a = items_for(r);
+            if let Some(r) = self.picked() {
+                let a = items_for(&r);
                 crate::log(&format!("GetResults -> {}", if a.is_ok() { "ok" } else { "FAILED" }));
                 return a;
             }
@@ -676,8 +715,8 @@ mod com {
         }
         fn GetSelectedItems(&self) -> Result<IShellItemArray> {
             trace("GetSelectedItems");
-            if let Some(r) = self.st.borrow().result.as_ref() {
-                return items_for(r);
+            if let Some(r) = self.picked() {
+                return items_for(&r);
             }
             unsafe { self.real.cast::<IFileOpenDialog>()?.GetSelectedItems() }
         }
@@ -935,6 +974,41 @@ mod com {
             }
         }
 
+        /// Issue 1107: the items of a pick are real file system items, a folder as a folder and a file being saved too, as Qt's
+        /// dialog code asks before it reads their paths.
+        #[test]
+        fn picked_items_are_file_system_items() {
+            use windows::Win32::System::SystemServices::{SFGAO_FILESYSTEM, SFGAO_FOLDER};
+            let dir = std::env::temp_dir().join(format!("rf-dialog-items-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let not_yet = dir.join("new file.txt");
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+                let paths = vec![dir.to_string_lossy().into_owned(), not_yet.to_string_lossy().into_owned()];
+                let arr = items_for(&paths).unwrap();
+                assert_eq!(arr.GetCount().unwrap(), 2);
+                let folder = arr.GetItemAt(0).unwrap();
+                let attrs = folder.GetAttributes(SFGAO_FILESYSTEM | SFGAO_FOLDER).unwrap();
+                assert!(attrs.contains(SFGAO_FILESYSTEM) && attrs.contains(SFGAO_FOLDER), "{attrs:?}");
+                assert_eq!(item_path(&folder).map(std::path::PathBuf::from), Some(dir.clone()));
+                let file = arr.GetItemAt(1).unwrap();
+                assert!(file.GetAttributes(SFGAO_FILESYSTEM).unwrap().contains(SFGAO_FILESYSTEM));
+                assert_eq!(item_path(&file).map(std::path::PathBuf::from), Some(not_yet));
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// Issue 977: the shell's own processes are left to Windows' dialog, whatever the case of the name; other apps are not.
+        #[test]
+        fn the_shell_gets_windows_own_class() {
+            for exe in ["explorer.exe", "EXPLORER.EXE", "sihost.exe", "StartMenuExperienceHost.exe", "SearchHost.exe"] {
+                assert!(is_shell(exe), "{exe}");
+            }
+            for exe in ["notepad.exe", "chrome.exe", "WhatsApp.Root.exe", "rustyfiles.exe", "explorer.exe.bak", ""] {
+                assert!(!is_shell(exe), "{exe}");
+            }
+        }
+
         /// Issue 625: with a DLP agent's hook module in the app, the app gets Windows' class factory itself.
         #[test]
         fn a_process_with_a_hook_module_gets_windows_own_class() {
@@ -1121,6 +1195,29 @@ mod com {
     ///   registered, and started normally without (issue 625).
     const HOOKED_BY: [PCWSTR; 2] = [w!("SecurityEv_x64.dll"), w!("SecurityEv.dll")];
 
+    /// Windows' own shell processes: they get Windows' class straight from comdlg32.dll, so none of our code runs in them. With the
+    /// dialog registered, explorer.exe and sihost.exe crashed again and again on one PC from 1.0.7 on, which took down the Start menu, the
+    /// taskbar and packaged apps; with only the dialog turned off they ran normally (issue 977). The shell has no Open / Save dialog a
+    /// user would want rustyfiles in, so it is never wrapped there.
+    const SHELL: [&str; 12] = [
+        "explorer.exe",
+        "sihost.exe",
+        "ShellExperienceHost.exe",
+        "StartMenuExperienceHost.exe",
+        "ShellHost.exe",
+        "SearchHost.exe",
+        "SearchApp.exe",
+        "TextInputHost.exe",
+        "ApplicationFrameHost.exe",
+        "RuntimeBroker.exe",
+        "LockApp.exe",
+        "taskhostw.exe",
+    ];
+
+    fn is_shell(exe: &str) -> bool {
+        SHELL.iter().any(|s| exe.eq_ignore_ascii_case(s))
+    }
+
     /// The first of [`HOOKED_BY`] loaded in this process.
     fn hooked_by() -> Option<String> {
         HOOKED_BY.iter().find(|m| unsafe { GetModuleHandleW(**m) }.is_ok()).map(|m| wstr(m))
@@ -1145,7 +1242,14 @@ mod com {
             let listed = || {
                 crate::proto::windows_apps_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| crate::proto::windows_app_listed(&t, &exe))
             };
-            if let Some(app) = UNTOUCHED.iter().copied().find(|a| exe.eq_ignore_ascii_case(a)).or_else(|| listed().then_some("listed by the user")) {
+            let env_bypass = || crate::env_bypass_enabled(std::env::var("RUSTYFILES_WINDOWS_DIALOG").ok().as_deref());
+            if let Some(app) = UNTOUCHED
+                .iter()
+                .copied()
+                .find(|a| exe.eq_ignore_ascii_case(a))
+                .or_else(|| env_bypass().then_some("RUSTYFILES_WINDOWS_DIALOG"))
+                .or_else(|| listed().then_some("listed by the user"))
+            {
                 crate::log(&format!("create: {app}, Windows' dialog"));
                 let real = real_dialog(if self.save { &FileSaveDialog } else { &FileOpenDialog })?;
                 return unsafe { real.query(iid, object).ok() };
@@ -1173,6 +1277,12 @@ mod com {
             c if c == FileSaveDialog => true,
             _ => return CLASS_E_CLASSNOTAVAILABLE,
         };
+        if is_shell(&exe_name()) {
+            return match comdlg32_class_object() {
+                Ok(f) => unsafe { f(clsid, iid, out) },
+                Err(e) => e.code(),
+            };
+        }
         if let Some(m) = hooked_by() {
             crate::log(&format!("create: {m} is loaded, Windows' dialog class"));
             return match comdlg32_class_object() {
@@ -1192,4 +1302,26 @@ mod com {
 
     #[allow(dead_code)]
     const _: (HRESULT, HRESULT) = (S_OK, E_NOINTERFACE);
+}
+
+/// Whether `RUSTYFILES_WINDOWS_DIALOG` enables native Windows dialogs for this process and its children.
+pub(crate) fn env_bypass_enabled(val: Option<&str>) -> bool {
+    val.map(str::trim).is_some_and(|v| v.eq_ignore_ascii_case("1") || v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("yes") || v.eq_ignore_ascii_case("on"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::env_bypass_enabled;
+
+    #[test]
+    fn env_bypass_parses_truthy_values_only() {
+        assert!(env_bypass_enabled(Some("1")));
+        assert!(env_bypass_enabled(Some(" true ")));
+        assert!(env_bypass_enabled(Some("YES")));
+        assert!(env_bypass_enabled(Some("On")));
+        assert!(!env_bypass_enabled(None));
+        assert!(!env_bypass_enabled(Some("")));
+        assert!(!env_bypass_enabled(Some("0")));
+        assert!(!env_bypass_enabled(Some("false")));
+    }
 }
