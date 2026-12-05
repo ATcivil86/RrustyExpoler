@@ -152,6 +152,9 @@ impl LookManager {
             rf_win::look::win::set_show_in_taskbar(hwnd, show_in_taskbar);
             if topmost {
                 rf_win::look::win::set_topmost(hwnd, true);
+            } else {
+                // shown by a process without the foreground, the window went in under the one Space was pressed in (issue 1197)
+                rf_win::look::win::bring_to_front(hwnd);
             }
             cx.new(|cx| LookWindow::new(path, topmost, viewer, prepared, window, cx))
         }) {

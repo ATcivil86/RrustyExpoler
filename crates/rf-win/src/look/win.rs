@@ -54,6 +54,15 @@ pub fn set_topmost(hwnd: isize, on: bool) {
     }
 }
 
+/// Puts the window above the others without activating it (issue 1197). DirectLook is not the foreground process, so a window
+/// it shows without focus goes in under the active window (rustyfiles' own, where Space was pressed), and Windows ignores a plain
+/// `HWND_TOP` from it as well. Going topmost and back is allowed to any process: the window ends up at the top of the ordinary
+/// windows and the keyboard stays where it was.
+pub fn bring_to_front(hwnd: isize) {
+    set_topmost(hwnd, true);
+    set_topmost(hwnd, false);
+}
+
 /// Pencereyi mantıksal dikdörtgene taşır (`scale`: pencerenin DPI ölçeği).
 pub fn set_rect(hwnd: isize, rect: [f32; 4], scale: f32) {
     let p = |v: f32| (v * scale).round() as i32;
