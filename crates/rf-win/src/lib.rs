@@ -49,6 +49,7 @@ pub mod press_activate;
 pub mod syncroots;
 pub mod git;
 pub mod git_program;
+pub mod wt_profiles;
 pub mod glass;
 pub mod hotkey;
 pub mod hash;

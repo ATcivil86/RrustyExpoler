@@ -1048,6 +1048,7 @@ pub const EN: &[(&str, &str)] = &[
     ("{name} ve {n} öğe daha", "{name} + {n} more"),
     ("ve {n} öğe daha", "and {n} more"),
     ("Otomatik: Windows Terminal, yoksa PowerShell", "Automatic: Windows Terminal, else PowerShell"),
+    ("Varsayılan profil", "Default profile"),
     ("Ayarları dışa aktar", "Export settings"),
     ("Ayarları içe aktar", "Import settings"),
     ("Ayar dosyasını düzenle", "Edit settings file"),

@@ -3640,7 +3640,7 @@ fn dev(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 .child(button("ide-reset", p, t!("Otomatik"), |_, cx| settings::update(cx, |s| s.ide_path.clear())))
                 .into_any_element(),
         ),
-        terminal_card(p, s),
+        terminal_card(p, s, cx),
         text_editor_card(p, s, &editors),
         card(
             p,
@@ -3740,11 +3740,22 @@ fn text_editor_card(p: &Palette, s: &Settings, code_editors: &[rf_win::editors::
     )
 }
 
-/// "Open in Terminal" starts this program (issue 224): the usual ones as buttons, any other one through "Browse".
-fn terminal_card(p: &Palette, s: &Settings) -> AnyElement {
-    const KNOWN: &[(&str, &str)] = &[("wt.exe", "Windows Terminal"), ("pwsh.exe", "PowerShell 7"), ("powershell.exe", "Windows PowerShell"), ("cmd.exe", "cmd")];
+/// "Open in Terminal" starts this program (issue 224): the usual ones as buttons, any other one through "Browse". Windows Terminal's
+/// button opens a menu of its profiles, each with its own picture as Windows Terminal's new-tab menu shows it, and "Default profile".
+fn terminal_card(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
+    const KNOWN: &[(&str, &str)] = &[("pwsh.exe", "PowerShell 7"), ("powershell.exe", "Windows PowerShell"), ("cmd.exe", "cmd")];
+    let wt = rf_win::shell::is_windows_terminal(&s.terminal_path);
+    let profiles = wt_profiles(cx);
     let label = if s.terminal_path.is_empty() {
         t!("Otomatik: Windows Terminal, yoksa PowerShell").to_string()
+    } else if wt {
+        let profile = &s.terminal_profile;
+        let name = profiles.iter().find(|p| p.id.eq_ignore_ascii_case(profile)).map(|p| p.name.clone());
+        // (a GUID is no name to show: while the list is read, or for a profile that has gone, the terminal alone)
+        match name.or_else(|| (!profile.is_empty() && !profile.starts_with('{')).then(|| profile.clone())) {
+            Some(name) => format!("Windows Terminal · {name}"),
+            None => "Windows Terminal".to_string(),
+        }
     } else {
         KNOWN.iter().find(|(exe, _)| exe.eq_ignore_ascii_case(&s.terminal_path)).map_or_else(|| s.terminal_path.clone(), |(_, name)| name.to_string())
     };
@@ -3752,9 +3763,13 @@ fn terminal_card(p: &Palette, s: &Settings) -> AnyElement {
         let exe = exe.to_string();
         button(("terminal-pick", i), p, *name, move |_, cx| {
             let exe = exe.clone();
-            settings::update(cx, move |s| s.terminal_path = exe)
+            settings::update(cx, move |s| {
+                s.terminal_path = exe;
+                s.terminal_profile.clear();
+            })
         })
     });
+    let chosen = wt.then(|| s.terminal_profile.clone());
     card(
         p,
         L::SquareTerminal,
@@ -3764,11 +3779,121 @@ fn terminal_card(p: &Palette, s: &Settings) -> AnyElement {
             .gap_2()
             .flex_wrap()
             .justify_end()
+            .child(menu_button("terminal-wt", p, "Windows Terminal", move |cx| wt_profile_menu(chosen.as_deref(), cx)))
             .children(choices)
             .child(button("terminal-browse", p, t!("Gözat"), |window, cx| pick_into(window, cx, t!("Terminal seç"), PickTarget::Terminal)))
-            .child(button("terminal-reset", p, t!("Otomatik"), |_, cx| settings::update(cx, |s| s.terminal_path.clear())))
+            .child(button("terminal-reset", p, t!("Otomatik"), |_, cx| {
+                settings::update(cx, |s| {
+                    s.terminal_path.clear();
+                    s.terminal_profile.clear();
+                })
+            }))
             .into_any_element(),
     )
+}
+
+/// Windows Terminal's profiles as last read ([`rf_win::wt_profiles`]), and when. They are read on another thread when the page is
+/// drawn, and again when it is drawn a minute later (a profile added in Windows Terminal meanwhile).
+#[derive(Default)]
+struct WtProfiles {
+    list: std::rc::Rc<Vec<rf_win::wt_profiles::Profile>>,
+    read: Option<std::time::Instant>,
+    reading: bool,
+}
+impl Global for WtProfiles {}
+
+/// The side of a profile's picture: the menu draws it at 16 px, so 32 is sharp up to 200 % scaling.
+const WT_ICON_PX: u32 = 32;
+
+fn wt_profiles(cx: &mut App) -> std::rc::Rc<Vec<rf_win::wt_profiles::Profile>> {
+    let state = cx.default_global::<WtProfiles>();
+    let stale = state.read.is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(60));
+    if stale && !state.reading {
+        state.reading = true;
+        cx.spawn(async move |cx| {
+            let list = cx.background_executor().spawn(async move { rf_win::wt_profiles::profiles(WT_ICON_PX) }).await;
+            let _ = cx.update(|cx| {
+                let state = cx.default_global::<WtProfiles>();
+                let changed = state.read.is_none() || state.list.iter().map(|p| (&p.id, &p.name)).ne(list.iter().map(|p| (&p.id, &p.name)));
+                *state = WtProfiles { list: std::rc::Rc::new(list), read: Some(std::time::Instant::now()), reading: false };
+                if changed {
+                    cx.refresh_windows();
+                }
+            });
+        })
+        .detach();
+    }
+    cx.default_global::<WtProfiles>().list.clone()
+}
+
+/// The menu of Windows Terminal's button: its default profile, then every profile with its picture. `chosen`: the profile chosen
+/// now (`Some("")` for the default one), when Windows Terminal is the terminal; it is checked as menus check their chosen row (the
+/// tick in the picture's place, or before it in the liquid look).
+fn wt_profile_menu(chosen: Option<&str>, cx: &mut App) -> Vec<Item> {
+    let pick = |id: String| {
+        move |_: &mut Window, cx: &mut App| {
+            let id = id.clone();
+            settings::update(cx, move |s| {
+                s.terminal_path = "wt.exe".to_string();
+                s.terminal_profile = id;
+            })
+        }
+    };
+    let mut items = vec![Item::action(t!("Varsayılan profil"), MenuIcon::Lucide(L::SquareTerminal), pick(String::new())).checked(chosen == Some(""))];
+    let profiles = wt_profiles(cx);
+    if !profiles.is_empty() {
+        items.push(Item::Separator);
+    }
+    for profile in profiles.iter() {
+        let icon = match &profile.icon {
+            Some(b) => {
+                let icon = rf_win::ctxmenu::ShellIcon { width: b.width, height: b.height, bgra: b.data.clone(), monochrome: false };
+                fluent_menu::shell_icon(&icon, cx).map(MenuIcon::Image).unwrap_or(MenuIcon::Lucide(L::SquareTerminal))
+            }
+            None => MenuIcon::Lucide(L::SquareTerminal),
+        };
+        let on = chosen.is_some_and(|c| c.eq_ignore_ascii_case(&profile.id));
+        items.push(Item::action(profile.name.clone(), icon, pick(profile.id.clone())).checked(on));
+    }
+    items
+}
+
+/// A button with a chevron that opens a menu right under it (the menu's items are made when it is clicked).
+fn menu_button(id: &'static str, p: &Palette, label: impl Into<SharedString>, items: impl Fn(&mut App) -> Vec<Item> + 'static) -> AnyElement {
+    let bounds = std::rc::Rc::new(std::cell::Cell::new(Bounds::<Pixels>::default()));
+    let seen = bounds.clone();
+    div()
+        .id(id)
+        .relative()
+        .h(px(32.))
+        .pl_4()
+        .pr_3()
+        .flex()
+        .items_center()
+        .gap_2()
+        .rounded(theme::RADIUS_SM)
+        .bg(p.hover)
+        .border_1()
+        .border_color(p.border)
+        .text_sm()
+        .cursor_pointer()
+        // Tab reaches the button, Enter / Space opens the menu
+        .tab_index(0)
+        .hover(|s| s.bg(p.pressed))
+        .active(|s| s.opacity(0.8))
+        .child(label.into())
+        .child(Icon::new(L::ChevronDown).size(px(14.)).text_color(p.text_secondary))
+        .child(canvas(move |b, _, _| seen.set(b), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+        .on_click(move |_, window, cx| {
+            let b = bounds.get();
+            let items = items(cx);
+            // wide enough for the longest name (estimated, as the select box does: the menu is placed before it is drawn), with the
+            // picture (or tick) before it and, in the liquid look, the tick column
+            let longest = items.iter().map(|i| if let Item::Action { label, .. } = i { label.chars().count() } else { 0 }).max().unwrap_or(0) as f32;
+            let width = (longest * 7.6 + 110.).min(560.);
+            fluent_menu::show_wide(Menu { quick: Vec::new(), items }, point(b.left(), b.bottom() + px(4.)), width, window, cx);
+        })
+        .into_any_element()
 }
 
 /// DirectLook ayarı anahtarı (ayrı dosya `directlook.toml`; değişince DirectLook'a haber verilir).
@@ -4750,7 +4875,10 @@ fn pick_into(_window: &mut Window, cx: &mut App, title: &str, target: PickTarget
         let _ = cx.update(|cx| match kind {
             0 => settings::update(cx, |s| s.background_image = Some(path)),
             1 => settings::update(cx, |s| s.ide_path = path.display().to_string()),
-            4 => settings::update(cx, |s| s.terminal_path = path.display().to_string()),
+            4 => settings::update(cx, |s| {
+                s.terminal_path = path.display().to_string();
+                s.terminal_profile.clear();
+            }),
             5 => settings::update(cx, |s| s.text_editor_path = path.display().to_string()),
             6 => {
                 let program = path.display().to_string();
