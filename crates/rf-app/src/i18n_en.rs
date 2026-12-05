@@ -1603,6 +1603,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Sunuda slayt bulunamadı", "No slide found in the presentation"),
     ("SQLite veritabanı okunamadı", "Couldn't read the SQLite database"),
     ("SQLite veritabanı değil", "Not an SQLite database"),
+    ("Jupyter defteri okunamadı", "Couldn't read the Jupyter notebook"),
     ("Bellek dökümü okunamadı", "Couldn't read the crash dump"),
     ("Prefetch dosyası okunamadı", "Couldn't read the prefetch file"),
     ("Prefetch dosyası açılamadı", "Couldn't decompress the prefetch file"),
