@@ -1268,6 +1268,10 @@ pub struct Settings {
     /// Apps never shown in the dock: program file names or app names, separated by commas (the same request).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub dock_ignored_apps: String,
+    /// Programs whose windows never make the dock hide as for a full-screen game or video, even when they cover the whole monitor:
+    /// program file names separated by commas (for example FL64.exe, Lightshot.exe).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub dock_fullscreen_ignored_apps: String,
     /// The left island's search: a field, its button only, or none (`DockSearch`).
     pub dock_search: DockSearch,
     /// A click on the dock's search field or button opens HyperSearch instead of the Start panel (issue 41). Off by default.
@@ -1649,6 +1653,7 @@ impl Default for Settings {
             dock_corner_radius: 24,
             dock_preview_size: 100,
             dock_ignored_apps: String::new(),
+            dock_fullscreen_ignored_apps: String::new(),
             dock_search: DockSearch::Field,
             dock_search_hypersearch: false,
             dock_tray_compact: false,
@@ -2099,6 +2104,7 @@ impl Settings {
     pub(crate) fn apply_side_effects(&self) {
         rf_win::dock::layout::set_radius(self.dock_corner_radius as f32);
         rf_win::dock::preview::set_size(self.dock_preview_size.max(1) as f32 / 100.0);
+        rf_win::dock::fullscreen::set_ignored_apps(&self.dock_fullscreen_ignored_apps);
         sync_name_index(self.name_index, &self.index_excluded, self.index_hard_drives, &self.index_drives, &self.index_clouds);
         crate::i18n::set(self.language);
         crate::aliases::set(self.folder_aliases.clone());

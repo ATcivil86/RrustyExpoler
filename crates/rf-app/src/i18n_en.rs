@@ -2339,6 +2339,11 @@ pub const EN: &[(&str, &str)] = &[
     ),
     ("Sabitlenmiş uygulamalarla sabitlenmemiş çalışan uygulamalar arasına bir çizgi konur.", "A line goes between the pinned apps and the running apps that are not pinned."),
     ("Dock'ta gösterilmeyecek uygulamalar (örneğin chrome.exe, Spotify)", "Apps not shown in the dock (for example chrome.exe, Spotify)"),
+    // (the Turkish is the maintainer's to give; until then the key is the English)
+    (
+        "Apps that never make the dock hide as for a full-screen game (for example FL64.exe, Lightshot.exe)",
+        "Apps that never make the dock hide as for a full-screen game (for example FL64.exe, Lightshot.exe)",
+    ),
     ("Pencere büyütüldüğünde dock'u incelt", "Make the dock thin when a window is maximized"),
     ("Ekranda büyütülmüş bir pencere varken orta ada yan adalar kadar inceleşir ve pencere o kadar yer kazanır; fareyi yaklaştırınca eski boyutuna döner.", "While a window is maximized on the screen the middle island shrinks to the height of the side islands and the window gains that room; it grows back when the pointer comes near."),
     ("Ekran alıntısı", "Screen snip"),

@@ -8,11 +8,58 @@
 //! e.g. SDL / Source 2 games in borderless full-screen mode).
 
 use super::layout::Rect;
+use std::sync::RwLock;
+
+/// Programs whose windows never count as full-screen applications, whatever they cover (setting `dock_fullscreen_ignored_apps`):
+/// a DAW that paints its own title bar over the whole monitor, a screenshot tool's overlay. Lower-case file names, `.exe` added.
+static IGNORED: RwLock<Vec<String>> = RwLock::new(Vec::new());
+
+/// Parses the setting's text: file names separated by commas or semicolons, `.exe` optional, case ignored.
+pub fn parse_ignored(list: &str) -> Vec<String> {
+    list.split([',', ';'])
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .map(|s| if s.ends_with(".exe") { s } else { format!("{s}.exe") })
+        .collect()
+}
+
+/// Sets the programs the full-screen test leaves alone (see [`IGNORED`]).
+pub fn set_ignored_apps(list: &str) {
+    let parsed = parse_ignored(list);
+    if let Ok(mut g) = IGNORED.write() {
+        *g = parsed;
+    }
+}
+
+/// Whether process `pid` runs one of the ignored programs.
+fn is_ignored_process(pid: u32) -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+    let Ok(list) = IGNORED.read() else { return false };
+    if list.is_empty() || pid == 0 {
+        return false;
+    }
+    unsafe {
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let mut buf = [0u16; 1024];
+        let mut n = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut n).is_ok();
+        let _ = CloseHandle(h);
+        if !ok {
+            return false;
+        }
+        let path = String::from_utf16_lossy(&buf[..n as usize]).to_ascii_lowercase();
+        let file = path.rsplit(['\\', '/']).next().unwrap_or(&path);
+        list.iter().any(|x| x == file)
+    }
+}
 
 /// What the decision needs to know about the window in front.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Foreground {
     pub rect: Rect,
+    /// A window of a program the user listed in `dock_fullscreen_ignored_apps`: never full screen.
+    pub ignored: bool,
     /// The desktop, the taskbar, the Start menu or another piece of the shell.
     pub shell: bool,
     /// A window of this process (the islands themselves, the app's own windows).
@@ -53,7 +100,7 @@ pub fn is_shell_class(class: &str) -> bool {
 /// rectangle (not its work area).
 pub fn is_fullscreen(fg: Option<&Foreground>, monitor: Rect) -> bool {
     let Some(fg) = fg else { return false };
-    if fg.shell || fg.own || fg.maximized_frame {
+    if fg.shell || fg.own || fg.ignored || fg.maximized_frame {
         return false;
     }
     if monitor.width() <= 0 || monitor.height() <= 0 || !fg.rect.covers(&monitor) {
@@ -104,6 +151,7 @@ pub(crate) fn window_info(h: windows::Win32::Foundation::HWND) -> Option<Foregro
         let style = GetWindowLongPtrW(h, GWL_STYLE) as u32;
         Some(Foreground {
             rect: Rect::new(r.left, r.top, r.right, r.bottom),
+            ignored: pid != GetCurrentProcessId() && is_ignored_process(pid),
             // (our own desktop's cover windows are the desktop: never a full-screen application, whichever process asks - the first
             // test knows this process's covers, the second reads the mark every cover of a build with this change carries, so that the
             // cover of ANOTHER host process of such a build is not taken for a game either. A cover of an older build carries no mark
@@ -260,6 +308,7 @@ mod tests {
     fn fg(rect: Rect) -> Foreground {
         Foreground {
             rect,
+            ignored: false,
             shell: false,
             own: false,
             caption: false,
@@ -323,6 +372,18 @@ mod tests {
         assert!(is_fullscreen(Some(&game(MON)), MON));
         assert!(is_fullscreen(Some(&game(Rect::new(-1, -1, 1921, 1081))), MON));
         assert!(!is_fullscreen(Some(&game(Rect::new(100, 100, 900, 700))), MON), "a smaller popup dialog is not full screen");
+    }
+
+    #[test]
+    fn an_ignored_program_is_never_full_screen() {
+        // FL Studio: a borderless WS_POPUP painting its own title bar over the whole monitor
+        assert!(!is_fullscreen(Some(&Foreground { ignored: true, borderless_popup: true, ..fg(MON) }), MON));
+    }
+
+    #[test]
+    fn the_ignored_list_is_parsed_leniently() {
+        assert_eq!(parse_ignored(" FL64.exe, lightshot ;; Game.EXE "), ["fl64.exe", "lightshot.exe", "game.exe"]);
+        assert!(parse_ignored("  ").is_empty());
     }
 
     #[test]
