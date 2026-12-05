@@ -729,6 +729,11 @@ pub struct Settings {
     pub explorer_sidebar_width: Option<f32>,
     /// Sidebar sections the user turned off ("drives", "cloud", "libraries", "network", "tags").
     pub sidebar_hidden: Vec<String>,
+    /// Sidebar sections folded shut with a click on their heading ("pinned", "folders", "drives", "devices", "cloud", "libraries",
+    /// "network", "tags"): the heading stays, the rows under it go (issues 351 and 1050). Not a choice of Settings but where the user left the
+    /// sidebar, kept across starts like its width.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_folded: Vec<String>,
     /// The sidebar's text size, percent of the usual like `text_percent` (87, 93, 100, 112 or 125); 0 = the same as the window's
     /// (issue 266: the sidebar denser without the rest of the window changing).
     #[serde(skip_serializing_if = "is_zero_u16")]
@@ -1508,6 +1513,7 @@ impl Default for Settings {
             sidebar_medium: false,
             explorer_sidebar_width: None,
             sidebar_hidden: Vec::new(),
+            sidebar_folded: Vec::new(),
             drive_places: Vec::new(),
             drive_place_icons: Vec::new(),
             home_hidden: Vec::new(),
@@ -2034,6 +2040,20 @@ const DEFAULT_SIDEBAR_WIDTH: f32 = 232.;
 const DEFAULT_EXPLORER_SIDEBAR_WIDTH: f32 = 366.;
 
 impl Settings {
+    /// Whether a sidebar section is folded shut (`sidebar_folded`).
+    pub(crate) fn sidebar_section_folded(&self, key: &str) -> bool {
+        self.sidebar_folded.iter().any(|k| k == key)
+    }
+
+    /// Folds a sidebar section shut, or opens a folded one again (a click on its heading).
+    pub(crate) fn toggle_sidebar_section(&mut self, key: &str) {
+        if self.sidebar_section_folded(key) {
+            self.sidebar_folded.retain(|k| k != key);
+        } else {
+            self.sidebar_folded.push(key.to_string());
+        }
+    }
+
     /// Keep a user's existing single sidebar width when first enabling the separate Explorer width.
     pub(crate) fn sidebar_width_for_explorer_look(&self) -> f32 {
         self.explorer_sidebar_width.unwrap_or_else(|| {
@@ -2564,6 +2584,26 @@ mod tests {
 show_hidden = true").unwrap();
         assert_eq!(odd.preview_position, PreviewPos::Right);
         assert!(odd.show_hidden);
+    }
+
+    /// A click on a sidebar section's heading folds it, a second click opens it; the other sections stay as they were, and the
+    /// state survives the settings file. A file from before folding has every section open and gains no key until one is folded.
+    #[test]
+    fn a_sidebar_section_folds_and_opens_again_and_is_kept() {
+        let mut s = Settings::default();
+        assert!(!s.sidebar_section_folded("drives"), "every section starts open");
+        assert!(!toml::to_string_pretty(&s).unwrap().contains("sidebar_folded"), "default settings must not gain keys");
+        s.toggle_sidebar_section("drives");
+        s.toggle_sidebar_section("tags");
+        assert!(s.sidebar_section_folded("drives") && s.sidebar_section_folded("tags"));
+        assert!(!s.sidebar_section_folded("pinned"), "folding one section leaves the others open");
+        let back: Settings = toml::from_str(&toml::to_string_pretty(&s).unwrap()).unwrap();
+        assert!(back.sidebar_section_folded("drives") && back.sidebar_section_folded("tags"), "kept across a restart");
+        s.toggle_sidebar_section("drives");
+        assert!(!s.sidebar_section_folded("drives"), "a second click opens it again");
+        assert_eq!(s.sidebar_folded, ["tags"], "opened, it leaves nothing behind");
+        let old: Settings = toml::from_str("sidebar_hidden = [\"network\"]").unwrap();
+        assert!(old.sidebar_folded.is_empty());
     }
 
     #[test]
