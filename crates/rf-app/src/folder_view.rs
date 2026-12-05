@@ -4586,7 +4586,14 @@ impl FolderView {
     fn item_hover(&mut self, vi: usize, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.menu_prefetch_hover(vi, on, cx);
         if !on {
-            crate::hover_tip::hover(None, cx);
+            // by this item's key: when the pointer moved to the next item first, this late leave must not cancel the next one's wait
+            match self.visible.get(vi).map(|&ei| (self.path_of(ei), self.entries[ei as usize].name.to_string())) {
+                Some((path, name)) => {
+                    let key_name = path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or(name);
+                    crate::hover_tip::hover_leave((crate::look::window::hwnd_of(window), key_name), cx);
+                }
+                None => crate::hover_tip::hover(None, cx),
+            }
             if let Some(&ei) = self.visible.get(vi)
                 && let Some(path) = self.path_of(ei)
                 && self.hover_detail_target.as_ref().is_some_and(|(target, _)| target == &path)

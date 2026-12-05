@@ -24,6 +24,9 @@ const LOOK_EVERY: Duration = Duration::from_millis(100);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TipInput<K> {
     Item(Option<K>),
+    /// The pointer left this item. Ignored when it is already on another one: the toolkit may report the new item's enter
+    /// before the old item's leave, and that leave must not cancel the new item's wait.
+    Leave(K),
     Press,
 }
 
@@ -74,6 +77,9 @@ impl<K: Clone + PartialEq> HoverTipMachine<K> {
             TipInput::Press => {
                 self.suppressed = self.on_item.clone();
                 self.hide()
+            }
+            TipInput::Leave(k) => {
+                if self.on_item.as_ref() == Some(&k) { self.input(now_ms, TipInput::Item(None)) } else { TipOutput::Nothing }
             }
             TipInput::Item(k) => {
                 self.on_item = k.clone();
@@ -249,6 +255,13 @@ pub fn hover(anchor: Option<(ItemTipKey, ItemTipData)>, cx: &mut App) {
         None => TipInput::Item(None),
     };
     feed(input, cx);
+}
+
+/// The pointer left the item with this key (see `TipInput::Leave`).
+pub fn hover_leave(key: ItemTipKey, cx: &mut App) {
+    if cx.has_global::<HoverTipHost>() {
+        feed(TipInput::Leave(key), cx);
+    }
 }
 
 pub fn update_media(path: &PathBuf, media: Vec<(&'static str, String)>, cx: &mut App) {
@@ -584,6 +597,20 @@ mod tests {
         assert_eq!(m.tick(D), TipOutput::Show(1));
         assert_eq!(m.input(D + 50, TipInput::Item(None)), TipOutput::Nothing);
         assert_eq!(m.tick(D + 170), TipOutput::Hide);
+    }
+
+    #[test]
+    fn a_late_leave_of_the_old_item_does_not_cancel_the_new_items_wait() {
+        let mut m = HoverTipMachine::new();
+        m.input(0, TipInput::Item(Some(1)));
+        assert_eq!(m.tick(D), TipOutput::Show(1));
+        // moving up: item 2 reports its enter before item 1 reports its leave
+        assert_eq!(m.input(D + 20, TipInput::Item(Some(2))), TipOutput::Hide);
+        assert_eq!(m.input(D + 20, TipInput::Leave(1)), TipOutput::Nothing);
+        assert_eq!(m.tick(2 * D + 20), TipOutput::Show(2));
+        // the real leave of item 2 still counts
+        assert_eq!(m.input(2 * D + 30, TipInput::Leave(2)), TipOutput::Nothing);
+        assert_eq!(m.tick(2 * D + 150), TipOutput::Hide);
     }
 
     #[test]
