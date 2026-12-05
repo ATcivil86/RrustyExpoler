@@ -298,6 +298,8 @@ struct Dock {
     tucked: bool,
     /// Auto-hide: when the pointer was last over the dock (or a panel of it was open).
     inside_at: Option<Instant>,
+    /// Auto-hide: since when the pointer has been at the screen's edge without leaving it (`Settings::dock_reveal_delay`).
+    edge_since: Option<Instant>,
 }
 
 impl Dock {
@@ -1233,6 +1235,7 @@ fn open_dock(d: &monitors::Display, cx: &mut App) {
         peek_until: None,
         tucked: false,
         inside_at: None,
+        edge_since: None,
         region: None,
         side_drop: 0,
         told_bands: Vec::new(),
@@ -1439,6 +1442,7 @@ fn sync_autohide(cx: &mut App) {
             for d in &mut h.docks {
                 d.tucked = false;
                 d.inside_at = None;
+                d.edge_since = None;
             }
         }
         for id in tucked {
@@ -1480,6 +1484,13 @@ fn autohide_decision(tucked: bool, at_edge: bool, near: bool, kept: bool, covere
     (now.duration_since(away_since) >= AUTOHIDE_AFTER).then_some(true)
 }
 
+/// Whether the pointer has stayed at the screen's edge long enough to bring a hidden dock up: `since` is when it got there (`None`:
+/// it is not there now). A pointer that only passes the edge on its way to the buttons at the bottom of a window leaves it before
+/// `wait` is over, and the dock stays down; with no wait it comes up at once, as it always did.
+fn edge_held(since: Option<Instant>, now: Instant, wait: Duration) -> bool {
+    since.is_some_and(|t| now.duration_since(t) >= wait)
+}
+
 /// The pointer's place on the screen in device px.
 fn cursor_px() -> Option<(i32, i32)> {
     let mut p = windows::Win32::Foundation::POINT::default();
@@ -1497,6 +1508,7 @@ fn autohide_step(cx: &mut App) -> bool {
     let active = host.active_dock().id;
     let busy = super::panel::is_open(cx) || super::app_menu::is_open(cx) || super::island_menu::is_open(cx);
     let for_windows = cx.try_global::<Settings>().is_some_and(|s| s.dock_autohide_windows);
+    let reveal_after = Duration::from_millis(cx.try_global::<Settings>().map_or(0, |s| s.dock_reveal_delay as u64 * 10));
     let looks: Vec<(MonId, rf_win::dock::layout::Rect, i32, bool)> = host
         .docks
         .iter()
@@ -1518,6 +1530,9 @@ fn autohide_step(cx: &mut App) -> bool {
         let (x, y) = if edge == DockEdge::Right { (y, x) } else { (x, y) };
         let in_x = x >= r.left && x < r.right;
         let (at_edge, near, kept) = (in_x && y >= r.bottom - 2, in_x && y >= r.bottom - band - 16, busy && id == active);
+        // Only the pointer is made to wait: the Start panel opened by the Windows key (`kept`) still brings the dock up at once.
+        d.edge_since = if at_edge { Some(d.edge_since.unwrap_or(now)) } else { None };
+        let at_edge = edge_held(d.edge_since, now, reveal_after);
         if !d.tucked && (near || kept) {
             d.inside_at = Some(now);
         }
@@ -1995,6 +2010,7 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
         peek_until: None,
         tucked: false,
         inside_at: None,
+        edge_since: None,
         region: None,
         side_drop: 0,
         told_bands: Vec::new(),
@@ -2306,6 +2322,22 @@ mod tests {
         assert!(p.reserves());
         p.autohide = true;
         assert!(!p.reserves());
+    }
+
+    #[test]
+    fn auto_hide_waits_for_the_pointer_to_stay_at_the_edge() {
+        use super::edge_held;
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let wait = Duration::from_millis(300);
+        // no wait set: at once, as before
+        assert!(edge_held(Some(t0), t0, Duration::ZERO));
+        // a wait: not while the pointer has only just got there, then once it has stayed
+        assert!(!edge_held(Some(t0), t0 + Duration::from_millis(160), wait), "passing the edge on the way to a window's buttons");
+        assert!(edge_held(Some(t0), t0 + wait, wait));
+        // not at the edge: never, however long the wait has been over
+        assert!(!edge_held(None, t0 + wait * 10, wait));
+        assert!(!edge_held(None, t0, Duration::ZERO));
     }
 
     #[test]
