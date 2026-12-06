@@ -4396,7 +4396,11 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                         if let Err(e) = rf_win::shell_switch::set(&guard, true) {
                             log::warn!("shell switch on: {e}");
                         }
-                        cx.update(|cx| cx.refresh_windows());
+                        cx.update(|cx| {
+                            // the Dock is the shell then: its switch goes on with this one (issue 1085)
+                            crate::dock_page::switch_on_for_shell(cx);
+                            cx.refresh_windows()
+                        });
                     }
                 })
                 .detach();

@@ -1071,7 +1071,14 @@ pub fn main() {
         ui_stall::start(cx);
         // (always on and cheap: a line in the log when the window stops answering for a second or more, issue 748)
         rf_win::ui_watch::start(if dock { "dock" } else { "file manager" });
-        cx.set_global(settings::Settings::load());
+        cx.set_global({
+            let mut s = settings::Settings::load();
+            // (the shell's own dock runs with the Dock's switch on: issue 1085)
+            if dock {
+                dock::parts::hold_on_as_shell(&mut s);
+            }
+            s
+        });
         start_mark("settings loaded");
         // (an update may have written the shortcuts again: the chosen icon goes back on them)
         if !dock {

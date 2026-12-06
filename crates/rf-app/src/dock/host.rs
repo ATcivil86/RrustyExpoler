@@ -1814,6 +1814,10 @@ pub fn switch_stops(was_on: bool, now_on: bool) -> bool {
 /// What a reload read: `None` is a file that could not be read or understood right now - the dock keeps what it has and looks again
 /// when the file changes next.
 fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut App) {
+    let fresh = fresh.map(|mut s| {
+        super::parts::hold_on_as_shell(&mut s);
+        s
+    });
     let Some(fresh) = fresh else {
         if let Some(host) = host_mut(cx) {
             host.settings_stamp = stamp;

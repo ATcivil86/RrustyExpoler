@@ -82,6 +82,13 @@ impl Needs {
     }
 }
 
+/// "rustyfiles as the Windows shell" was turned on: the Dock is the shell from the next sign-in, so its switch goes on too (issue 1085:
+/// the shell's host ran with the switch off, its parts off). The shell's own dock holds it on whatever the file says
+/// (`dock::parts::hold_on_as_shell`); this keeps the page saying the same.
+pub fn switch_on_for_shell(cx: &mut App) {
+    crate::settings::update(cx, |s| s.dock_enabled = true);
+}
+
 /// The control of an entry, with how it reads and writes its own field (the tests check that it touches that field and no other).
 #[derive(Clone, Copy)]
 pub(crate) enum Control {
