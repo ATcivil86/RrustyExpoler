@@ -2266,6 +2266,8 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
     // Started by the guard as the Windows shell: the mapped network drives Explorer would have connected at sign-in are connected
     // here (issue 751), on a thread of their own (a server that is away takes seconds).
     if std::env::var_os(rf_win::shellhost::ready::VAR).is_some() {
+        // and the programs set to start with Windows, once per sign-in (issues 812 and 1285: nobody started them)
+        crate::shell::startup::run_once_per_sign_in();
         let _ = std::thread::Builder::new().name("restore network drives".into()).spawn(|| {
             for (letter, answer) in rf_win::network::restore_remembered_drives() {
                 if answer == 0 {

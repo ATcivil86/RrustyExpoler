@@ -25,6 +25,7 @@ pub mod exits;
 pub mod keylayer;
 pub mod live;
 pub mod probe;
+pub mod startup;
 pub mod switcher;
 pub mod trayhost;
 pub mod taskbar_hide;
