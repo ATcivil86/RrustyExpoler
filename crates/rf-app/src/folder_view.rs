@@ -2493,7 +2493,10 @@ impl FolderView {
                     }
                     // (Windows Search gave up on: the walk keeps saying so)
                     let mut windows_silent = false;
-                    if let Some(paths) = rf_win::indexer::search(&own, &root, include_hidden, 50_000) {
+                    // A drive index may omit descendants of OneDrive placeholders. Use directory
+                    // enumeration for folder-scoped filename searches under the sync roots.
+                    let onedrive = rf_win::search::onedrive_scope(&root);
+                    if !onedrive && let Some(paths) = rf_win::indexer::search(&own, &root, include_hidden, 50_000) {
                         let looked_up = t_index.elapsed();
                         found = send_index_hits(&paths, &tx, &cancel);
                         log::info!("search: the index answered \"{query}\" in {} with {} hits ({looked_up:?} to find, {:?} with details)", root.display(), found, t_index.elapsed());
@@ -2503,7 +2506,7 @@ impl FolderView {
                     //    our index, only what it adds (matches inside files)
                     // (both asked of Windows' search service, which can hang where it is broken or switched off: issue 67, "it just
                     // says loading": each answer is waited for only so long, then the disk is walked as where nothing is indexed)
-                    let indexed = use_index && !glob && {
+                    let indexed = !onedrive && use_index && !glob && {
                         let r = root.clone();
                         within(Duration::from_secs(3), move || rf_win::wsearch::is_indexed(&r)).unwrap_or_else(|| {
                             log::warn!("search: Windows Search did not say in 3 s whether {} is indexed; walking instead", root.display());

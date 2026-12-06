@@ -186,6 +186,26 @@ struct Shared<'a> {
     tx: &'a Sender<Vec<SearchHit>>,
 }
 
+// Cloud Files API tags: IO_REPARSE_TAG_CLOUD and CLOUD_1 through CLOUD_F.
+fn can_descend(attributes: u32, tag: u32) -> bool {
+    attributes & attrs::DIRECTORY != 0
+        && (attributes & attrs::REPARSE_POINT == 0 || tag & 0xFFFF_0FFF == 0x9000_001A)
+}
+
+/// A OneDrive scope may be incompletely represented in the drive's name index,
+/// including when the requested folder is pinned beneath an online-only parent.
+pub fn onedrive_scope(root: &Path) -> bool {
+    let key = |p: &Path| p.to_string_lossy().trim_end_matches(['\\', '/']).replace('/', "\\").to_lowercase();
+    let root = key(root);
+    ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"].iter()
+        .filter_map(|name| std::env::var_os(name))
+        .filter(|p| !p.is_empty())
+        .any(|p| {
+            let prefix = key(Path::new(&p));
+            root == prefix || root.strip_prefix(&prefix).is_some_and(|rest| rest.starts_with('\\'))
+        })
+}
+
 fn walk<'s>(sc: &rayon::Scope<'s>, sh: &'s Shared<'s>, dir: PathBuf) {
     if sh.stop.load(Ordering::Relaxed) {
         return;
@@ -203,7 +223,7 @@ fn walk<'s>(sc: &rayon::Scope<'s>, sh: &'s Shared<'s>, dir: PathBuf) {
         if a & attrs::HIDDEN != 0 && !sh.include_hidden {
             return;
         }
-        if entry.is_dir() && a & attrs::REPARSE_POINT == 0 {
+        if can_descend(a, d.dwReserved0) {
             subdirs.push(dir.join(&*entry.name));
         }
         if sh.matcher.is_match(&entry.name) {
@@ -235,8 +255,8 @@ fn walk<'s>(sc: &rayon::Scope<'s>, sh: &'s Shared<'s>, dir: PathBuf) {
 
 /// Searches `q.root` recursively. `on_batch` receives ~200 hits at a time on the calling thread;
 /// `cancelled` is polled there too (every few milliseconds). Hidden entries are skipped (and
-/// hidden directories not entered) unless `include_hidden`; reparse points (junctions, symlinks)
-/// are listed but never followed.
+/// hidden directories not entered) unless `include_hidden`; junctions, symlinks and unknown
+/// reparse points are listed but never followed. Cloud Files API directories are traversed.
 pub fn search(
     q: &SearchQuery,
     cancelled: &dyn Fn() -> bool,
@@ -343,6 +363,20 @@ mod tests {
         let st = search(&q, &|| false, &mut |b| names.extend(b.into_iter().map(|h| h.entry.name.to_string()))).unwrap();
         names.sort();
         (names, st)
+    }
+
+    #[test]
+    fn cloud_directories_are_walked_but_links_are_not() {
+        let dir = attrs::DIRECTORY;
+        let reparse = dir | attrs::REPARSE_POINT;
+        assert!(can_descend(dir, 0));
+        for variant in 0..16 {
+            assert!(can_descend(reparse, 0x9000_001A | (variant << 12)));
+        }
+        assert!(!can_descend(reparse, 0xA000_0003));
+        assert!(!can_descend(reparse, 0xA000_000C));
+        assert!(!can_descend(reparse, 0x9000_0001));
+        assert!(!can_descend(attrs::REPARSE_POINT, 0x9000_601A));
     }
 
     #[test]
