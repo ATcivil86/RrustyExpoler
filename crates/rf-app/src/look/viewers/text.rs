@@ -273,7 +273,7 @@ fn link_target(text: &str) -> String {
 }
 
 /// Sekmeleri dört boşluğa açar; renk aralıklarını (özgün satırdaki bayt konumları) buna göre kaydırır.
-fn expand_tabs(line: &str, spans: &[(Range<usize>, u32)]) -> (String, Vec<(Range<usize>, u32)>) {
+pub(crate) fn expand_tabs(line: &str, spans: &[(Range<usize>, u32)]) -> (String, Vec<(Range<usize>, u32)>) {
     if !line.contains('\t') {
         return (line.to_string(), spans.to_vec());
     }

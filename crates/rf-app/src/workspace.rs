@@ -809,6 +809,15 @@ pub static START_SELECT: std::sync::Mutex<Option<String>> = std::sync::Mutex::ne
 /// DirectLook'a en son gönderilen dosya (seçim değişince yalnız yenisi gider).
 static LOOK_FOLLOWED: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
+/// The two files Space compares: exactly two selected, both files. A folder is not compared, nor
+/// an item inside an archive (`inside_archive`: it has no path of its own to open).
+fn look_pair(selection: &[(PathBuf, bool)], inside_archive: impl Fn(&Path) -> bool) -> Option<(PathBuf, PathBuf)> {
+    match selection {
+        [(a, false), (b, false)] if !inside_archive(a) && !inside_archive(b) => Some((a.clone(), b.clone())),
+        _ => None,
+    }
+}
+
 /// Whether any non-picker main browser window is currently open.
 fn has_browser_window(cx: &App) -> bool {
     let open = cx.windows();
@@ -2387,6 +2396,20 @@ impl Workspace {
             return;
         }
         let open = crate::folder_view::QUICK_LOOK_OPEN.load(Ordering::Relaxed);
+        // two files selected: DirectLook shows them side by side
+        if !open {
+            let tab = self.active_tab().read(cx);
+            // (the upper one on the left; a selection of thousands is not walked for this)
+            let two = if tab.selected.len() == 2 { tab.selection_shown_with_kind() } else { Vec::new() };
+            if let Some((left, right)) = look_pair(&two, |p| crate::archive_view::split_inside(p).is_some()) {
+                // the item under the cursor is one of the two: moving off it shows that next item alone, as before
+                *LOOK_FOLLOWED.lock().unwrap() = tab.preview_target().map(|(p, _)| p);
+                crate::look::ipc::send(crate::look::ipc::Msg::Compare(left, right), true);
+                crate::folder_view::QUICK_LOOK_OPEN.store(true, Ordering::Relaxed);
+                cx.notify();
+                return;
+            }
+        }
         let target = self.active_tab().read(cx).preview_target().map(|(p, e)| (p, e.size));
         match (open, target) {
             (true, _) => {
@@ -8414,12 +8437,25 @@ impl Render for Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{breadcrumbs, format_selection_status, parse_location, tab_hints};
+    use super::{breadcrumbs, format_selection_status, look_pair, parse_location, tab_hints};
     use crate::folder_view::SelectionDuration;
     use crate::t;
     use crate::workspace::tab_terminal_dir;
     use rf_core::Location;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn space_compares_two_selected_files_only() {
+        let (a, b, c) = (PathBuf::from(r"C:\x\a.txt"), PathBuf::from(r"C:\x\b.txt"), PathBuf::from(r"C:\x\c"));
+        let none = |_: &Path| false;
+        assert_eq!(look_pair(&[(a.clone(), false), (b.clone(), false)], none), Some((a.clone(), b.clone())));
+        // one file, three, or a folder among them: Space previews as before
+        assert_eq!(look_pair(&[(a.clone(), false)], none), None);
+        assert_eq!(look_pair(&[(a.clone(), false), (b.clone(), false), (c.clone(), false)], none), None);
+        assert_eq!(look_pair(&[(a.clone(), false), (c.clone(), true)], none), None);
+        // an item inside an archive has no path to open
+        assert_eq!(look_pair(&[(a.clone(), false), (b.clone(), false)], |p: &Path| p == b.as_path()), None);
+    }
 
     #[test]
     fn crumbs() {

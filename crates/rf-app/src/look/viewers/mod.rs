@@ -2,6 +2,8 @@
 //! Bilgi kartı en son. Eşit öncelikte kayıt sırası geçerli (arşiv metinden önce).
 
 pub mod archive;
+/// (not in `all`: made for two files, see `LookManager::compare`)
+pub mod compare;
 pub mod csv;
 pub mod document;
 pub mod email;
