@@ -2261,6 +2261,18 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
                 }
             }
         });
+        // DWM's Mica/acrylic host backdrop samples a blurred wallpaper surface that the session's shell provides. The guard
+        // started ShellAppRuntime before this host (issue 771); an SPI_SETDESKWALLPAPER change is what makes that shell hand the
+        // surface over. At sign-in nothing changes the wallpaper, so hand the current picture over once, after the windows exist.
+        // The picture is Windows' own: the theme fallback of #905 stays a drawing of ours and writes nothing of Windows'.
+        let _ = std::thread::Builder::new().name("wallpaper handoff".into()).spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(1000));
+            match rf_win::fileactions::hand_off_current_wallpaper() {
+                Ok(Some(path)) => log::info!("shell: wallpaper handed to DWM: {}", path.display()),
+                Ok(None) => log::debug!("shell: no wallpaper picture to hand to DWM"),
+                Err(e) => log::warn!("shell: the wallpaper handoff failed: {e}"),
+            }
+        });
     }
     on_message_loop(cx, || match rf_win::shellhost::ready::signal_if_asked() {
         Ok(true) => log::info!("shell: the guard was told the desktop is ready"),

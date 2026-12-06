@@ -55,6 +55,15 @@ pure and tested: `rf_core::desktop::wallpaper::theme_decision`). The `Themes` ke
 reaches the follower without a new event source. Not fixed by this: Settings' own desktop preview and Mica, which read the missing COM
 class; a shell-mode `DesktopWallpaper` server is proposed separately.
 
+## Handing the wallpaper to DWM at start
+
+DWM's Mica/acrylic host backdrop samples a blurred wallpaper surface that the session's shell provides, and an
+`SPI_SETDESKWALLPAPER` change is what makes the shell hand it over. The guard starts ShellAppRuntime before this host (issue 771); at
+sign-in nothing changes the wallpaper, so the host calls `rf_win::fileactions::hand_off_current_wallpaper` once, on a thread, after
+the windows exist. Without it the backdrop stays blank and Mica falls back to an opaque white. It hands over the picture Windows
+already has: the theme fallback above keeps drawing a theme Windows never applied and writes nothing of Windows', so the two stay
+independent.
+
 ## Keyboard layer (`shell_win_key`, `shell_own_switcher`)
 
 Two more switches on the same Settings page, both off: a tap of the Windows key alone opens our Start panel, Alt+Tab opens our

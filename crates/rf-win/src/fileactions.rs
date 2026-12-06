@@ -11,6 +11,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::PCWSTR;
 
+use rf_core::desktop::registry::{Hive, RegRead};
+use rf_core::desktop::wallpaper::KEY_DESKTOP;
+
 use crate::wide::wide;
 
 pub fn is_image(p: &Path) -> bool {
@@ -86,6 +89,29 @@ pub fn set_wallpaper(path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The picture `SPI_SETDESKWALLPAPER` would use: `Control Panel\Desktop\WallPaper`, when it names a file that exists.
+pub fn current_wallpaper_picture_in(reg: &dyn RegRead) -> Option<PathBuf> {
+    let value = reg.string(Hive::CurrentUser, KEY_DESKTOP, "WallPaper")?;
+    let value = value.trim().trim_matches('"').trim();
+    if value.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(value);
+    path.is_file().then_some(path)
+}
+
+/// Hands the user's current Windows wallpaper to DWM through `SPI_SETDESKWALLPAPER`.
+///
+/// WHY. DWM's Mica/acrylic host backdrop samples a blurred wallpaper surface that the session's shell provides. The guard starts
+/// ShellAppRuntime before this host (issue 771); an `SPI_SETDESKWALLPAPER` change is what makes that shell hand the surface over.
+/// Without it the backdrop is blank and Mica falls back to an opaque white. This is the start-up half; a wallpaper the user picks
+/// later goes through [`set_wallpaper`] already (the desktop's context menu).
+pub fn hand_off_current_wallpaper() -> anyhow::Result<Option<PathBuf>> {
+    let Some(path) = current_wallpaper_picture_in(&crate::desktop::registry::SystemRegistry) else { return Ok(None) };
+    set_wallpaper(&path)?;
+    Ok(Some(path))
+}
+
 /// Installs a font for the current user: copies it into
 /// `%LOCALAPPDATA%\Microsoft\Windows\Fonts`, registers it under HKCU and tells running apps.
 /// Returns the installed copy.
@@ -118,6 +144,25 @@ pub fn install_font_for_user(path: &Path) -> anyhow::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_handoff_picture_is_an_existing_wallpaper_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "rf-wallpaper-handoff-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("wall.jpg");
+        std::fs::write(&file, b"x").unwrap();
+        let reg = rf_core::desktop::registry::MemRegistry::new().cu_string(KEY_DESKTOP, "WallPaper", &file.to_string_lossy());
+        assert_eq!(current_wallpaper_picture_in(&reg), Some(file.clone()));
+        // a value that names nothing, and no value at all, hand nothing over
+        let missing = rf_core::desktop::registry::MemRegistry::new().cu_string(KEY_DESKTOP, "WallPaper", r"C:\no\such\wall.jpg");
+        assert_eq!(current_wallpaper_picture_in(&missing), None);
+        assert_eq!(current_wallpaper_picture_in(&rf_core::desktop::registry::MemRegistry::new()), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn only_a_type_with_a_drop_handler_takes_files_dropped_on_it() {
