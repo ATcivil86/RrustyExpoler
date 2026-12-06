@@ -387,7 +387,87 @@ fn bin_icon(images: &Entity<ImageCache>, it: &RecycleItem, cx: &mut Context<Recy
     images.update(cx, |c, cx| c.icon(dir, &entry, cx))
 }
 
+/// The picture of a deleted picture or video, under the pointer on its row (discussion 1235: a name alone does not tell which photo it
+/// was). Made from the item's stored copy in the bin (`$R...`) by the shared cache; the tip draws again when the picture arrives.
+struct BinPictureTip {
+    images: Entity<ImageCache>,
+    dir: std::path::PathBuf,
+    entry: rf_core::Entry,
+    name: SharedString,
+}
+
+/// The picture's longest side in the tip.
+const TIP_PICTURE: u32 = 192;
+
+impl Render for BinPictureTip {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::for_window(window);
+        let (dir, entry) = (self.dir.clone(), self.entry.clone());
+        let picture = self.images.update(cx, |c, cx| c.thumbnail(&dir, &entry, TIP_PICTURE, cx));
+        v_flex()
+            .p_2()
+            .gap_1()
+            .max_w(px(TIP_PICTURE as f32 + 16.))
+            .rounded(theme::RADIUS_SM)
+            .border_1()
+            .border_color(p.border)
+            // (solid: the rows showed through the window's see-through fill)
+            .bg({
+                let mut fill = theme::popup_fill(&p).unwrap_or(p.content_bg);
+                fill.a = 1.0;
+                fill
+            })
+            .text_xs()
+            .text_color(p.text_secondary)
+            .child(match picture {
+                Some(im) => img(im).max_w(px(TIP_PICTURE as f32)).max_h(px(TIP_PICTURE as f32)).object_fit(ObjectFit::Contain).into_any_element(),
+                None => div().size(px(TIP_PICTURE as f32 / 2.)).into_any_element(),
+            })
+            .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(self.name.clone()))
+    }
+}
+
+/// The tip for a row, when its item is a picture or a video with a stored copy and thumbnails are on.
+fn picture_tip(images: &Entity<ImageCache>, it: &RecycleItem, cx: &App) -> Option<impl Fn(&mut Window, &mut App) -> AnyView + 'static> {
+    use crate::icons::Category;
+    if it.is_dir || !matches!(row_category(it), Category::Image | Category::Video) || !cx.global::<crate::settings::Settings>().show_thumbnails {
+        return None;
+    }
+    let path = std::path::PathBuf::from(&it.parsing_path);
+    let (dir, name) = (path.parent()?.to_path_buf(), path.file_name()?.to_str()?.to_string());
+    let entry = rf_core::Entry::new(&name, rf_core::EntryKind::File, 0, 0, 0, 0);
+    let (images, label) = (images.clone(), SharedString::from(it.name.clone()));
+    Some(move |_: &mut Window, cx: &mut App| -> AnyView {
+        let (images, dir, entry, name) = (images.clone(), dir.clone(), entry.clone(), label.clone());
+        cx.new(|cx| {
+            cx.observe(&images, |_, _, cx| cx.notify()).detach();
+            BinPictureTip { images, dir, entry, name }
+        })
+        .into()
+    })
+}
+
 impl RecycleView {
+    /// Opens DirectLook on the one selected item's stored copy (`$R...`), or closes the DirectLook that is open. False when there was
+    /// nothing to do (no single item, a folder, DirectLook switched off).
+    fn look_selected(&mut self, cx: &mut Context<Self>) -> bool {
+        use std::sync::atomic::Ordering;
+        if !cx.global::<crate::settings::Settings>().directlook_enabled {
+            return false;
+        }
+        if crate::folder_view::QUICK_LOOK_OPEN.load(Ordering::Relaxed) {
+            crate::look::ipc::send(crate::look::ipc::Msg::Close, false);
+            crate::folder_view::QUICK_LOOK_OPEN.store(false, Ordering::Relaxed);
+            return true;
+        }
+        let mut sel = self.selected.iter().copied();
+        let (Some(i), None) = (sel.next(), sel.next()) else { return false };
+        let Some(it) = self.items.get(i).filter(|it| !it.is_dir && !it.parsing_path.is_empty()) else { return false };
+        crate::archive_view::look_send(std::path::PathBuf::from(&it.parsing_path), it.size, false);
+        crate::folder_view::QUICK_LOOK_OPEN.store(true, Ordering::Relaxed);
+        true
+    }
+
     /// Window position -> the list's content coordinates (the rows scroll under it).
     fn content_point(&self, pos: Point<Pixels>) -> Point<Pixels> {
         let st = self.scroll.0.borrow();
@@ -575,8 +655,10 @@ impl Render for RecycleView {
                             let it = &this.items[i];
                             let sel = this.selected.contains(&i);
                             let shell_icon = bin_icon(&images, it, cx);
+                            let tip = picture_tip(&images, it, cx);
                             h_flex()
                                 .id(("rb", i))
+                                .when_some(tip, |d, tip| d.tooltip(tip))
                                 .w_full()
                                 .h(theme::ROW_H)
                                 .px_3()
@@ -687,6 +769,17 @@ impl Render for RecycleView {
             .relative()
             .size_full()
             .track_focus(&self.focus)
+            // Space: DirectLook on the selected item's stored copy, as in a folder (a request in issue 1192's thread: "I have to restore
+            // files back to see what they are"); Space again closes it. The file list's own Space does not see the bin's selection.
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+                let m = &ev.keystroke.modifiers;
+                if ev.keystroke.key != "space" || m.control || m.alt || m.shift || m.platform || ev.is_held {
+                    return;
+                }
+                if this.look_selected(cx) {
+                    cx.stop_propagation();
+                }
+            }))
             // the folder list's own Delete / Shift+Delete bindings reach here first, because the view has the focus
             .on_action(cx.listener(|this, _: &DeleteItems, window, cx| this.delete_key(window, cx)))
             .on_action(cx.listener(|this, _: &CutItems, _, cx| this.cut_selected(cx)))

@@ -569,6 +569,45 @@ pub(crate) fn remember_pick(query: &str, target: &Target) {
     }
 }
 
+/// Forgets what was opened (issue 1230: a recent item could not be taken off the list): `Some(key)` one item, its use and every
+/// choice made for it; `None` all of them, the use counts and the choices, so the recent list is empty and nothing typed is kept.
+/// Only the memory: no file the items stand for is touched.
+pub(crate) fn forget(key: Option<&str>) {
+    let (usage, picks) = with_store(|u| {
+        forget_in(&mut u.map, &mut u.picks, key);
+        (serde_json::to_vec(&u.map).ok(), serde_json::to_vec(&u.picks).ok())
+    });
+    for (bytes, path) in [(usage, usage_path()), (picks, picks_path())] {
+        if let (Some(bytes), Some(path)) = (bytes, path) {
+            std::thread::spawn(move || {
+                static WRITE: Mutex<()> = Mutex::new(());
+                let _g = WRITE.lock().unwrap();
+                let tmp = path.with_extension(format!("json.{}.forget.tmp", std::process::id()));
+                if std::fs::write(&tmp, bytes).is_ok() {
+                    let _ = std::fs::rename(&tmp, &path);
+                }
+            });
+        }
+    }
+}
+
+/// [`forget`] on the two maps (pure).
+fn forget_in(map: &mut HashMap<String, Use>, picks: &mut Picks, key: Option<&str>) {
+    match key {
+        Some(k) => {
+            map.remove(k);
+            for choices in picks.values_mut() {
+                choices.remove(k);
+            }
+            picks.retain(|_, choices| !choices.is_empty());
+        }
+        None => {
+            map.clear();
+            picks.clear();
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Matching and ranking (pure)
 
@@ -840,6 +879,15 @@ pub(crate) struct FilesFound {
 
 /// Files and folders from the name index, every indexed drive, ranked (blocks: off the UI thread). Needs the index, which only the
 /// main app loads. `query` must not be blank.
+/// Whether HyperSearch finds hidden items too: the file manager's "Show hidden items" (`Settings::show_hidden`), set with the
+/// settings. Off, everything under a hidden folder was left out, AppData with it: issue 1230 could not find the Bluetooth
+/// shortcut of SendTo (`%APPDATA%\Microsoft\Windows\SendTo`) that Everything finds.
+static INCLUDE_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn set_include_hidden(on: bool) {
+    INCLUDE_HIDDEN.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub(crate) fn search_files(query: &str, index_on: bool) -> FilesFound {
     let q = fold(query.trim());
     let (used, lift) = lifts(query);
@@ -877,7 +925,8 @@ pub(crate) fn search_files(query: &str, index_on: bool) -> FilesFound {
         // the best names first, whatever their place in the index (a common fragment matches
         // tens of thousands of files)
         let rank = |name: &str| if glob { Some(500) } else { score(name, &q) };
-        if let Some(found) = rf_win::indexer::search_ranked(query.trim(), &root, false, 60, &rank) {
+        let hidden = INCLUDE_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
+        if let Some(found) = rf_win::indexer::search_ranked(query.trim(), &root, hidden, 60, &rank) {
             for (_, p) in found {
                 add(p, &mut hits);
             }
@@ -1138,6 +1187,23 @@ impl QuickSearch {
     }
 
     /// Enter (`how` = Open), Ctrl+Enter (ShowInFolder), Shift+Enter (Preview).
+    /// Takes a recent item (`Some(row)`) or all of them off the list and out of the memory ([`forget`]); the rows go at once.
+    fn forget_recent(&mut self, row: Option<usize>, cx: &mut Context<Self>) {
+        match row {
+            Some(ix) => {
+                let Some(item) = self.items.get(ix).filter(|i| i.section == Section::Recent) else { return };
+                forget(Some(&item.target.key()));
+                self.items.remove(ix);
+            }
+            None => {
+                forget(None);
+                self.items.retain(|i| i.section != Section::Recent);
+            }
+        }
+        self.selected = self.selected.min(self.items.len().saturating_sub(1));
+        cx.notify();
+    }
+
     fn activate(&mut self, how: How, cx: &mut Context<Self>) {
         if self.items_generation != self.generation {
             self.pending = Some(how);
@@ -1283,7 +1349,29 @@ impl Render for QuickSearch {
         for (ix, item) in items.iter().enumerate() {
             if last != Some(item.section) {
                 last = Some(item.section);
-                if item.section != Section::Calc {
+                if item.section == Section::Recent {
+                    // "Temizle": the recent list and what was typed are forgotten (issue 1230)
+                    list = list.child(
+                        h_flex()
+                            .px_2()
+                            .pt_2()
+                            .pb_1()
+                            .text_xs()
+                            .text_color(p.text_tertiary)
+                            .child(div().flex_1().child(section_title(item.section)))
+                            .child(
+                                div()
+                                    .id("qs-forget-all")
+                                    .px_1()
+                                    .rounded(theme::RADIUS_SM)
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(p.hover).text_color(p.text))
+                                    .child(t!("Temizle"))
+                                    .on_click(cx.listener(|this, _, _, cx| this.forget_recent(None, cx))),
+                            ),
+                    );
+                    child += 1;
+                } else if item.section != Section::Calc {
                     list = list.child(div().px_2().pt_2().pb_1().text_xs().text_color(p.text_tertiary).child(section_title(item.section)));
                     child += 1;
                 }
@@ -1306,9 +1394,11 @@ impl Render for QuickSearch {
                 ""
             };
             let icon = self.icon(item, &p, cx);
+            let recent = item.section == Section::Recent;
             list = list.child(
                 h_flex()
                     .id(("qs", ix))
+                    .group("qs-row")
                     .relative()
                     .h(px(ROW_H))
                     .px_2()
@@ -1326,6 +1416,25 @@ impl Render for QuickSearch {
                             .when(!item.detail.is_empty(), |d| d.child(div().text_xs().text_color(p.text_tertiary).truncate().child(item.detail.clone()))),
                     )
                     .when(!hint.is_empty(), |d| d.child(div().flex_shrink_0().text_xs().text_color(p.text_tertiary).child(hint)))
+                    // a recent item can be taken off the list: its × under the pointer, Shift+Delete on the selected row (issue 1230)
+                    .when(recent, |d| {
+                        d.child(
+                            div()
+                                .id(("qs-forget", ix))
+                                .flex_shrink_0()
+                                .p_1()
+                                .rounded(theme::RADIUS_SM)
+                                .when(!sel, |d| d.opacity(0.).group_hover("qs-row", |s| s.opacity(1.)))
+                                .hover(|s| s.bg(p.hover))
+                                .child(Icon::new(L::X).size(px(12.)).text_color(p.text_secondary))
+                                .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Listeden kaldır (Shift+Delete)")).build(w, cx))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.forget_recent(Some(ix), cx);
+                                })),
+                        )
+                    })
                     .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                         this.selected = ix;
                         let m = ev.modifiers();
@@ -1363,6 +1472,11 @@ impl Render for QuickSearch {
                         this.reveal = true;
                         cx.stop_propagation();
                         cx.notify();
+                    }
+                    "delete" if m.shift && this.items.get(this.selected).is_some_and(|i| i.section == Section::Recent) => {
+                        cx.stop_propagation();
+                        let ix = this.selected;
+                        this.forget_recent(Some(ix), cx);
                     }
                     "enter" => {
                         cx.stop_propagation();
@@ -1435,6 +1549,25 @@ impl Render for QuickSearch {
 mod tests {
     // (not `super::*`: gpui's own `test` attribute would come with it)
     use super::{Bookmark, WebSearch, fold, parse_bookmarks, score, score_with, web_url};
+
+    #[test]
+    fn forgetting_one_item_takes_its_use_and_its_choices_and_nothing_else() {
+        use super::{Pick, Picks, Target, Use, forget_in};
+        use std::collections::HashMap;
+        let used = |id: &str| Use { count: 3, last: 1, title: id.into(), detail: String::new(), target: Target::App { id: id.into(), name: id.into() } };
+        let mut map: HashMap<String, Use> = [("app:a".to_string(), used("a")), ("app:b".to_string(), used("b"))].into_iter().collect();
+        let pick = Pick { count: 1, last: 1 };
+        let mut picks: Picks = HashMap::new();
+        picks.entry("ph".into()).or_default().insert("app:a".into(), pick);
+        picks.entry("ph".into()).or_default().insert("app:b".into(), pick);
+        picks.entry("x".into()).or_default().insert("app:a".into(), pick);
+        forget_in(&mut map, &mut picks, Some("app:a"));
+        assert!(!map.contains_key("app:a") && map.contains_key("app:b"));
+        assert!(!picks.contains_key("x"), "a query left with no choice goes");
+        assert_eq!(picks["ph"].keys().collect::<Vec<_>>(), ["app:b"]);
+        forget_in(&mut map, &mut picks, None);
+        assert!(map.is_empty() && picks.is_empty());
+    }
 
     #[test]
     fn folding_and_scores() {

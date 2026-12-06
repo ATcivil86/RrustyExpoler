@@ -383,6 +383,13 @@ impl Ops {
         Some(q.reply)
     }
 
+    /// The item already there, when the question is about one item only: "Copy as…" on the strip gives the arriving one a name of
+    /// the user's (discussion 1194).
+    pub(crate) fn single_conflict(&self, id: u64) -> Option<std::path::PathBuf> {
+        let q = self.ops.iter().find(|o| o.id == id)?.question.as_ref().filter(|q| q.pending())?;
+        (q.count == 1).then(|| q.list.first().map(|c| c.dst.clone())).flatten()
+    }
+
     pub(crate) fn toggle_pause(&mut self, id: u64, cx: &mut Context<Self>) {
         self.pause_toggled(id);
         cx.notify();
@@ -994,6 +1001,25 @@ fn transfer_inner(
     record: bool,
     after: Option<Box<dyn FnOnce(Vec<std::path::PathBuf>, &mut App)>>,
 ) {
+    // a move takes the folders away: nothing of ours may hold one under them first (issue 1236; see `delete_ex`)
+    if kind == Transfer::Move {
+        cx.defer(move |cx| {
+            crate::workspace::release_paths(&sources, cx);
+            transfer_now(cx, kind, sources, dest, record, after);
+        });
+        return;
+    }
+    transfer_now(cx, kind, sources, dest, record, after);
+}
+
+fn transfer_now(
+    cx: &mut App,
+    kind: Transfer,
+    sources: Vec<std::path::PathBuf>,
+    dest: std::path::PathBuf,
+    record: bool,
+    after: Option<Box<dyn FnOnce(Vec<std::path::PathBuf>, &mut App)>>,
+) {
     // into a folder inside an archive: add to the archive (copy semantics; RAR/ISO refuse)
     if let Some((archive, inner)) = crate::archive_view::split(&dest) {
         crate::archive_view::add_into(cx, archive, inner, sources);
@@ -1467,6 +1493,69 @@ pub fn compress_level(cx: &mut App, sources: Vec<std::path::PathBuf>, dest: std:
     });
 }
 
+/// Pictures written in another format next to their originals (the converter). Nothing is replaced: a name that is taken gets a
+/// number. The files run a few at a time; one that cannot be read is named when the work ends, and the others are still made.
+pub fn convert_pictures(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_convert::PictureFormat, options: rf_convert::PictureOptions) {
+    let title = format!("{} {} → {}", t!("Dönüştürülüyor:"), named(&sources), format.label());
+    start(cx, title, move |t| {
+        let progress = |done: u32, total: u32, name: &str| (t.on_progress)(total, done, Some(name.to_string()));
+        let outcomes = rf_win::convert::pictures(&sources, format, &options, &t.cancel, &progress);
+        let failed: Vec<(String, String)> = outcomes
+            .iter()
+            .filter_map(|o| o.result.as_ref().err().map(|e| (rf_core::history::display_name(&o.source), format!("{e:#}"))))
+            .collect();
+        for (name, why) in &failed {
+            log::warn!("convert to {}: {name}: {why}", format.label());
+        }
+        match failed.first() {
+            Some((name, why)) => anyhow::bail!(
+                "{}",
+                t!("{n} dosya dönüştürülemedi. İlki: {name}: {why}").replace("{n}", &failed.len().to_string()).replace("{name}", name).replace("{why}", why)
+            ),
+            // (stopped before every file was begun: cancelled, not done)
+            None => Ok(outcomes.len() == sources.len()),
+        }
+    });
+}
+
+/// Archives into another archive format, each beside itself (`rf_archive::convert`; the converter's step 1e). One after another in one
+/// Status Center entry; the files that could not be converted are said at the end, as for pictures.
+pub fn convert_archives(cx: &mut App, sources: Vec<std::path::PathBuf>, format: rf_archive::Format) {
+    let title = format!("{} {} → {}", t!("Dönüştürülüyor:"), named(&sources), format.extension());
+    start(cx, title, move |t| {
+        let cancel = t.cancel.clone();
+        let mut failed: Vec<(String, String)> = Vec::new();
+        let n = sources.len() as u64;
+        for (i, source) in sources.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
+            let i = i as u64;
+            // (each archive is its share of the bar)
+            let mut prog = |p: rf_archive::Progress| {
+                let total = p.total_bytes.max(1);
+                let done = ((i * 1000 + p.done_bytes.min(total) * 1000 / total) / n.max(1)) as u32;
+                (t.on_progress)(1000, done, Some(p.current));
+            };
+            match rf_archive::convert(source, format, 5, &mut prog, &|| cancel.load(Ordering::Relaxed)) {
+                Ok(_) => {}
+                Err(e) if e.downcast_ref::<rf_archive::Cancelled>().is_some() => return Ok(false),
+                Err(e) => {
+                    log::warn!("convert to {}: {}: {e:#}", format.extension(), source.display());
+                    failed.push((rf_core::history::display_name(source), format!("{e:#}")));
+                }
+            }
+        }
+        match failed.first() {
+            Some((name, why)) => anyhow::bail!(
+                "{}",
+                t!("{n} dosya dönüştürülemedi. İlki: {name}: {why}").replace("{n}", &failed.len().to_string()).replace("{name}", name).replace("{why}", why)
+            ),
+            None => Ok(true),
+        }
+    });
+}
+
 /// A place only Windows' own engine reaches: an item of a shell folder (a phone's, `::{...}`) or of an FTP server.
 fn is_shell_name(p: &std::path::Path) -> bool {
     p.to_string_lossy().starts_with("::") || rf_win::ftp::is_ftp(p)
@@ -1474,6 +1563,13 @@ fn is_shell_name(p: &std::path::Path) -> bool {
 
 /// Items of a shell folder (a phone's) deleted for good by Windows' engine (the device has no recycle bin), then `after`.
 pub fn delete_in_shell(cx: &mut App, paths: Vec<std::path::PathBuf>, after: impl FnOnce(&mut App) + 'static) {
+    cx.defer(move |cx| {
+        crate::workspace::release_paths(&paths, cx);
+        delete_in_shell_now(cx, paths, after);
+    });
+}
+
+fn delete_in_shell_now(cx: &mut App, paths: Vec<std::path::PathBuf>, after: impl FnOnce(&mut App) + 'static) {
     let title = format!("{} {}", t!("Kalıcı olarak siliniyor:"), named(&paths));
     start_with_id(cx, title, move |t| fileops::delete_tracked(&paths, true, t), Some(Box::new(move |_, cx| after(cx))));
 }
@@ -1506,6 +1602,15 @@ fn short_name(name: &str, most: usize) -> String {
 }
 
 pub fn delete_ex(cx: &mut App, paths: Vec<std::path::PathBuf>, permanent: bool, record: bool) {
+    // first nothing of ours may hold a folder under these (issue 1236): after the update that asked for the delete, as it updates
+    // every window
+    cx.defer(move |cx| {
+        crate::workspace::release_paths(&paths, cx);
+        delete_now(cx, paths, permanent, record);
+    });
+}
+
+fn delete_now(cx: &mut App, paths: Vec<std::path::PathBuf>, permanent: bool, record: bool) {
     // a pinned folder that is deleted leaves the sidebar (its question was answered before this)
     for p in &paths {
         crate::places::pins_follow(cx, p, None);
@@ -1529,6 +1634,8 @@ pub fn delete_ex(cx: &mut App, paths: Vec<std::path::PathBuf>, permanent: bool, 
     });
     let id = start_with_id(cx, title, move |t| {
         noted.note_delete(&paths);
+        // the preview pane lets go of a file it shows from these first (issue 1134, see `release_paths`)
+        rf_win::preview_host::release_paths(&paths, std::time::Duration::from_secs(2));
         // permanent: our parallel delete (the shell takes what it can't); recycle bin: the shell
         let r = if permanent && fast {
             rf_win::fastdelete::delete_permanent(&paths, t.clone(), rf_win::fastdelete::threads_for(&paths))

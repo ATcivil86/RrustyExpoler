@@ -19,11 +19,13 @@ ureq = "3.5"
 sha2.workspace = true
 rf-core.workspace = true
 rf-win.workspace = true
+rf-elevate = { path = "../rf-elevate" }
 # the Open/Save dialog request types (the DLL itself is a separate build output)
 rf-dialog = { path = "../rf-dialog" }
 # installer and auto-update (GitHub Releases)
 velopack = "=1.2.161"
 rf-archive.workspace = true
+rf-convert.workspace = true
 rf-nearby.workspace = true
 rf-player.workspace = true
 rustdecoder.workspace = true
