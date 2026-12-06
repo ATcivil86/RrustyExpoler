@@ -3702,14 +3702,26 @@ impl FolderView {
         self.selected.len() == 1 && self.cursor_entry().is_some()
     }
 
-    /// Open only a single visible selection after explicit filter navigation.
-    pub(crate) fn open_filter_selection(&mut self, cx: &mut Context<Self>) {
-        if self.renaming.is_some() || self.selected.len() != 1 {
-            return;
+    /// Enter after arrow navigation opens the chosen result; otherwise act like a single click on the first result.
+    /// Never use a selection left over from before filtering.
+    pub(crate) fn accept_filter_result(&mut self, arrow_used: bool, cx: &mut Context<Self>) -> bool {
+        if self.renaming.is_some() || self.visible.is_empty() {
+            return false;
         }
-        if let Some(ei) = self.selected.iter().next().copied().filter(|ei| self.visible.contains(ei)) {
+        if arrow_used && self.selected.len() == 1 {
+            if let Some(ei) = self.selected.iter().next().copied().filter(|ei| self.visible.contains(ei)) {
+                self.open_entry(ei, cx);
+                return true;
+            }
+        }
+        let ei = self.visible[0];
+        self.select_only(0);
+        self.reveal_item(0);
+        if self.opens_on_single_click(ei, cx) {
             self.open_entry(ei, cx);
         }
+        cx.notify();
+        true
     }
 
     /// Where an extending move starts from (`Home`, `End`, or a Shift step): the item the keyboard is on, else the last one the

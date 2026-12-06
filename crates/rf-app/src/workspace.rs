@@ -178,7 +178,7 @@ pub struct Workspace {
     search: Entity<InputState>,
     /// Files' "Filter by" strip under the command bar (name filter for this folder).
     filter_bar: bool,
-    // Enter may open a result only after an arrow selected it in the current filter session.
+    // Enter targets the arrow-selected result rather than the first result in this filter session.
     filter_arrow_used: bool,
     filter_input: Entity<InputState>,
     sidebar_open: bool,
@@ -1027,10 +1027,13 @@ impl Workspace {
                 }
             }
             InputEvent::PressEnter { .. } => {
-                let open = std::mem::take(&mut this.filter_arrow_used) && cx.global::<crate::settings::Settings>().filter_arrow_navigation;
-                this.focus_active(window, cx);
-                if open {
-                    this.with_tab(cx, |v, cx| v.open_filter_selection(cx));
+                let arrow_used = std::mem::take(&mut this.filter_arrow_used);
+                if cx.global::<crate::settings::Settings>().filter_arrow_navigation {
+                    if this.active_tab().clone().update(cx, |v, cx| v.accept_filter_result(arrow_used, cx)) {
+                        this.focus_active(window, cx);
+                    }
+                } else {
+                    this.focus_active(window, cx);
                 }
             }
             InputEvent::Blur => this.filter_arrow_used = false,
