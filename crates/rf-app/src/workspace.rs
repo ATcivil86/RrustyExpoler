@@ -2323,11 +2323,21 @@ impl Workspace {
                         .bg(p.hover)
                         .border_1()
                         .border_color(p.border)
-                        // Only the opt-in typing mode takes vertical arrows from the filter input.
                         .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
                             let k = &ev.keystroke;
+                            if k.modifiers.modified() || k.modifiers.shift {
+                                return;
+                            }
+                            // Check before the input deletes anything: deleting the final character must not navigate.
+                            if k.key == "backspace" && this.filter_input.read(cx).value().is_empty() {
+                                cx.stop_propagation();
+                                this.filter_arrow_used = false;
+                                this.with_tab(cx, |v, cx| v.up(cx));
+                                return;
+                            }
+                            // Only the opt-in typing mode takes vertical arrows from the filter input.
                             if cx.global::<crate::settings::Settings>().filter_arrow_navigation
-                                && !k.modifiers.modified() && !k.modifiers.shift && matches!(k.key.as_str(), "up" | "down") {
+                                && matches!(k.key.as_str(), "up" | "down") {
                                 cx.stop_propagation();
                                 this.filter_arrow_used = this.active_tab().clone().update(cx, |v, cx| v.step_filter_selection(k.key == "down", cx));
                             }
