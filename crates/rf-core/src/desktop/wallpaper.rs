@@ -19,6 +19,8 @@ pub const KEY_DESKTOP: &str = r"Control Panel\Desktop";
 pub const KEY_COLORS: &str = r"Control Panel\Colors";
 pub const KEY_WALLPAPERS: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers";
 pub const KEY_VIRTUAL_DESKTOPS: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops";
+/// `CurrentTheme` (the `.theme` file the user chose last) and `Personalize`: a theme change is written here.
+pub const KEY_THEMES: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes";
 
 /// Where the facts came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -214,8 +216,9 @@ pub enum Cause {
 }
 
 /// The keys whose change means the wallpaper may have changed. `RegNotifyChangeKeyValue` watches a key and (with the sub-tree flag)
-/// everything under it.
-pub const WATCHED_KEYS: [&str; 3] = [KEY_DESKTOP, KEY_WALLPAPERS, KEY_VIRTUAL_DESKTOPS];
+/// everything under it. `Themes` is here for the applied theme: choosing one writes `CurrentTheme` and, when Explorer is not the shell,
+/// nothing else (the wallpaper never reaches the registry; see [`theme_decision`]).
+pub const WATCHED_KEYS: [&str; 4] = [KEY_DESKTOP, KEY_WALLPAPERS, KEY_VIRTUAL_DESKTOPS, KEY_THEMES];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileStamp {
@@ -341,6 +344,175 @@ impl CacheKey {
 pub fn normalise_path(p: &Path) -> String {
     let s = p.to_string_lossy().replace('/', "\\");
     s.strip_prefix(r"\\?\").unwrap_or(&s).to_lowercase()
+}
+
+/// WHY. Choosing a theme in Settings writes `HKCU\...\Themes\CurrentTheme` itself, and then asks the shell's `DesktopWallpaper` COM
+/// class to set the wallpaper. With Explorer not running that class is not registered (test T3), so the registry still points at the
+/// OLD picture and nothing visible happens. This reads the theme the user chose so the desktop can draw it itself.
+pub fn theme_picture(theme_file: &Path, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let bytes = std::fs::read(theme_file).ok()?;
+    let text = crate::textload::detect_and_decode(&bytes).0;
+    let dir = theme_file.parent()?;
+    if let Some(value) = theme_wallpaper_value(&text) {
+        let expanded = expand_theme_vars(&value, env);
+        let p = PathBuf::from(expanded);
+        let p = if p.is_absolute() { p } else { dir.join(p) };
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    first_background_picture(&dir.join("DesktopBackground"))
+}
+
+/// `Wallpaper=` of the `[Control Panel\Desktop]` section in a `.theme` file's text. A `Wallpaper` in another section is not Windows'
+/// wallpaper (the file also has per-CLSID icon sections). Quotes and the spaces around `=` are not part of the path.
+pub fn theme_wallpaper_value(text: &str) -> Option<String> {
+    let mut in_desktop = false;
+    for raw in text.lines() {
+        let line = raw.trim().trim_start_matches('\u{feff}').trim();
+        if line.is_empty() || line.starts_with(';') {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix('[') {
+            let name = rest.strip_suffix(']').unwrap_or(rest).trim();
+            in_desktop = name.eq_ignore_ascii_case(r"Control Panel\Desktop");
+            continue;
+        }
+        if !in_desktop {
+            continue;
+        }
+        if let Some((k, v)) = line.split_once('=') {
+            if k.trim().eq_ignore_ascii_case("Wallpaper") {
+                let v = v.trim().trim_matches('"').trim();
+                if !v.is_empty() {
+                    return Some(v.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// `%USERPROFILE%` and the like, as Windows expands a theme file's paths. An unknown name is left as it was written.
+pub fn expand_theme_vars(value: &str, env: &dyn Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(i) = rest.find('%') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        match after.find('%') {
+            Some(j) => {
+                let name = &after[..j];
+                if name.is_empty() {
+                    out.push_str("%%");
+                } else if let Some(v) = env(name) {
+                    out.push_str(&v);
+                } else {
+                    out.push('%');
+                    out.push_str(name);
+                    out.push('%');
+                }
+                rest = &after[j + 1..];
+            }
+            None => {
+                out.push_str(&rest[i..]);
+                return out;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The extensions a theme's `DesktopBackground` folder is searched for, in name order (a slideshow theme's first picture).
+const THEME_PICTURE_EXTENSIONS: [&str; 9] = ["jpg", "jpeg", "png", "bmp", "webp", "gif", "tif", "tiff", "jxr"];
+
+fn first_background_picture(dir: &Path) -> Option<PathBuf> {
+    let mut names: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| THEME_PICTURE_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+        })
+        .collect();
+    names.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default());
+    names.into_iter().next()
+}
+
+/// What the wallpaper reader remembers about the last theme it saw (the app's own file, never Windows').
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct ThemeState {
+    /// The `CurrentTheme` value this state is about.
+    pub theme: Option<String>,
+    /// The picture this code applied (only meaningful while `from_theme`).
+    pub picture: Option<String>,
+    /// When this state was written (unix milliseconds).
+    pub applied_ms: i64,
+    /// `picture` came from the theme file, and Windows has not written a wallpaper since.
+    pub from_theme: bool,
+}
+
+/// What the desktop should draw for the current theme.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ThemeDecision {
+    /// What Windows reports (the COM object, or the registry): the normal path, and what a desktop with Explorer beside it uses.
+    System,
+    /// This picture, read from the theme the user chose: Windows did not apply it (no Explorer shell).
+    Picture(PathBuf),
+}
+
+/// Whether the applied theme's picture has to stand in for the system's. Pure.
+///
+/// `system_ms` is the newest modification time of the pictures Windows reports (the transcoded copy included); `now_ms` the clock.
+/// The rules:
+/// * the first look only remembers the theme and the system's picture (a running slideshow's current picture is Windows' answer);
+/// * a new `CurrentTheme` with the system's picture untouched since our last write: apply the theme's picture (no Explorer wrote it);
+/// * a new `CurrentTheme` with a NEWER system picture: Windows (usually Explorer) applied it; keep the system's;
+/// * the same theme with a picture WE applied and an untouched system: keep applying it (it also survives a restart);
+/// * the same theme after Windows wrote a picture (a slideshow tick, a new wallpaper): the system's wins again.
+///
+/// The returned state is `Some` only when it changed (the caller writes it then).
+pub fn theme_decision(
+    theme: Option<&str>,
+    state: Option<&ThemeState>,
+    system_ms: Option<i64>,
+    now_ms: i64,
+    theme_picture: Option<PathBuf>,
+) -> (ThemeDecision, Option<ThemeState>) {
+    let record = |picture: Option<&Path>, from_theme: bool, applied_ms: i64| ThemeState {
+        theme: theme.map(str::to_string),
+        picture: picture.map(|p| p.to_string_lossy().into_owned()),
+        applied_ms,
+        from_theme,
+    };
+    let Some(state) = state else {
+        // the first look: apply nothing, remember the theme (so the next change is a real transition)
+        return (ThemeDecision::System, Some(record(None, false, now_ms)));
+    };
+    let system_newer = system_ms.is_some_and(|m| m > state.applied_ms);
+    if state.theme.as_deref() == theme {
+        if state.from_theme && !system_newer {
+            if let Some(p) = state.picture.as_ref().map(PathBuf::from) {
+                return (ThemeDecision::Picture(p), None);
+            }
+        }
+        // the system's answer stands (and a picture we applied but Windows has since replaced is not claimed any more)
+        let next = record(None, false, if system_newer { now_ms } else { state.applied_ms });
+        return (ThemeDecision::System, (next != *state).then_some(next));
+    }
+    // another theme was chosen
+    if system_newer {
+        // Windows applied a wallpaper after our last hand (usually Explorer): its answer wins
+        return (ThemeDecision::System, Some(record(None, false, now_ms)));
+    }
+    match theme_picture {
+        Some(p) => (ThemeDecision::Picture(p.clone()), Some(record(Some(&p), true, now_ms))),
+        None => (ThemeDecision::System, Some(record(None, false, now_ms))),
+    }
 }
 
 #[cfg(test)]
@@ -483,6 +655,110 @@ mod tests {
         assert!(is_wallpaper_setting_change(0x14));
         assert!(!is_wallpaper_setting_change(0x2F)); // some other SPI value
         assert!(!is_wallpaper_setting_change(0));
+    }
+
+    fn utf16le(s: &str) -> Vec<u8> {
+        let mut v = vec![0xFF, 0xFE];
+        for u in s.encode_utf16() {
+            v.extend_from_slice(&u.to_le_bytes());
+        }
+        v
+    }
+
+    #[test]
+    fn a_theme_files_wallpaper_is_read_from_its_own_section() {
+        // a Wallpaper elsewhere (some theme files carry per-CLSID sections) is not the desktop's; quotes, spaces and case are noise
+        let text = "[Theme]\nWallpaper=C:\\wrong.jpg\n[Control Panel\\Desktop]\r\nwallpaper = \"%USERPROFILE%\\pic.jpg\"\r\n";
+        assert_eq!(theme_wallpaper_value(text).as_deref(), Some(r"%USERPROFILE%\pic.jpg"));
+        // comments and blank lines are skipped; the key needs its own section
+        assert_eq!(theme_wallpaper_value("; Wallpaper=x\n[Control Panel\\Desktop]\n; Wallpaper=y\n[something]\nWallpaper=z\n"), None);
+        // the same text as UTF-16LE (the form some theme packs use) decodes first
+        let (decoded, _) = crate::textload::detect_and_decode(&utf16le(text));
+        assert_eq!(theme_wallpaper_value(&decoded).as_deref(), Some(r"%USERPROFILE%\pic.jpg"));
+    }
+
+    #[test]
+    fn theme_variables_expand_and_an_unknown_one_stays() {
+        let env = |n: &str| (n.eq_ignore_ascii_case("USERPROFILE")).then(|| r"C:\Users\x".to_string());
+        assert_eq!(expand_theme_vars(r"%USERPROFILE%\a\%NOPE%\b%", &env), r"C:\Users\x\a\%NOPE%\b%");
+        assert_eq!(expand_theme_vars("100%", &env), "100%");
+        assert_eq!(expand_theme_vars("%%", &env), "%%");
+    }
+
+    #[test]
+    fn theme_picture_is_the_wallpaper_then_the_folders_first_picture() {
+        let dir = std::env::temp_dir().join(format!("rf-theme-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let theme_dir = dir.join("My Theme");
+        let bg = theme_dir.join("DesktopBackground");
+        std::fs::create_dir_all(&bg).unwrap();
+        let wp = bg.join("05_photo.jpg");
+        std::fs::write(&wp, b"x").unwrap();
+        let env = |_: &str| Some(theme_dir.to_string_lossy().into_owned());
+        // an absolute Wallpaper after the variables expand
+        let file = theme_dir.join("My Theme.theme");
+        std::fs::write(&file, utf16le("[Control Panel\\Desktop]\nWallpaper=%PROFILE%\\DesktopBackground\\05_photo.jpg\n")).unwrap();
+        assert_eq!(theme_picture(&file, &env), Some(wp.clone()));
+        // no Wallpaper: the first picture in the folder, in name order
+        std::fs::write(bg.join("01_first.png"), b"x").unwrap();
+        std::fs::write(&file, "[Control Panel\\Desktop]\nWallpaper=\n").unwrap();
+        assert_eq!(theme_picture(&file, &env), Some(bg.join("01_first.png")));
+        // a relative Wallpaper is relative to the theme file
+        std::fs::write(&file, "[Control Panel\\Desktop]\nWallpaper=DesktopBackground\\05_photo.jpg\n").unwrap();
+        assert_eq!(theme_picture(&file, &env), Some(wp.clone()));
+        // a Wallpaper that is gone falls through to the folder; no folder at all gives nothing
+        std::fs::write(&file, "[Control Panel\\Desktop]\nWallpaper=missing.jpg\n").unwrap();
+        assert_eq!(theme_picture(&file, &env), Some(bg.join("01_first.png")));
+        std::fs::remove_dir_all(&bg).unwrap();
+        assert_eq!(theme_picture(&file, &env), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn state(theme: &str, picture: Option<&str>, applied_ms: i64, from_theme: bool) -> ThemeState {
+        ThemeState { theme: Some(theme.into()), picture: picture.map(str::to_string), applied_ms, from_theme }
+    }
+
+    #[test]
+    fn theme_decision_first_look_records_and_applies_nothing() {
+        let (d, s) = theme_decision(Some("A"), None, Some(10), 100, Some(PathBuf::from("t.jpg")));
+        assert_eq!(d, ThemeDecision::System);
+        assert_eq!(s, Some(state("A", None, 100, false)), "a slideshow's current picture is Windows' answer");
+    }
+
+    #[test]
+    fn theme_decision_a_new_theme_wins_when_windows_did_not_write_a_wallpaper() {
+        // the shell-mode case: CurrentTheme became B, the system's picture has not moved since our last write
+        let old = state("A", None, 100, false);
+        let (d, s) = theme_decision(Some("B"), Some(&old), Some(50), 200, Some(PathBuf::from(r"C:\pics\b.jpg")));
+        assert_eq!(d, ThemeDecision::Picture(PathBuf::from(r"C:\pics\b.jpg")));
+        assert_eq!(s, Some(state("B", Some(r"C:\pics\b.jpg"), 200, true)));
+        // and it stays applied while the system does not move
+        let kept = s.unwrap();
+        let (d, s) = theme_decision(Some("B"), Some(&kept), Some(50), 300, None);
+        assert_eq!(d, ThemeDecision::Picture(PathBuf::from(r"C:\pics\b.jpg")));
+        assert_eq!(s, None, "nothing to write while it stands");
+        // a theme without a picture leaves the system's answer
+        let (d, s) = theme_decision(Some("C"), Some(&kept), Some(50), 400, None);
+        assert_eq!(d, ThemeDecision::System);
+        assert_eq!(s, Some(state("C", None, 400, false)));
+    }
+
+    #[test]
+    fn theme_decision_windows_wins_when_it_wrote_a_newer_wallpaper() {
+        // beside Explorer: choosing a theme writes CurrentTheme AND a newer transcoded copy
+        let old = state("A", None, 100, false);
+        let (d, s) = theme_decision(Some("B"), Some(&old), Some(150), 200, Some(PathBuf::from(r"C:\pics\b.jpg")));
+        assert_eq!(d, ThemeDecision::System, "Explorer applied it: the registry/COM answer is the truth");
+        assert_eq!(s, Some(state("B", None, 200, false)));
+        // a slideshow advanced while our theme's picture was applied: the system's new picture takes over for good
+        let ours = state("B", Some(r"C:\pics\b.jpg"), 200, true);
+        let (d, s) = theme_decision(Some("B"), Some(&ours), Some(250), 300, None);
+        assert_eq!(d, ThemeDecision::System);
+        assert_eq!(s, Some(state("B", None, 300, false)));
+        // that written state does not keep bumping the file
+        let settled = state("B", None, 300, false);
+        let (d, s) = theme_decision(Some("B"), Some(&settled), Some(250), 400, None);
+        assert_eq!(d, ThemeDecision::System);
+        assert_eq!(s, None);
     }
 
     struct FakeStamps(std::cell::RefCell<Vec<(PathBuf, FileStamp)>>);

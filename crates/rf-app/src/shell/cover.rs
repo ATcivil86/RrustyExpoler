@@ -231,7 +231,11 @@ impl WallpaperReader for SystemWallpaper {
         // with no shell desktop window the registry alone is read: the COM object may never answer without Explorer (see bare.rs)
         match rf_core::desktop::cover::bare::route_for(rf_win::desktop::bare::state_now()) {
             rf_core::desktop::cover::bare::Route::ComThenRegistry => source::read_wallpaper(&infos),
-            route => rf_win::desktop::wallpaper::current_via(route, Arc::new(rf_win::desktop::registry::SystemRegistry), &monitors::device_rects(&infos)),
+            route => super::desktop::theme::apply(rf_win::desktop::wallpaper::current_via(
+                route,
+                Arc::new(rf_win::desktop::registry::SystemRegistry),
+                &monitors::device_rects(&infos),
+            )),
         }
     }
 }

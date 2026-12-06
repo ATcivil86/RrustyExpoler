@@ -26,6 +26,7 @@
 //! | `menupoint` | which command may use the point of the last right click on the empty desktop | table |
 //! | `links` | the names of the shortcuts the desktop makes | table |
 //! | `source` | items, monitors and layout file; the scratch rule | temp folders |
+//! | `theme` | the wallpaper of a theme Windows did not apply (shell mode) | table |
 //! | `wall` | the wallpaper bitmap | synthetic picture |
 //! | `view`, `input`, `operations`, `actions`, `menus` | the GPUI view | not unit-testable (windows); run live (`actions` has the bin's job over a fake) |
 
@@ -45,6 +46,7 @@ pub mod rename_check;
 pub mod select;
 pub mod shared;
 pub mod source;
+pub mod theme;
 pub mod tile;
 pub mod typeahead;
 pub mod wall;

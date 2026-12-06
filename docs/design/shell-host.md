@@ -43,6 +43,18 @@ Explorer's desktop stays underneath and is visible again when the host stops.
 | Show Desktop / Minimize All | `rf_core::desktop::cover::showdesktop` (bookkeeping, tested) and `rf_win::desktop::showdesktop` (carried out over a trait, tested on a fake). Not bound to a key. |
 | Stopping | the windows close. Nothing of Explorer's was hidden, moved or changed, so there is nothing to put back; `rf_win::desktop::cover` has a test that its code calls nothing that could change or message a window that is not ours, and every call that changes a window starts by checking that the window belongs to this process. |
 
+## The wallpaper of a chosen theme without Explorer (`shell/desktop/theme.rs`)
+
+Choosing a theme in Settings writes `HKCU\...\Themes\CurrentTheme`, then asks the shell's `DesktopWallpaper` COM class to set the
+wallpaper. Explorer provides that class; with no Explorer `CoCreateInstance` answers `REGDB_E_CLASSNOTREG` at once (shell plan test T3),
+so the registry kept the OLD picture and the desktop did not change. `theme.rs` reads the theme file the user chose
+(`[Control Panel\Desktop] Wallpaper`, `%VARIABLES%` expanded; otherwise the first picture in the theme's `DesktopBackground`), draws
+that picture while Windows has not written a newer wallpaper, and remembers the choice in `%APPDATA%\rustyfiles\desktop-theme.json`,
+so a restart keeps it. Beside Explorer, the newer transcoded copy always wins, and so does a slideshow's next picture (the rules are
+pure and tested: `rf_core::desktop::wallpaper::theme_decision`). The `Themes` key is watched (`WATCHED_KEYS`), so a theme change
+reaches the follower without a new event source. Not fixed by this: Settings' own desktop preview and Mica, which read the missing COM
+class; a shell-mode `DesktopWallpaper` server is proposed separately.
+
 ## Keyboard layer (`shell_win_key`, `shell_own_switcher`)
 
 Two more switches on the same Settings page, both off: a tap of the Windows key alone opens our Start panel, Alt+Tab opens our

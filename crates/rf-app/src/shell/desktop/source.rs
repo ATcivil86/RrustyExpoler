@@ -296,9 +296,10 @@ pub fn with_windows_grid(store: &mut Store) {
     }
 }
 
-/// The user's wallpaper (read-only), for the monitors given.
+/// The user's wallpaper (read-only), for the monitors given. A theme Windows did not apply itself (no Explorer shell) stands in with
+/// its own picture: `super::theme`.
 pub fn read_wallpaper(infos: &[MonitorInfo]) -> Wallpaper {
-    rf_win::desktop::wallpaper::current(Arc::new(SystemRegistry), &monitors::device_rects(infos))
+    super::theme::apply(rf_win::desktop::wallpaper::current(Arc::new(SystemRegistry), &monitors::device_rects(infos)))
 }
 
 #[cfg(test)]
