@@ -52,8 +52,11 @@ so the registry kept the OLD picture and the desktop did not change. `theme.rs` 
 that picture while Windows has not written a newer wallpaper, and remembers the choice in `%APPDATA%\rustyfiles\desktop-theme.json`,
 so a restart keeps it. Beside Explorer, the newer transcoded copy always wins, and so does a slideshow's next picture (the rules are
 pure and tested: `rf_core::desktop::wallpaper::theme_decision`). The `Themes` key is watched (`WATCHED_KEYS`), so a theme change
-reaches the follower without a new event source. Not fixed by this: Settings' own desktop preview and Mica, which read the missing COM
-class; a shell-mode `DesktopWallpaper` server is proposed separately.
+reaches the follower without a new event source. When the decision is ours, the picture is also written through
+`SPI_SETDESKWALLPAPER`: DWM's Mica/acrylic samples the system wallpaper, not our window, so the cover and Mica show the same
+picture. The state's `applied_ms` is bumped after that write, so our own write is not mistaken for Windows' newer wallpaper. Not
+fixed by this: Settings' own desktop preview (it reads the missing COM class); a shell-mode `DesktopWallpaper` server is proposed
+separately.
 
 ## Handing the wallpaper to DWM at start
 
@@ -61,8 +64,8 @@ DWM's Mica/acrylic host backdrop samples a blurred wallpaper surface that the se
 `SPI_SETDESKWALLPAPER` change is what makes the shell hand it over. The guard starts ShellAppRuntime before this host (issue 771); at
 sign-in nothing changes the wallpaper, so the host calls `rf_win::fileactions::hand_off_current_wallpaper` once, on a thread, after
 the windows exist. Without it the backdrop stays blank and Mica falls back to an opaque white. It hands over the picture Windows
-already has: the theme fallback above keeps drawing a theme Windows never applied and writes nothing of Windows', so the two stay
-independent.
+already has. When the theme fallback above had to write a theme's picture, that picture is the system's too, so the handoff and the
+desktop agree; the startup call covers sign-in, where nothing changes the wallpaper.
 
 ## Keyboard layer (`shell_win_key`, `shell_own_switcher`)
 

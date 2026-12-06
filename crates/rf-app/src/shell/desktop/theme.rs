@@ -11,7 +11,9 @@
 //! pure and tested in `rf_core::desktop::wallpaper::theme_decision`; this file is the file, the clock and the monitors around them.
 //!
 //! WHAT IS WRITTEN. One file of rustyfiles' own, `desktop-theme.json` under the app's config folder (the last theme and picture this
-//! code applied, and when), so a restart keeps showing the theme's picture that Windows never stored. Nothing of Windows' is written.
+//! code applied, and when), so a restart keeps showing the theme's picture. When the decision is ours, the picture is also written
+//! through `SPI_SETDESKWALLPAPER`: DWM's Mica/acrylic samples the system wallpaper, not this window, so the two must be the same
+//! picture. The state's `applied_ms` is bumped after that write, so our own write is not mistaken for Windows applying a newer one.
 
 use std::path::{Path, PathBuf};
 
@@ -32,7 +34,43 @@ pub fn state_path() -> Option<PathBuf> {
 
 /// The wallpaper the desktop should draw: the system's, with the applied theme's picture standing in when Windows did not apply it.
 pub fn apply(system: Wallpaper) -> Wallpaper {
-    apply_with(system, &rf_win::desktop::registry::SystemRegistry, state_path().as_deref(), now_ms(), |n| std::env::var(n).ok())
+    let before = system.pictures();
+    let themed = apply_with(system, &rf_win::desktop::registry::SystemRegistry, state_path().as_deref(), now_ms(), |n| std::env::var(n).ok());
+    // DWM's Mica/acrylic samples the system wallpaper, not this window: when this code decided the picture, make it the
+    // system's too. The write is synchronous; bumping the state afterwards keeps our own write from looking like Windows'
+    // newer one on the next read.
+    if let Some(picture) = needs_system_write(&before, &themed) {
+        match rf_win::fileactions::set_wallpaper(&picture) {
+            Ok(()) => {
+                record_system_write(state_path().as_deref(), &picture, now_ms());
+                log::info!("desktop: theme wallpaper written through SPI: {}", picture.display());
+            }
+            Err(e) => log::warn!("desktop: could not write the theme's wallpaper: {e}"),
+        }
+    }
+    themed
+}
+
+/// The picture the desktop is about to show that Windows does not have yet. `None` when the system's own answer stands, there is
+/// no picture, or the background is a solid colour.
+fn needs_system_write(before: &[Option<PathBuf>], themed: &Wallpaper) -> Option<PathBuf> {
+    if themed.kind != BackgroundKind::Picture {
+        return None;
+    }
+    let selected = themed.pictures().into_iter().flatten().next()?;
+    let current = before.iter().flatten().next().map(|p| p.as_path());
+    (current != Some(selected.as_path())).then_some(selected)
+}
+
+/// After a successful SPI write the state's `applied_ms` moves to now: the system picture is ours, not a newer one Windows wrote,
+/// and the next theme change must still be recognised as a change.
+fn record_system_write(state_path: Option<&Path>, picture: &Path, now_ms: i64) {
+    let Some(path) = state_path else { return };
+    let Some(mut state) = load(path) else { return };
+    state.picture = Some(picture.to_string_lossy().into_owned());
+    state.from_theme = true;
+    state.applied_ms = now_ms;
+    save(path, &state);
 }
 
 /// [`apply`] with everything injected (tests, and a caller that has the facts already). Only the pictures and the kind are changed;
@@ -152,6 +190,43 @@ mod tests {
 
     fn registry(theme: &Path) -> MemRegistry {
         MemRegistry::new().cu_string(KEY_THEMES, "CurrentTheme", &theme.to_string_lossy())
+    }
+
+    #[test]
+    fn only_a_themed_picture_the_system_lacks_is_written() {
+        let dir = temp("write");
+        let a = dir.join("a.jpg");
+        let b = dir.join("b.jpg");
+        std::fs::write(&a, b"x").unwrap();
+        std::fs::write(&b, b"x").unwrap();
+        let before = vec![Some(a.clone())];
+        let themed = system(Some(&b));
+        assert_eq!(needs_system_write(&before, &themed), Some(b.clone()));
+        // the system already shows it
+        assert_eq!(needs_system_write(&before, &system(Some(&a))), None);
+        // no system picture: the theme's becomes one
+        assert_eq!(needs_system_write(&[None], &themed), Some(b.clone()));
+        // no theme picture, or a solid colour: nothing to write
+        assert_eq!(needs_system_write(&before, &system(None)), None);
+        let mut solid = system(Some(&b));
+        solid.kind = BackgroundKind::SolidColor;
+        assert_eq!(needs_system_write(&before, &solid), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_write_of_ours_does_not_look_like_a_newer_system_picture() {
+        let dir = temp("bump");
+        let state = dir.join(FILE);
+        let picture = dir.join("b.jpg");
+        std::fs::write(&picture, b"x").unwrap();
+        save(&state, &ThemeState { theme: Some("B".into()), picture: None, applied_ms: 0, from_theme: false });
+        record_system_write(Some(&state), &picture, 500);
+        let now: ThemeState = serde_json::from_slice(&std::fs::read(&state).unwrap()).unwrap();
+        assert_eq!(now.applied_ms, 500);
+        assert!(now.from_theme);
+        assert_eq!(now.picture.as_deref(), Some(picture.to_string_lossy().as_ref()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
