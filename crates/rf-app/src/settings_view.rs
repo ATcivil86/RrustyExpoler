@@ -5983,6 +5983,55 @@ mod placement_tests {
         Some(sub[s..].chars().take_while(|c| c.is_alphanumeric()).collect())
     }
 
+    /// The subs named in a function's marks (`part_at`, `note_as`), from its source.
+    fn marked_subs(src: &str, func: &str) -> Vec<String> {
+        let start = src.find(&format!("fn {func}(")).unwrap_or_else(|| panic!("fn {func}"));
+        let end = src[start..].find("\n}").map_or(src.len(), |e| start + e);
+        let body = &src[start..end];
+        let mut out = Vec::new();
+        for mark in ["part_at(", "note_as("] {
+            for (i, _) in body.match_indices(mark) {
+                let rest = &body[i..];
+                let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
+                if let Some(at) = line.find("Sub::") {
+                    out.push(line[at + 5..].chars().take_while(|c| c.is_alphanumeric()).collect());
+                }
+            }
+        }
+        out
+    }
+
+    /// Nothing is lost when the pages are split: every sub-page a page's rows are marked for is one the page gives rows to
+    /// (`SOURCES`; a part for a sub-page not listed there would never be drawn), and every sub-page has rows from some page.
+    #[test]
+    fn every_marked_row_is_drawn_and_no_sub_page_is_empty() {
+        use super::{PAGES, Page, sources_of};
+        use crate::settings_nav::SUBS;
+        let view = include_str!("settings_view.rs");
+        let dock = include_str!("dock_page.rs");
+        let name = |sub: crate::settings_nav::Sub| format!("{sub:?}");
+        for (func, src, page) in [
+            ("general", view, Page::General),
+            ("files", view, Page::Files),
+            ("advanced", view, Page::Advanced),
+            ("look", view, Page::Look),
+            ("build_page", view, Page::Advanced),
+        ] {
+            let fed: Vec<String> = sources_of(page).into_iter().map(name).collect();
+            for sub in marked_subs(src, func) {
+                assert!(fed.contains(&sub), "fn {func} marks rows for {sub}, which {page:?} does not give rows to: they would never show");
+            }
+        }
+        for sec in crate::dock_page::Section::ALL {
+            assert!(sources_of(Page::Dock).contains(&sec.sub()), "{sec:?}");
+        }
+        let _ = dock;
+        let fed: std::collections::HashSet<_> = PAGES.iter().flat_map(|x| sources_of(x.0)).collect();
+        for info in &SUBS {
+            assert!(fed.contains(&info.sub), "{:?} gets rows from no page: an empty page in the list", info.sub);
+        }
+    }
+
     #[test]
     fn a_heading_that_repeats_its_sub_page_name_is_not_drawn_and_one_that_says_more_is() {
         use super::heading_repeats;
