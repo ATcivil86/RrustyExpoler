@@ -1099,7 +1099,9 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                 }
                 let name = crate::i18n::t(info.name);
                 let title = if experimental_sub(sub) { format!("{name} ({})", t!("deneysel")) } else { name.to_string() };
-                (title, build_sub(sub, p, &s, cx))
+                let mut body = build_sub(sub, p, &s, cx);
+                body.extend(related_rows(p, sub));
+                (title, body)
             }
         }
     } else {
@@ -1122,16 +1124,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                             ui(cx).open.insert(k);
                         }
                         // the page opens scrolled to the setting, which is marked for a moment (issue 126)
-                        FIND.with(|f| *f.borrow_mut() = Some(FindTarget { title: target.clone(), scrolled: false }));
-                        window
-                            .spawn(cx, async move |cx| {
-                                cx.background_executor().timer(FIND_MARK_FOR).await;
-                                let _ = cx.update(|window, _| {
-                                    FIND.with(|f| *f.borrow_mut() = None);
-                                    window.refresh();
-                                });
-                            })
-                            .detach();
+                        mark_found(target.clone(), window, cx);
                         ui(cx).result_for = Some(query_now.clone());
                         window.refresh();
                     })
@@ -1212,6 +1205,59 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                 ),
         )
         .into_any_element()
+}
+
+/// Marks a setting's row for a moment and scrolls the page to it at its first paint (a search result or a related setting was
+/// picked: issue 126).
+fn mark_found(title: String, window: &mut Window, cx: &mut App) {
+    FIND.with(|f| *f.borrow_mut() = Some(FindTarget { title, scrolled: false }));
+    window
+        .spawn(cx, async move |cx| {
+            cx.background_executor().timer(FIND_MARK_FOR).await;
+            let _ = cx.update(|window, _| {
+                FIND.with(|f| *f.borrow_mut() = None);
+                window.refresh();
+            });
+        })
+        .detach();
+}
+
+/// "İlgili ayarlar" at the end of a sub-page (`settings_related`): each a row with the setting's title and where it is; a click
+/// opens that sub-page with the row marked.
+fn related_rows(p: &Palette, sub: Sub) -> Vec<AnyElement> {
+    let links = crate::settings_related::related(sub);
+    if links.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![section(p, t!("İlgili ayarlar"))];
+    for (i, &(to, title)) in links.iter().enumerate() {
+        let shown = crate::i18n::t(title);
+        out.push(
+            shell(p)
+                .id(("settings-related", i))
+                .cursor_pointer()
+                .hover(|s| s.bg(p.pressed))
+                .on_click(move |_, window, cx| {
+                    open_place(Place::sub(to), cx);
+                    mark_found(shown.to_string(), window, cx);
+                    window.refresh();
+                })
+                .child(
+                    h_flex()
+                        .min_h(px(48.))
+                        .px_4()
+                        .py_2()
+                        .gap_4()
+                        .items_center()
+                        .child(Icon::new(nav::info(to).icon).size(px(16.)).flex_shrink_0().text_color(p.text_secondary))
+                        .child(div().flex_1().min_w_0().text_sm().child(shown))
+                        .child(div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(path_text(to)))
+                        .child(Icon::new(L::ChevronRight).size(px(14.)).flex_shrink_0().text_color(p.text_secondary)),
+                )
+                .into_any_element(),
+        );
+    }
+    out
 }
 
 /// "Dosyalar › Arşivler": where a sub-page is, for a search result.

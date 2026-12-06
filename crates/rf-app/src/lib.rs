@@ -74,6 +74,7 @@ mod snip;
 mod shell_view;
 mod select_box;
 mod settings_nav;
+mod settings_related;
 mod settings_view;
 mod share;
 mod taskbar_preview;

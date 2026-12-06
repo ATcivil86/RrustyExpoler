@@ -2807,4 +2807,6 @@ pub const EN: &[(&str, &str)] = &[
     ("Günlük dosyası, önbellek, betikler", "Log file, cache, scripts"),
     ("rustyfiles'ın hızını bu bilgisayarda ölçme", "Measuring rustyfiles' speed on this PC"),
     ("Sürüm, güncellemeler, lisanslar", "Version, updates, licences"),
+    ("İlgili ayarlar", "Related settings"),
+    ("Dock'un tamamını büyütmek için Dock boyutu'nu kullanın.", "To make the whole Dock bigger, use Dock size."),
 ];
