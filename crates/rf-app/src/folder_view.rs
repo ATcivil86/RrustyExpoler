@@ -8631,8 +8631,8 @@ impl Render for FolderView {
             .track_focus(&self.focus)
             .size_full()
             .on_action(cx.listener(|this, _: &BackspaceBack, window, cx| {
-                if this.focus.is_focused(window) && this.renaming.is_none() {
-                    this.up(cx);
+                if this.focus.is_focused(window) {
+                    this.back(cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_cursor(this.row_step(), false, cx)))
