@@ -1004,6 +1004,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Simgeler vurgu renginde", "Icons in the accent colour"),
     ("Araç çubuğunun simgeleri Windows'un vurgu renginde, Files'taki gibi", "The toolbar's icons in Windows' accent colour, as in Files"),
     ("Araç çubuğunda Windows Dosya Gezgini'nin simgeleri", "Windows File Explorer's icons on the toolbar"),
+    ("Kenar çubuğunda Windows simgeleri", "Windows icons in the sidebar"),
+    ("Kenar çubuğunun satırlarında Windows Dosya Gezgini'nin simgeleri", "Windows File Explorer's icons on the sidebar's rows"),
     ("Yazı", "Text"),
     ("Simge ve yazı", "Icon and text"),
     ("Ayırıcı", "Separator"),

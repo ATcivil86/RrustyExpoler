@@ -840,7 +840,12 @@ impl SidebarTree {
             None
         };
         let tag_dot = info.path.parent().and_then(|_| crate::tags::first_color(info.path, cx));
-        let root_drive_icon = (cx.global::<crate::settings::Settings>().windows_file_explorer_theme
+        // Windows' own pictures for the roots: the Explorer look's, or the other look's with its switch on (issue 1211)
+        let windows_icons = {
+            let s = cx.global::<crate::settings::Settings>();
+            s.windows_file_explorer_theme || s.sidebar_windows_icons
+        };
+        let root_drive_icon = (windows_icons
             && matches!(root, Some(RootKind::Fixed | RootKind::Removable | RootKind::Network | RootKind::Optical)))
         .then(|| {
             self.images.update(cx, |images, cx| {
@@ -848,7 +853,7 @@ impl SidebarTree {
             })
         })
         .flatten();
-        let windows_home = cx.global::<crate::settings::Settings>().windows_file_explorer_theme && root == Some(RootKind::Profile);
+        let windows_home = windows_icons && root == Some(RootKind::Profile);
         let icon_color = match root {
             Some(RootKind::Profile) => p.accent,
             Some(_) => p.text_secondary,

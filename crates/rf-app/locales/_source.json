@@ -4250,12 +4250,6 @@
   "en": "Large folders can increase disk and CPU usage; calculation runs in the background and the interface stays responsive."
  },
  {
-  "id": "8f1f6d93",
-  "key": "Değiştirmek için bir komuta tıklayıp yeni tuşlara basın (Esc: vazgeç). ↺ varsayılana döndürür.",
-  "tr": "Değiştirmek için bir komuta tıklayıp yeni tuşlara basın (Esc: vazgeç). ↺ varsayılana döndürür.",
-  "en": "To change a shortcut, click a command and press the new keys (Esc: cancel). ↺ restores the default."
- },
- {
   "id": "85dd58d7",
   "key": "Etiket silinsin mi?",
   "tr": "Etiket silinsin mi?",
@@ -14027,12 +14021,6 @@
   "en": "Always show every command in the right-click menu"
  },
  {
-  "id": "9519dc7d",
-  "key": "Kapalıyken seyrek kullanılan komutlar (Çoğalt, Kullanan programlar, Kalıcı olarak sil, Kısayol oluştur, takma ad, disk kullanımı…) Shift basılıyken gelir: Shift+sağ tık ya da Shift+F10.",
-  "tr": "Kapalıyken seyrek kullanılan komutlar (Çoğalt, Kullanan programlar, Kalıcı olarak sil, Kısayol oluştur, takma ad, disk kullanımı…) Shift basılıyken gelir: Shift+sağ tık ya da Shift+F10.",
-  "en": "Off, the commands needed less often (Duplicate, Programs using it, Delete permanently, Create shortcut, alias, disk usage…) come with Shift held: Shift+right click or Shift+F10."
- },
- {
   "id": "e9d341f7",
   "key": "Sağ tık menüsünde yönetici olarak çalıştırma, yeni sekmede açma, sola döndürme ve diğer panele taşıma, ana komutun satırının solunda küçük bir düğmedir. Kapalıyken her biri ayrı bir satırdır.",
   "tr": "Sağ tık menüsünde yönetici olarak çalıştırma, yeni sekmede açma, sola döndürme ve diğer panele taşıma, ana komutun satırının solunda küçük bir düğmedir. Kapalıyken her biri ayrı bir satırdır.",
@@ -17205,5 +17193,47 @@
   "key": "Kısayolları burada oluştur",
   "tr": "Kısayolları burada oluştur",
   "en": "Create shortcuts here"
+ },
+ {
+  "id": "390404ff",
+  "key": "Kenar çubuğunda Windows simgeleri",
+  "tr": "Kenar çubuğunda Windows simgeleri",
+  "en": "Windows icons in the sidebar"
+ },
+ {
+  "id": "523f5292",
+  "key": "Kenar çubuğunun satırlarında Windows Dosya Gezgini'nin simgeleri",
+  "tr": "Kenar çubuğunun satırlarında Windows Dosya Gezgini'nin simgeleri",
+  "en": "Windows File Explorer's icons on the sidebar's rows"
+ },
+ {
+  "id": "2fd3de4f",
+  "key": "Değiştirmek için bir komuta tıklayıp yeni tuşlara basın (Esc: vazgeç, Delete: kısayolu kaldırır). ↺ varsayılana döndürür.",
+  "tr": "Değiştirmek için bir komuta tıklayıp yeni tuşlara basın (Esc: vazgeç, Delete: kısayolu kaldırır). ↺ varsayılana döndürür.",
+  "en": "To change a shortcut, click a command and press the new keys (Esc: cancel, Delete: no shortcut). ↺ restores the default."
+ },
+ {
+  "id": "082093c7",
+  "key": "Kapalıyken seyrek kullanılan komutlar (Çoğalt, Kullanan programlar, Kalıcı olarak sil, Kısayol oluştur, takma ad, disk kullanımı…) menüde gösterilmez. Shift+sağ tık Windows'un klasik menüsünü açar.",
+  "tr": "Kapalıyken seyrek kullanılan komutlar (Çoğalt, Kullanan programlar, Kalıcı olarak sil, Kısayol oluştur, takma ad, disk kullanımı…) menüde gösterilmez. Shift+sağ tık Windows'un klasik menüsünü açar.",
+  "en": "Off, the commands needed less often (Duplicate, Programs using it, Delete permanently, Create shortcut, alias, disk usage…) are left out of the menu. Shift+right-click opens Windows' classic menu."
+ },
+ {
+  "id": "dd1f0ca0",
+  "key": "Küçük resimlerde uygulamanın simgesi",
+  "tr": "Küçük resimlerde uygulamanın simgesi",
+  "en": "The app's icon on thumbnails"
+ },
+ {
+  "id": "a3f1d4dd",
+  "key": "Izgarada küçük resmin köşesinde, dosyayı açan uygulamanın küçük simgesi",
+  "tr": "Izgarada küçük resmin köşesinde, dosyayı açan uygulamanın küçük simgesi",
+  "en": "In the grid, the small icon of the app that opens the file, in the corner of its thumbnail"
+ },
+ {
+  "id": "38cf426a",
+  "key": "Yeni sekme  (Ctrl+T) · sağ tık: tüm sekmeler",
+  "tr": "Yeni sekme  (Ctrl+T) · sağ tık: tüm sekmeler",
+  "en": "New tab  (Ctrl+T) · right-click: all tabs"
  }
 ]
