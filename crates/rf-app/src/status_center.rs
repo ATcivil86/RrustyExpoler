@@ -151,8 +151,18 @@ pub struct Glance {
     pub failed: Option<(u64, String)>,
 }
 
+/// How far an operation is in percent: by its bytes when its engine counts them (a big file, a download), else by its items.
+/// (Discord, a HyperDownload torrent: the status bar said 0% at half way, as a download is one item until it ends; its card, which
+/// goes by the bytes, said 55%.)
+fn percent_of(done: u32, total: u32, (bytes_done, bytes_total): (u64, u64)) -> Option<u32> {
+    if bytes_total > 0 {
+        return Some((u128::from(bytes_done.min(bytes_total)) * 100 / u128::from(bytes_total)) as u32);
+    }
+    (total > 0).then(|| (u64::from(done) * 100 / u64::from(total)).min(100) as u32)
+}
+
 fn glance_of(ops: &[OpState]) -> Glance {
-    let running = ops.iter().rev().find(|o| o.phase == OpPhase::Running).map(|o| (o.title.clone(), (o.total > 0).then(|| (u64::from(o.done) * 100 / u64::from(o.total)).min(100) as u32)));
+    let running = ops.iter().rev().find(|o| o.phase == OpPhase::Running).map(|o| (o.title.clone(), percent_of(o.done, o.total, o.bytes.get())));
     let failed = ops.iter().rev().find_map(|o| match &o.phase {
         OpPhase::Failed(why) => Some((o.id, why.clone())),
         _ => None,
@@ -2158,6 +2168,10 @@ mod tests {
         assert_eq!(g.failed, Some((1, "access denied".into())));
         let g = glance_of(&ops[..3]);
         assert_eq!(g.running, Some(("move".into(), Some(25))));
+        // a download is one item until it ends: its bytes say how far it is
+        assert_eq!(super::percent_of(0, 1, (170, 309)), Some(55));
+        assert_eq!(super::percent_of(1, 4, (0, 0)), Some(25), "no bytes counted: by the items");
+        assert_eq!(super::percent_of(0, 0, (0, 0)), None);
         // the newest failure wins, and a finished operation is not "running"
         let ops = [op(1, "a", OpPhase::Failed("x".into()), 0, 1), op(2, "b", OpPhase::Failed("y".into()), 0, 1), op(3, "c", OpPhase::Cancelled, 0, 1)];
         assert_eq!(glance_of(&ops), Glance { running: None, failed: Some((2, "y".into())) });
