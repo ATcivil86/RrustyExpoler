@@ -141,6 +141,78 @@ struct FindTarget {
     scrolled: bool,
 }
 
+thread_local! {
+    /// The descriptions opened in full by a click (their settings' titles). Cleared when another page is opened: a page shows its
+    /// long descriptions shortened again.
+    static DESC_OPEN: std::cell::RefCell<HashSet<String>> = std::cell::RefCell::new(HashSet::new());
+}
+
+/// A description this long or shorter is shown whole; a longer one is cut between `DESC_CUT_FROM` and here (the user, 2026-12-07:
+/// "the descriptions should not take so much room", with a reasonable and somewhat flexible character limit rather than one line).
+const DESC_FULL: usize = 160;
+const DESC_CUT_FROM: usize = 120;
+/// Less than this would be hidden: the whole text is shown (a click for a few words is not worth it).
+const DESC_HIDDEN_MIN: usize = 40;
+
+/// Where a long description is cut, as the length in bytes of the part shown (on a character boundary); `None`: shown whole. At the
+/// last sentence end between the 120th and the 160th character, else at the last space there, else at the 160th character.
+pub(crate) fn desc_cut(text: &str) -> Option<usize> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let total = chars.len();
+    if total <= DESC_FULL {
+        return None;
+    }
+    let sentence = (DESC_CUT_FROM - 1..DESC_FULL)
+        .rev()
+        .find(|&i| matches!(chars[i].1, '.' | '!' | '?') && chars.get(i + 1).is_some_and(|c| c.1.is_whitespace()))
+        .map(|i| i + 1);
+    let n = sentence.or_else(|| (DESC_CUT_FROM..=DESC_FULL).rev().find(|&i| chars[i].1.is_whitespace())).unwrap_or(DESC_FULL);
+    if total - n < DESC_HIDDEN_MIN {
+        return None;
+    }
+    Some(chars.get(n).map_or(text.len(), |c| c.0))
+}
+
+/// The shown part of a cut description: `…` after it when the cut is inside a sentence; none after a full stop (the arrow beside it
+/// says there is more).
+fn desc_short(text: &str, at: usize) -> String {
+    let part = text[..at].trim_end();
+    if part.ends_with(['.', '!', '?']) { part.to_string() } else { format!("{part}…") }
+}
+
+/// The settings whose description is a warning that must stay whole (what the switch does to Windows' sign-in or asks the
+/// administrator for).
+fn never_cut(title: &str) -> bool {
+    [t!("Yönetici izni gereken özellikler"), t!("Windows kabuğu olarak rustyfiles (deneysel)")].contains(&title)
+}
+
+/// A setting's description: whole when short, else cut (`desc_cut`) with an arrow; a click on it opens or closes the rest. A setting
+/// a search result was picked for shows its description whole.
+fn desc_view(p: &Palette, title: &str, desc: SharedString) -> AnyElement {
+    let text = div().text_xs().text_color(p.text_secondary);
+    let Some(at) = desc_cut(&desc).filter(|_| !never_cut(title)) else { return text.child(desc).into_any_element() };
+    let open = DESC_OPEN.with(|o| o.borrow().contains(title)) || FIND.with(|f| f.borrow().as_ref().is_some_and(|t| t.title == title));
+    let shown: SharedString = if open { desc.clone() } else { desc_short(&desc, at).into() };
+    let key = title.to_string();
+    h_flex()
+        .id(SharedString::from(format!("desc-{title}")))
+        .items_end()
+        .gap_1()
+        .cursor_pointer()
+        .on_click(move |_, window, _| {
+            DESC_OPEN.with(|o| {
+                let mut o = o.borrow_mut();
+                if !o.remove(&key) {
+                    o.insert(key.clone());
+                }
+            });
+            window.refresh();
+        })
+        .child(text.flex_1().min_w_0().child(shown))
+        .child(Icon::new(if open { L::ChevronUp } else { L::ChevronDown }).size(px(12.)).flex_shrink_0().text_color(p.text_secondary))
+        .into_any_element()
+}
+
 /// How long the picked setting's row stays marked.
 const FIND_MARK_FOR: std::time::Duration = std::time::Duration::from_millis(1600);
 
@@ -266,6 +338,7 @@ pub fn page_from_arg(name: &str) -> Page {
 
 pub fn open_page(page: Page, cx: &mut App) {
     if ui(cx).page != page {
+        DESC_OPEN.with(|o| o.borrow_mut().clear());
         // Each page starts at its top (issue 335: the page picked next stood where the last one had been scrolled to). A setting
         // picked from the search is scrolled to afterwards, at its first paint.
         PAGE_SCROLL.with(|s| {
@@ -508,8 +581,8 @@ pub(crate) fn card_body(p: &Palette, icon: L, title: SharedString, desc: Option<
                         .flex_1()
                         .min_w_0()
                         .gap_0p5()
-                        .child(div().text_sm().child(title))
-                        .children(desc.map(|d| div().text_xs().text_color(p.text_secondary).child(d))),
+                        .child(div().text_sm().child(title.clone()))
+                        .children(desc.map(|d| desc_view(p, &title, d))),
                 ),
         )
         .children(control.map(beside));
@@ -693,7 +766,7 @@ fn sub(p: &Palette, title: &str, desc: Option<&str>, control: AnyElement) -> Any
                 .flex_1()
                 .min_w(px(WORDS_MIN))
                 .child(div().text_sm().child(title.to_string()))
-                .children(desc.map(|d| div().text_xs().text_color(p.text_secondary).child(d.to_string()))),
+                .children(desc.map(|d| desc_view(p, title, d.to_string().into()))),
         )
         .child(beside(control));
     found_mark(title, p, row).into_any_element()
@@ -718,7 +791,7 @@ fn sub_icon(p: &Palette, icon: L, title: &str, desc: Option<&str>, control: AnyE
                 .flex_1()
                 .min_w(px(WORDS_MIN))
                 .child(div().text_sm().child(title.to_string()))
-                .children(desc.map(|d| div().text_xs().text_color(p.text_secondary).child(d.to_string()))),
+                .children(desc.map(|d| desc_view(p, title, d.to_string().into()))),
         )
         .child(beside(control));
     found_mark(title, p, row).into_any_element()
@@ -5588,5 +5661,43 @@ mod font_tests {
             sort_font_names(names),
             vec!["Arial", "arial", "BIZ UDGothic", "Consolas", "Tahoma", "游ゴシック"]
         );
+    }
+}
+
+#[cfg(test)]
+mod desc_cut_tests {
+    use super::desc_cut;
+
+    /// The visible part of a cut description, in characters.
+    fn shown(text: &str) -> Option<usize> {
+        desc_cut(text).map(|bytes| {
+            assert!(text.is_char_boundary(bytes), "cut inside a character");
+            text[..bytes].chars().count()
+        })
+    }
+
+    #[test]
+    fn a_long_description_is_cut_at_a_sentence_and_a_short_one_is_kept() {
+        // up to 160 characters: the whole text
+        assert_eq!(shown(&"x".repeat(160)), None);
+        // longer, but what would be hidden is under 40 characters: the whole text too
+        assert_eq!(shown(&"x".repeat(199)), None);
+        // a sentence ends at the 130th character: the cut is right after its full stop
+        let sentence = format!("{}. {}", "a".repeat(129), "b".repeat(169));
+        assert_eq!(sentence.chars().count(), 300);
+        assert_eq!(shown(&sentence), Some(130));
+        // no sentence end between 120 and 160: at the last space in that range (before it)
+        let words = "abcd ".repeat(60);
+        assert_eq!(shown(&words), Some(159));
+        // Turkish letters are more than one byte: the cut stays on a character boundary, in the range
+        let turkish = "ğüşıöç ".repeat(45);
+        let n = shown(&turkish).expect("315 characters are cut");
+        assert!((120..=160).contains(&n), "{n}");
+    }
+
+    #[test]
+    fn a_cut_after_a_full_stop_gets_no_ellipsis_and_one_inside_a_sentence_does() {
+        assert_eq!(super::desc_short("One sentence. Two", 13), "One sentence.");
+        assert_eq!(super::desc_short("one two three", 7), "one two…");
     }
 }
