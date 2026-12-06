@@ -14,15 +14,14 @@
 //!    (`rf_win::sysstatus::audio::set_default_output`, which says how); the list ends with a link to Windows' sound settings. A
 //!    right click on the island's volume symbol opens the panel with this list open ([`ask_devices`]).
 //!
-//! AND, since the user asked what the panel still lacked beside Windows' quick settings and macOS's Control Centre and then for all
-//! of it ("hepsini ekleyelim. ama isteyen orayı minimalize edebilsin de."): a line at the top that says which programs are using
+//! AND, what the panel still lacked beside Windows' quick settings and macOS's Control Centre: a line at the top that says which programs are using
 //! the microphone or the camera now (`rf_win::sysstatus::inuse`; nothing while nobody is); a row of QUICK BUTTONS under the tiles
 //! (`cc_model::Quick`: dark mode, keep awake and the power mode switch something themselves, the others open the page or panel of
 //! Windows that does); a MICROPHONE card under the sound card (level, mute, and a list of the input devices that opens out like
 //! the outputs'). EVERY PART CAN BE HIDDEN (Settings > Dock, `dock_cc_hidden`; the button with the sliders in the bottom row
 //! leads there), so the panel can be as small as one card.
 //!
-//! ONE ROW FOR THE THINGS OF ONE KIND (`cc_model::base` has the user's words): the speaker and the microphone share the sound card's
+//! ONE ROW FOR THE THINGS OF ONE KIND (see `cc_model::base`): the speaker and the microphone share the sound card's
 //! row, the displays share the brightness card's, and in each the one that was pressed has the slider while the others are a round
 //! button; they change places on the spring a detail opens with (`cc_model::Swap`). The quick buttons stand in the bottom row,
 //! beside the panel's own three, and get smaller when the user shows more of them than fit at full size.
@@ -31,8 +30,7 @@
 //! outputs open out upwards from the sound card over the tiles and the media card, a tile's list downwards over the media, sound
 //! and brightness cards. One is open at a time; the button that opened it closes it. IT GROWS: the card comes out of the edge
 //! that stays (the sound card's top, the tiles' bottom) on a spring (`cc_model::Unfold`), over the cards it covers, which fade
-//! under it, and folds back the same way (the user, of a first version that changed at once: "büyümesi animasyonlu değil?? spring
-//! animasyonlu olmalı. büyümeli yani."). With the animations setting off it is there at once.
+//! under it, and folds back the same way (a first version that changed at once did not read as growing). With the animations setting off it is there at once.
 //!
 //! 4. Brightness, only when the primary monitor answers DDC/CI.
 //! 5. A gear that opens Windows' Settings.
@@ -59,7 +57,7 @@ use std::time::{Duration, Instant};
 
 use futures::StreamExt;
 use gpui_kit::assets::IconName as L;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -254,6 +252,8 @@ pub struct CcView {
     wifi_asking: Option<String>,
     wifi_input: Option<Entity<InputState>>,
     wifi_bad: bool,
+    /// The "Connect automatically" row under the field: ticked each time a password is asked for.
+    wifi_auto: bool,
     /// The Bluetooth device (its address) whose sound was asked to connect (`true`) or to let go, and when.
     bt_busy: Option<(String, bool, Instant)>,
     /// The slider being dragged right now.
@@ -349,6 +349,7 @@ impl CcView {
             wifi_asking: None,
             wifi_input: None,
             wifi_bad: false,
+            wifi_auto: true,
             bt_busy: None,
             drag: None,
             vol_drag: None,
@@ -478,10 +479,11 @@ impl CcView {
             sound: !self.sound_sides(cx).is_empty(),
             brightness: if hidden("brightness", cx) { 0 } else { self.brightness.iter().filter(|b| b.available).count() },
             // (the mixer's rows are the programs that play now)
-            // (and the password's row in Wi-Fi's, while one is asked for)
+            // (and the password's two rows in Wi-Fi's, while one is asked for)
             detail: self.detail_now().map(|d| {
                 let mixer = if d == Detail::Mixer { cc_model::mixer_rows(self.mixer.len()) } else { 0 };
-                let asking = usize::from(d == Detail::Wifi && self.wifi_asking.is_some());
+                // (two: the field, and "Connect automatically" under it)
+                let asking = 2 * usize::from(d == Detail::Wifi && self.wifi_asking.is_some());
                 (d, cc_model::detail_rows(d, audio.as_ref(), self.mic.as_ref(), wifi.as_ref(), bt.as_ref(), net.as_ref()) + mixer + asking)
             }),
         }
@@ -606,8 +608,8 @@ impl CcView {
         if self.popup.is_none() && self.shown {
             // an island growing into this panel: its glass is a shape in the window that the growth moves (grow_host.rs)
             self.popup = Some(match super::grow_host::shape_for_attach(PanelId::CONTROL_CENTRE, cx) {
-                Some((shape, radius)) => PopupGlass::start_panel_shaped(self.hwnd, dark, shape, radius),
-                None => PopupGlass::start_panel(self.hwnd, dark),
+                Some((shape, radius)) => PopupGlass::start_dock_panel_shaped(self.hwnd, dark, shape, radius),
+                None => PopupGlass::start_dock_panel(self.hwnd, dark),
             });
             self._watch = Some(glass_watch::watch(cx, |this: &mut Self| this.popup.as_mut()));
         }
@@ -789,6 +791,7 @@ impl CcView {
                 });
                 self.wifi_asking = Some(ssid.to_string());
                 self.wifi_bad = false;
+                self.wifi_auto = true;
             }
             self.refit(cx);
         } else {
@@ -809,7 +812,7 @@ impl CcView {
             self.wifi_bad = true;
             return cx.notify();
         }
-        wifi::connect_with_password(&ssid, &password);
+        wifi::connect_with_password(&ssid, &password, self.wifi_auto);
         input.update(cx, |s, cx| s.set_value("", window, cx));
         self.wifi_asking = None;
         self.joining = Some((ssid, Instant::now()));
@@ -1263,8 +1266,8 @@ impl CcView {
     /// `tag` is the version that belongs to the name: "Wi-Fi 7", "Bluetooth 5.4" are what these are called. It is set as part of the
     /// name, in the same size and a lighter weight and colour, so that the name reads first and the number as its qualifier. It never
     /// gives way: when the two do not fit, the name is the one cut short. (On 2026-11-26 it stood small in the round button's corner
-    /// first, at the owner's word; at 8.5 px it was hard to read on the accent, and the glyph had to shrink off centre to make room.
-    /// The owner then asked for a better place: "bence sürüm yerlerini daha iyi yapabiliriz".)
+    /// first; at 8.5 px it was hard to read on the accent, and the glyph had to shrink off centre to make room.
+    /// so it was given a better place.)
     #[allow(clippy::too_many_arguments)]
     fn tile(&self, id: &'static str, icon: L, text: cc_model::TileText, tag: Option<String>, look: &Look, act: TileAct, radio: Option<Switch>, cx: &mut Context<Self>) -> AnyElement {
         let pressed = look.pal.pressed_fill().hsla();
@@ -1687,6 +1690,12 @@ impl CcView {
     /// it is a choice (a keyboard stop, lit under the pointer); without, a line to read.
     #[allow(clippy::too_many_arguments)]
     fn detail_row(&self, id: (&'static str, usize), icon: Option<L>, text: String, note: Option<String>, mark: Option<L>, look: &Look, click: Option<RowClick>, cx: &mut Context<Self>) -> AnyElement {
+        self.detail_row_body(id, icon, div().flex_1().min_w_0().truncate().child(text), note, mark, look, click, cx)
+    }
+
+    /// A [`Self::detail_row`] whose middle is `body` (it takes the room that is left).
+    #[allow(clippy::too_many_arguments)]
+    fn detail_row_body(&self, id: (&'static str, usize), icon: Option<L>, body: impl IntoElement, note: Option<String>, mark: Option<L>, look: &Look, click: Option<RowClick>, cx: &mut Context<Self>) -> AnyElement {
         let (hover, pressed) = (look.pal.hover_fill().hsla(), look.pal.pressed_fill().hsla());
         let secondary = look.pal.text_secondary().hsla();
         let ring = look.accent;
@@ -1702,7 +1711,7 @@ impl CcView {
             .border_color(transparent_black())
             .text_sm()
             .child(div().w(px(14.)).flex_shrink_0().children(icon.map(|i| Icon::new(i).size(px(14.)).text_color(look.pal.text().hsla()))))
-            .child(div().flex_1().min_w_0().truncate().child(text))
+            .child(body)
             .children(note.map(|n| div().flex_shrink_0().text_xs().text_color(secondary).child(n)))
             .children(mark.map(|m| Icon::new(m).size(px(12.)).flex_shrink_0().text_color(secondary)));
         match click {
@@ -1807,12 +1816,29 @@ impl CcView {
                     // the network whose password is asked for: the field, right under its row
                     if self.wifi_asking.as_deref() == Some(n.ssid.as_str()) {
                         rows.extend(self.wifi_password_row(look, cx));
+                        rows.push(self.wifi_auto_row(look, cx));
                     }
                 }
             }
         }
         rows.push(self.detail_link("cc-wifi-settings", t!("Wi-Fi ayarları"), "ms-settings:network-wifi", look, cx));
         (self.detail_head(cc_model::wifi_title(&w), Some((RadioKind::WiFi, w.power)), look, cx), rows)
+    }
+
+    /// "Connect automatically", under the password's field. The field gets the keyboard back after a press: the row takes it, and
+    /// Enter must still connect.
+    fn wifi_auto_row(&self, look: &Look, cx: &mut Context<Self>) -> AnyElement {
+        let click: RowClick = Rc::new(|this, window, cx| {
+            this.wifi_auto = !this.wifi_auto;
+            if let Some(input) = &this.wifi_input {
+                input.update(cx, |s, cx| s.focus(window, cx));
+            }
+            cx.notify();
+        });
+        let mark = if self.wifi_auto { L::SquareCheck } else { L::Square };
+        let body = div().flex_1().min_w_0().truncate().text_xs().child(t!("Otomatik bağlan"));
+        // (measured on the user's screen: so the box stands under the left edge of the field above, and its text under the field's text)
+        v_flex().flex_shrink_0().pl(px(20.)).child(self.detail_row_body(("cc-wifi-auto", 0), Some(mark), body, None, None, look, Some(click), cx)).into_any_element()
     }
 
     /// The row with the field for a network's password, and the button that connects with it.
@@ -1841,7 +1867,7 @@ impl CcView {
                         .border_color(mark)
                         .bg(look.pal.hover_fill().hsla())
                         .text_sm()
-                        .child(Input::new(input).appearance(false)),
+                        .child(crate::text_menu::input(input).appearance(false)),
                 )
                 .child(self.round_button("cc-wifi-join", L::ArrowRight, 26.0, true, look, (Some(&stop), Some(tip))).on_click(cx.listener(|this, _, window, cx| this.submit_wifi_password(window, cx))))
                 .into_any_element(),
@@ -1871,14 +1897,28 @@ impl CcView {
                     let state = match busy {
                         Some(true) => Some(t!("Bağlanıyor…")),
                         Some(false) => Some(t!("Bağlantı kesiliyor…")),
-                        None => d.connected.then_some(t!("Bağlı")),
+                        None => d.connected.then(|| crate::i18n::t(cc_model::bt_connected_key(d.voice, d.music))),
                     };
-                    let note: Vec<String> = d.battery.map(|level| (words.pct)(level)).into_iter().chain(state.map(str::to_string)).collect();
+                    // what it says goes under its name; the battery stands alone at the right, for a connected device only (Windows keeps
+                    // the last level of one that is gone, on a node that stays)
+                    let battery = d.battery.filter(|_| d.connected).map(|level| (words.pct)(level));
                     let click: Option<RowClick> = d.address.clone().filter(|_| d.audio).map(|address| {
                         let connected = d.connected;
                         Rc::new(move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| this.choose_bt(&address, connected, cx)) as RowClick
                     });
-                    rows.push(self.detail_row(("cc-bt-device", i), Some(icon), d.name.clone(), (!note.is_empty()).then(|| note.join(" · ")), None, look, click, cx));
+                    let row = match state {
+                        Some(state) => {
+                            // (two lines in the height of one row, so that the card's height stays what `cc_model` counts)
+                            let body = v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().line_height(px(15.)).truncate().child(d.name.clone()))
+                                .child(div().text_size(px(11.)).line_height(px(13.)).text_color(look.pal.text_secondary().hsla()).truncate().child(state));
+                            self.detail_row_body(("cc-bt-device", i), Some(icon), body, battery, None, look, click, cx)
+                        }
+                        None => self.detail_row(("cc-bt-device", i), Some(icon), d.name.clone(), battery, None, look, click, cx),
+                    };
+                    rows.push(row);
                 }
             }
         }
@@ -2120,7 +2160,7 @@ impl Render for CcView {
         // seen (the glass's shape, the content's opacity) and the panel's own 120 ms easing stays out of it (`grow_host.rs`).
         let grown = super::grow_host::view_frame(PanelId::CONTROL_CENTRE, cx);
         let panel_width = grown.map_or(f32::from(window.viewport_size().width), |frame| frame.area[2]).max(0.0);
-        let fill = glass_watch::panel_fill(dark, grown.map_or_else(|| self.popup.as_ref().is_none_or(|g| g.fallback()), |g| g.plain));
+        let fill = glass_watch::dock_panel_fill(dark, grown.map_or_else(|| self.popup.as_ref().is_none_or(|g| g.fallback()), |g| g.plain));
         let frame = match (self.anim, grown) {
             (_, Some(_)) | (None, None) => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
             (Some((t, opening)), None) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),

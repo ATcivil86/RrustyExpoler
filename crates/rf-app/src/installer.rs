@@ -14,10 +14,17 @@ pub const REPO: &str = "https://github.com/gelenmedya/rustyfiles";
 /// AppUserModelID of the installed app (Velopack names shortcuts "velopack.<pack id>").
 pub const APP_ID: &str = "velopack.rustyfiles";
 
+/// The id this copy's windows have on the taskbar: the portable copy's own, so that its windows neither group under the installed
+/// copy's pinned button nor start the installed copy from it (discussion 1208). Notifications keep [`APP_ID`], which is the one
+/// a shortcut is registered for.
+pub fn window_app_id() -> &'static str {
+    if rf_win::portable::data_dir().is_some() { "velopack.rustyfiles.portable" } else { APP_ID }
+}
+
 /// Whether a process started with this first argument may apply a waiting update as it starts. Velopack does that before any code
 /// of ours runs, and it ends every running rustyfiles process to do it.
 ///
-/// WHY NOT EVERY PROCESS (the updater's log on the user's PC, 2026-11-14: an update from 0.7.0 to 0.7.2 was applied by a process
+/// WHY NOT EVERY PROCESS (the updater's log: an update from 0.7.0 to 0.7.2 was applied by a process
 /// started with `--pick`, that is by another program's Open dialog; the dock, the picker, the quick search and the main app in the
 /// background are all started without the user asking for rustyfiles). Only a start the user means as "open rustyfiles" applies it:
 /// no argument, a folder or file to open, or a Settings page. Everything that begins with `--` otherwise is a side process (and
@@ -82,9 +89,18 @@ fn before_uninstall() {
         let _ = rf_win::default_fm::disable(classes);
     }
     let _ = rf_win::dialog_reg::disable(rf_win::dialog_reg::CLASSES);
+    // "rustyfiles as the Windows shell": the next sign-in starts Explorer again, and so does this session when we were its shell
+    // (issue 1086: the value stayed and named a file the uninstall had deleted)
+    if rf_win::shell_switch::undo_for_uninstall() {
+        log::info!("uninstall: the Windows shell was given back to Explorer");
+    }
     let none = Path::new("");
     let _ = rf_win::dialogs::set_start_with_windows_as("DirectLook", none, &[], false);
     let _ = rf_win::dialogs::set_start_with_windows(none, false);
+    // Explorer's auto-hide, if the Dock turned it on, back to the user's own value
+    if let Some(dir) = crate::settings::path().and_then(|p| p.parent().map(Path::to_path_buf)) {
+        rf_win::taskbar_autohide::release(&dir);
+    }
     // DirectLook holds its exe open
     rf_win::single_instance::send_to(&crate::look::ipc::app_name(), &crate::look::ipc::Msg::Quit.encode());
     std::thread::sleep(Duration::from_millis(500));
@@ -114,8 +130,7 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 static IMPORTANT: Mutex<Option<String>> = Mutex::new(None);
 
 /// The mark that makes a release an important one: a line in its release notes on GitHub, an HTML comment, so nobody reading the
-/// notes sees it. WHY (the owner, 2026-11-17, the morning 0.8.6 left the dock empty: "güncelleme denetimine de önemli fix modu
-/// ekleyelim. bunun gibi önemli fixleri yayınlayınca önemli bir güncelleme olduğunu belirtsin uygulamada"): an update was always
+/// notes sees it. WHY (0.8.6 left the dock empty): an update was always
 /// announced the same quiet way, "ready, restart", which a fix for a broken dock should not be.
 pub const IMPORTANT_MARK: &str = "<!-- rustyfiles: important -->";
 
@@ -271,6 +286,21 @@ pub fn deltas_are_the_smaller_download(deltas: &[u64], full: u64) -> bool {
     !deltas.is_empty() && sum < full
 }
 
+/// How long a check may wait on GitHub before it is called a failure. The update source has no timeout of its own: a connection that
+/// is made and then stalls (a proxy holding the socket, a half-open link) left the card saying "Checking…" until the app was closed
+/// (a user in China, 2026-12-04: `api.github.com` answered its headers and then took over 20 s for the body, and the check never
+/// came back).
+const CHECK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Runs `f` on a thread of its own and gives up after `timeout`: `None` means it did not return in time, and its result is dropped.
+fn within<T: Send + 'static>(timeout: std::time::Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx.recv_timeout(timeout).ok()
+}
+
 /// Looks for an update and, with `download`, downloads it; without, an update found is only told (`State::Available`) and waits
 /// for the About page's Download button ([`download_available`]).
 ///
@@ -292,8 +322,9 @@ pub fn check(download: bool) {
         return;
     }
     set(State::Checking);
-    match um.check_for_updates() {
-        Ok(UpdateCheck::UpdateAvailable(mut info)) => {
+    let asking = um.clone();
+    match within(CHECK_TIMEOUT, move || asking.check_for_updates()) {
+        Some(Ok(UpdateCheck::UpdateAvailable(mut info))) => {
             let deltas: Vec<u64> = info.DeltasToTarget.iter().map(|a| a.Size).collect();
             if !deltas.is_empty() && !deltas_are_the_smaller_download(&deltas, info.TargetFullRelease.Size) {
                 log::info!("update: {} deltas ({:?} bytes) against a full package of {} bytes: taking the full one", deltas.len(), deltas, info.TargetFullRelease.Size);
@@ -308,8 +339,9 @@ pub fn check(download: bool) {
             }
             fetch(&um, *info);
         }
-        Ok(_) => set(State::UpToDate),
-        Err(e) => set(State::Failed(e.to_string())),
+        Some(Ok(_)) => set(State::UpToDate),
+        Some(Err(e)) => set(State::Failed(e.to_string())),
+        None => set(State::Failed("GitHub did not answer within 20 seconds; check the connection".into())),
     }
 }
 
@@ -470,7 +502,8 @@ pub fn count_start(cx: &mut gpui_kit::App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{DAY_MS, donate_answered, donate_due, is_beta, star_due, takes_betas};
+    use super::{DAY_MS, donate_answered, donate_due, is_beta, star_due, takes_betas, within};
+    use std::time::Duration;
 
     /// Manual, needs the network: the update source's TLS setup (vendor/velopack: Windows' certificate store, issue 121) reaches
     /// GitHub. `cargo test -p rf-app --lib installer::tests::github_answers_through_the_windows_store -- --ignored --nocapture`
@@ -494,6 +527,18 @@ mod tests {
         assert!(!is_beta("0.7.0"));
         assert!(!is_beta("0.7.0+with-a-hyphen-in-the-build-part"));
         assert!(!is_beta(""));
+    }
+
+    #[test]
+    fn a_check_that_does_not_come_back_is_given_up_on() {
+        assert_eq!(
+            within(Duration::from_millis(30), || {
+                std::thread::sleep(Duration::from_millis(400));
+                7
+            }),
+            None
+        );
+        assert_eq!(within(Duration::from_secs(5), || 7), Some(7));
     }
 
     #[test]

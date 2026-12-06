@@ -1,6 +1,7 @@
 //! What the DLL asks rustyfiles and what it gets back, over a named pipe: a little-endian u32
 //! length, then that many bytes of JSON.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -60,6 +61,11 @@ pub struct Request {
     /// send it.)
     #[serde(default)]
     pub folder_label: String,
+    /// Whether `folder` is the app's own choice (it called SetFolder, or named a file with its path), or only a default (its
+    /// SetDefaultFolder, Windows' memory of the last folder, nothing). `None` from a DLL older than this field. A default gives way
+    /// to the folder last picked in for this app, as Windows' own dialog does with its memory (HANO on Discord, 2026-12-05).
+    #[serde(default)]
+    pub folder_from_app: Option<bool>,
 }
 
 const DIALOG_FOLDER_MRU_FILE: &str = "dialog-folder-mru.json";
@@ -79,6 +85,10 @@ struct DialogFolderMruEntry {
 struct DialogFolderMru {
     version: u32,
     entries: Vec<DialogFolderMruEntry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    legacy_app_folders: Option<BTreeMap<String, String>>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    cleared_before_import: BTreeSet<String>,
 }
 
 pub fn dialog_folder_mru_path() -> Option<PathBuf> {
@@ -121,13 +131,41 @@ pub fn folder_for_confirmed_response(request: &Request, response: &Response, con
     folder_for_accepted_response(request, response)
 }
 
+pub fn import_legacy_dialog_folders(folders: &BTreeMap<String, String>) -> std::io::Result<bool> {
+    let Some(path) = dialog_folder_mru_path() else { return Ok(false) };
+    import_legacy_dialog_folders_at(&path, folders)?;
+    Ok(true)
+}
+
+fn app_basename(app_id: &str) -> &str {
+    app_id.trim().rsplit(['/', '\\']).next().unwrap_or_default()
+}
+
+fn import_legacy_dialog_folders_at(path: &Path, folders: &BTreeMap<String, String>) -> std::io::Result<()> {
+    if read_dialog_folder_mru(path)?.legacy_app_folders.is_some() {
+        return Ok(());
+    }
+    with_dialog_folder_mru_lock(|| {
+        let mut store = read_dialog_folder_mru(path)?;
+        if store.legacy_app_folders.is_some() {
+            return Ok(());
+        }
+        let mut legacy = folders.clone();
+        for app in std::mem::take(&mut store.cleared_before_import) {
+            legacy.remove(&app);
+        }
+        store.legacy_app_folders = Some(legacy);
+        write_dialog_folder_mru(path, store)
+    })
+}
+
 fn remembered_dialog_folder_at(path: &Path, app_id: &str, client_guid: Option<&str>) -> std::io::Result<Option<String>> {
-    let entries = read_dialog_folder_mru(path)?;
-    Ok(entries
-        .iter()
-        .rev()
-        .find(|entry| same_dialog_folder_identity(entry, app_id, client_guid))
-        .map(|entry| entry.folder.clone()))
+    let store = read_dialog_folder_mru(path)?;
+    if let Some(entry) = store.entries.iter().rev().find(|entry| same_dialog_folder_identity(entry, app_id, client_guid)) {
+        return Ok(Some(entry.folder.clone()));
+    }
+    Ok(store.legacy_app_folders.as_ref().filter(|_| client_guid.is_none())
+        .and_then(|folders| folders.get(&app_basename(app_id).to_lowercase())).cloned())
 }
 
 fn remember_dialog_folder_at(path: &Path, app_id: &str, client_guid: Option<&str>, folder: &str) -> std::io::Result<()> {
@@ -135,18 +173,14 @@ fn remember_dialog_folder_at(path: &Path, app_id: &str, client_guid: Option<&str
         return Ok(());
     }
     with_dialog_folder_mru_lock(|| {
-        let mut entries = read_dialog_folder_mru(path)?;
-        entries.retain(|entry| !same_dialog_folder_identity(entry, app_id, client_guid));
-        entries.push(DialogFolderMruEntry {
+        let mut store = read_dialog_folder_mru(path)?;
+        forget_dialog_folder_entries(&mut store, app_id, client_guid);
+        store.entries.push(DialogFolderMruEntry {
             app_id: app_id.trim().to_lowercase(),
             client_guid: client_guid.map(|guid| guid.trim().to_lowercase()).filter(|guid| !guid.is_empty()),
             folder: folder.to_string(),
         });
-        let excess = entries.len().saturating_sub(DIALOG_FOLDER_MRU_LIMIT);
-        if excess > 0 {
-            entries.drain(..excess);
-        }
-        write_dialog_folder_mru(path, entries)
+        write_dialog_folder_mru(path, store)
     })
 }
 
@@ -155,18 +189,20 @@ fn clear_dialog_folder_at(path: &Path, app_id: &str, client_guid: Option<&str>) 
         return Ok(());
     }
     with_dialog_folder_mru_lock(|| {
-        let mut entries = read_dialog_folder_mru(path)?;
-        entries.retain(|entry| !same_dialog_folder_identity(entry, app_id, client_guid));
-        if entries.is_empty() {
-            match std::fs::remove_file(path) {
-                Ok(()) => Ok(()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(error) => Err(error),
-            }
-        } else {
-            write_dialog_folder_mru(path, entries)
+        let mut store = read_dialog_folder_mru(path)?;
+        forget_dialog_folder_entries(&mut store, app_id, client_guid);
+        if store.legacy_app_folders.is_none() && client_guid.is_none() {
+            store.cleared_before_import.insert(app_basename(app_id).to_lowercase());
         }
+        write_dialog_folder_mru(path, store)
     })
+}
+
+fn forget_dialog_folder_entries(store: &mut DialogFolderMru, app_id: &str, client_guid: Option<&str>) {
+    store.entries.retain(|entry| !same_dialog_folder_identity(entry, app_id, client_guid));
+    if client_guid.is_none() && let Some(folders) = &mut store.legacy_app_folders {
+        folders.remove(&app_basename(app_id).to_lowercase());
+    }
 }
 
 fn same_dialog_folder_identity(entry: &DialogFolderMruEntry, app_id: &str, client_guid: Option<&str>) -> bool {
@@ -178,29 +214,31 @@ fn same_dialog_folder_identity(entry: &DialogFolderMruEntry, app_id: &str, clien
         }
 }
 
-fn read_dialog_folder_mru(path: &Path) -> std::io::Result<Vec<DialogFolderMruEntry>> {
+fn read_dialog_folder_mru(path: &Path) -> std::io::Result<DialogFolderMru> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(DialogFolderMru::default()),
         Err(error) => return Err(error),
     };
     let store: DialogFolderMru = match serde_json::from_slice(&bytes) {
         Ok(store) => store,
-        Err(_) => return Ok(Vec::new()),
+        Err(_) => return Ok(DialogFolderMru::default()),
     };
     if store.version != DIALOG_FOLDER_MRU_VERSION {
-        return Ok(Vec::new());
+        return Ok(DialogFolderMru::default());
     }
-    Ok(store.entries)
+    Ok(store)
 }
 
-fn write_dialog_folder_mru(path: &Path, entries: Vec<DialogFolderMruEntry>) -> std::io::Result<()> {
+fn write_dialog_folder_mru(path: &Path, mut store: DialogFolderMru) -> std::io::Result<()> {
     let parent = path.parent().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "dialog folder MRU path has no parent"))?;
     std::fs::create_dir_all(parent)?;
     let sequence = DIALOG_FOLDER_MRU_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     let temporary = parent.join(format!("dialog-folder-mru-{}-{sequence}.tmp", std::process::id()));
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
-    let store = DialogFolderMru { version: DIALOG_FOLDER_MRU_VERSION, entries };
+    store.version = DIALOG_FOLDER_MRU_VERSION;
+    let excess = store.entries.len().saturating_sub(DIALOG_FOLDER_MRU_LIMIT);
+    store.entries.drain(..excess);
     let result = (|| {
         serde_json::to_writer(&mut file, &store).map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
         file.sync_all()?;
@@ -443,6 +481,35 @@ mod tests {
         assert_eq!(r.folder_label, "");
     }
 
+    /// The DLL lives inside other programs, where a panic ends the program: whatever comes down the pipe (cut short, a wild length,
+    /// bytes that are not JSON, JSON of the wrong shape) is an error, never a panic.
+    #[test]
+    fn garbage_on_the_pipe_is_an_error_not_a_panic() {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for round in 0..2000 {
+            let n = (next() % 64) as usize;
+            let mut bytes: Vec<u8> = (0..n).map(|_| next() as u8).collect();
+            if round % 3 == 0 && bytes.len() >= 4 {
+                // a believable length in front of the garbage
+                let len = (bytes.len() - 4) as u32;
+                bytes[..4].copy_from_slice(&len.to_le_bytes());
+            }
+            let _ = super::read_msg::<Request>(&mut bytes.as_slice());
+            let _ = super::read_msg::<Response>(&mut bytes.as_slice());
+        }
+        let mut wrong_shape = Vec::new();
+        super::write_msg(&mut wrong_shape, &serde_json::json!({ "mode": 7, "paths": "x" })).unwrap();
+        assert!(super::read_msg::<Response>(&mut wrong_shape.as_slice()).is_err());
+        let huge = (u32::MAX).to_le_bytes();
+        assert!(super::read_msg::<Request>(&mut huge.as_slice()).is_err());
+    }
+
     #[test]
     fn round_trip() {
         let r = Request { mode: Mode::Save, title: "Kaydet".into(), filters: vec![Filter { name: "Metin".into(), spec: "*.txt".into() }], filter_index: 1, ..Default::default() };
@@ -589,6 +656,23 @@ mod tests {
         let error = remembered_dialog_folder_at(&path, "app.exe", None).unwrap_err();
         assert_ne!(error.kind(), std::io::ErrorKind::InvalidData);
         std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn imports_existing_app_folders_without_reviving_clear_or_crossing_client_ids() {
+        let path = mru_test_path();
+        let legacy = BTreeMap::from([("one.exe".into(), "first".into()), ("two.exe".into(), "second".into())]);
+        let one = r"C:\Apps\One.exe";
+        let two = r"C:\Apps\Two.exe";
+        clear_dialog_folder_at(&path, one, None).unwrap();
+        import_legacy_dialog_folders_at(&path, &legacy).unwrap();
+        assert_eq!(remembered_dialog_folder_at(&path, one, None).unwrap(), None);
+        assert_eq!(remembered_dialog_folder_at(&path, two, Some("scope")).unwrap(), None);
+        assert_eq!(remembered_dialog_folder_at(&path, two, None).unwrap().as_deref(), Some("second"));
+        clear_dialog_folder_at(&path, two, None).unwrap();
+        import_legacy_dialog_folders_at(&path, &legacy).unwrap();
+        assert_eq!(remembered_dialog_folder_at(&path, two, None).unwrap(), None);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

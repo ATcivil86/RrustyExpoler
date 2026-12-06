@@ -19,11 +19,11 @@
 //! again, and Explorer resets it by itself when it comes back. When the band is given back while there is still no shell, the work
 //! area that was there before is put back ([`WorkAreaKeeper::apply`] with no thickness).
 //!
-//! THE REAL PATH was run on the user's PC on 2026-11-23 (two monitors, no Explorer): set once per monitor, put back at the host's stop.
+//! THE REAL PATH was run on a real PC (two monitors, no Explorer): set once per monitor, put back at the host's stop.
 //! The tests show the rule [`permitted`] that [`SystemSetter`] asks before it calls Windows, and the keeper on a fake.
 
 use super::appcmd::{Shell, shell_now};
-use crate::dock::layout::Rect;
+use crate::dock::layout::{DockEdge, Rect};
 
 /// Who owns the shell window, looked at fresh.
 pub trait ShellState {
@@ -80,7 +80,11 @@ pub struct WorkAreaKeeper {
 /// The arithmetic is shared with the work-area rule of the taskbar hide beside Explorer (`rf_shellguard::tbwork`, which sets the same
 /// rectangle for a monitor whose taskbar we hid): two owners of the work area, one rule for "the monitor less the band".
 pub fn target(monitor: Rect, thickness: i32) -> Rect {
-    let [left, top, right, bottom] = rf_shellguard::tbwork::monitor_less_band([monitor.left, monitor.top, monitor.right, monitor.bottom], thickness);
+    target_on(monitor, thickness, DockEdge::Bottom)
+}
+
+pub fn target_on(monitor: Rect, thickness: i32, edge: DockEdge) -> Rect {
+    let [left, top, right, bottom] = rf_shellguard::tbwork::monitor_less_band_on([monitor.left, monitor.top, monitor.right, monitor.bottom], thickness, edge);
     Rect { left, top, right, bottom }
 }
 
@@ -102,6 +106,10 @@ impl WorkAreaKeeper {
     /// Brings the work area in line: `thickness` Some = the monitor less the band; None = put back what was there. `work`: the work area
     /// of `monitor` now.
     pub fn apply(&mut self, state: &dyn ShellState, setter: &mut dyn WorkAreaSetter, thickness: Option<i32>, monitor: Rect, work: Rect) -> Done {
+        self.apply_on(state, setter, thickness, monitor, work, DockEdge::Bottom)
+    }
+
+    pub fn apply_on(&mut self, state: &dyn ShellState, setter: &mut dyn WorkAreaSetter, thickness: Option<i32>, monitor: Rect, work: Rect, edge: DockEdge) -> Done {
         // lock 1: the shell is looked at now, not remembered
         let shell = state.shell();
         if shell != Shell::Nobody {
@@ -113,11 +121,11 @@ impl WorkAreaKeeper {
         }
         match thickness {
             Some(t) => {
-                let want = target(monitor, t);
+                let want = target_on(monitor, t, edge);
                 if work == want {
                     // Already as wanted. When it is not from this keeper (a host that ran before set it and was restarted: the work
                     // area outlives the process), it is adopted: the band is ours, or the islands would be placed from the shrunken
-                    // area and sit ABOVE their own band (seen on the user's PC after a restart of the dock with no Explorer). What was
+                    // area and sit ABOVE their own band (seen on a real PC after a restart of the dock with no Explorer). What was
                     // there before is not known then; with no shell the whole monitor is what is given back.
                     if self.applied.is_none() {
                         self.applied = Some(want);

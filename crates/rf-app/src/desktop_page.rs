@@ -88,7 +88,7 @@ pub(crate) fn choice_labels() -> Vec<(IconChoice, String)> {
 
 /// The intro at the top of the page.
 pub(crate) fn intro() -> &'static str {
-    t!("Masaüstü, Explorer'ın masaüstünün üstüne rustyfiles'ın çizdiği masaüstüdür: duvar kâğıdınız, simgeleriniz, sürükle-bırak ve menüler. Deneyseldir ve varsayılan olarak kapalıdır.")
+    t!("Masaüstü, Explorer'ın masaüstünün üstüne rustyfiles'ın çizdiği masaüstüdür: duvar kâğıdınız, simgeleriniz, sürükle-bırak ve menüler. Varsayılan olarak kapalıdır.")
 }
 
 /// What is Explorer's (Windows') and what is ours.
@@ -114,9 +114,8 @@ pub(crate) fn entries() -> Vec<Entry> {
         Entry { id, field, section, icon, title, desc, kind, control }
     }
     vec![
-        // The one part of the Dock that has a switch of its own (a user on Windows 10, issue 26: "I use a third-party desktop organizer
-        // software, and RustyFiles's desktop replacement causes a severe conflict with it. Could you please add a toggle"; the owner:
-        // "2. yi dediğin gibi yap"). It writes the part's own value (`dock/parts.rs`): on here means our desktop is NOT drawn.
+        // The one part of the Dock that has a switch of its own (issue 26: a third-party desktop organizer on Windows 10 conflicts with
+        // our desktop replacement). It writes the part's own value (`dock/parts.rs`): on here means our desktop is NOT drawn.
         e(
             "desktop-keep-windows",
             "shell_desktop_cover",
@@ -146,6 +145,17 @@ pub(crate) fn entries() -> Vec<Entry> {
             t!("Masaüstünün duvar kâğıdı yuvarlak köşelerle çizilir; köşelerin arkası siyah kalır. Büyütülmüş bir pencere köşeyi kapatır: etki yalnızca masaüstü görünürken vardır."),
             None,
             Control::Radius(|s| s.desktop_corner_radius, |s, v| s.desktop_corner_radius = v),
+        ),
+        // A request that is taken once: see `Settings::desktop_copy_windows` (the desktop process clears it when it has copied).
+        e(
+            "desktop-copy-windows",
+            "desktop_copy_windows",
+            General,
+            L::Copy,
+            t!("Windows masaüstünün yerleşimini kopyala"),
+            t!("rustyfiles masaüstü bir sonraki açılışında, simgelerin Windows masaüstündeki yerlerini yeniden alır; böylece simgeleriniz karışmaz. Windows'un masaüstü kullanılırken bu anahtarı açıp \"Windows'un kendi masaüstünü kullan\"ı kapatın. Kopyalanınca kendiliğinden kapanır; rustyfiles masaüstündeki mevcut yerleşimin yerini alır."),
+            None,
+            Control::Switch(|s| s.desktop_copy_windows, |s, v| s.desktop_copy_windows = v),
         ),
         e(
             "desktop-icon-this-pc",
@@ -298,7 +308,7 @@ mod tests {
         let g = grouped(&entries());
         assert_eq!(g.iter().map(|(s, _)| *s).collect::<Vec<_>>(), Section::ALL.to_vec());
         let fields = |sec: Section| g.iter().find(|(s, _)| *s == sec).map(|(_, v)| v.iter().map(|e| e.field).collect::<Vec<_>>()).unwrap();
-        assert_eq!(fields(Section::General), ["shell_desktop_cover", "desktop_show_icons", "desktop_corner_radius"]);
+        assert_eq!(fields(Section::General), ["shell_desktop_cover", "desktop_show_icons", "desktop_corner_radius", "desktop_copy_windows"]);
         assert_eq!(
             fields(Section::Icons),
             ["desktop_icon_this_pc", "desktop_icon_user_files", "desktop_icon_network", "desktop_icon_recycle_bin", "desktop_icon_control_panel"]
@@ -380,9 +390,9 @@ mod tests {
 
     #[test]
     fn the_desktop_comes_with_the_dock_unless_windows_own_is_kept_and_every_other_choice_is_a_dropdown() {
-        // one switch: "use Windows' own desktop". Everything else here is the desktop's own choices, saved before the desktop runs
+        // two switches: "use Windows' own desktop" and the one-time request to copy Windows' layout. Everything else here is the desktop's own choices, saved before the desktop runs
         let switches: Vec<Entry> = entries().into_iter().filter(|e| matches!(e.control, Control::Switch(..))).collect();
-        assert_eq!(switches.iter().map(|e| e.field).collect::<Vec<_>>(), ["shell_desktop_cover"]);
+        assert_eq!(switches.iter().map(|e| e.field).collect::<Vec<_>>(), ["shell_desktop_cover", "desktop_copy_windows"]);
         assert_eq!(entries()[0].field, "shell_desktop_cover", "first on the page: it decides whether the rest does anything");
         // the desktop runs with the dock and stops with it
         let on = Settings { dock_enabled: true, ..Default::default() };

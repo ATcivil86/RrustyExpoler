@@ -160,6 +160,17 @@ impl Palette {
         }
     }
 
+    /// The shade of every other row with Settings → "Alternating row colors": a faint wash of the text color, so it shows on any
+    /// theme, light, dark or the user's own.
+    pub fn stripe(&self) -> Hsla {
+        Hsla { a: if self.dark { 0.035 } else { 0.03 }, ..self.text }
+    }
+
+    /// `hover` over a striped row: the same step darker (or lighter) than the stripe as `hover` is over a plain row.
+    pub fn stripe_hover(&self) -> Hsla {
+        Hsla { a: self.hover.a + self.stripe().a, ..self.hover }
+    }
+
     pub fn for_window(window: &Window) -> Self {
         let mut p = match crate::settings::theme_override() {
             crate::settings::ThemePref::Light => Self::light(),
@@ -171,6 +182,10 @@ impl Palette {
             },
         };
         let explorer_look = crate::settings::windows_file_explorer_theme();
+        // with Explorer's measures, its black text (the classic File Explorer draws names in black, not 1A1A1A)
+        if explorer_look && !p.dark && crate::settings::explorer_metrics() {
+            p.text = hex(0x000000);
+        }
         if explorer_look && !p.dark {
             let material = light_explorer_uses_material();
             apply_explorer_light(&mut p, window.is_window_active(), material);
@@ -190,12 +205,12 @@ impl Palette {
         p.liquid = crate::glass::liquid(hwnd);
         if crate::glass::shown(hwnd) {
             // Over the glass the two washes are the veil: Mica is already a quiet, nearly opaque tone, the glass is the live screen.
-            // At the strength made for Mica they hid two thirds of it in the dark theme (the user: too black), so the default is half
+            // At the strength made for Mica they hid two thirds of it in the dark theme (too black), so the default is half
             // of that; the HyperGlass "surface wash" setting moves it either way.
             (p.window_bg.a, p.content_bg.a) = glass_washes(p.dark, crate::settings::hg_surface());
+            p.sidebar_bg.a = 0.0;
             if explorer_look {
                 p.titlebar_bg.a = 0.0;
-                p.sidebar_bg.a = 0.0;
                 p.address_bg = Hsla { a: glass_bar_wash(crate::settings::hg_surface()), ..p.card_bg };
                 p.toolbar_bg = Hsla { a: glass_bar_wash(crate::settings::hg_surface()), ..p.card_bg };
             }
@@ -207,8 +222,7 @@ impl Palette {
 
 impl Palette {
     /// The palette of a window that is MATTE whatever material the user chose: its own plain colour as the window's surface, the
-    /// one the "Solid" material has. For the Open / Save window (the user, with a picture of it over a busy desktop: "aç
-    /// penceresinde ... arkaplanı da mat"): it opens over another program's window, and a see-through material showed that program
+    /// one the "Solid" material has. For the Open / Save window: it opens over another program's window, and a see-through material showed that program
     /// and the desktop through the file list.
     pub fn matte(mut self) -> Self {
         self.window_bg = if self.dark { hex(0x202020) } else { hex(0xF3F3F3) };
@@ -259,6 +273,30 @@ pub fn window_material(wanted: WindowBackgroundAppearance) -> WindowBackgroundAp
     }
 }
 
+/// [`window_material`] for a window other than the main one (Properties, Downloads, DirectLook): an opaque one with "ClearType text"
+/// while the material is Solid, so that GPUI draws its text with ClearType. These windows paint their own ground in Solid anyway.
+pub fn cleartype_material(wanted: WindowBackgroundAppearance) -> WindowBackgroundAppearance {
+    if cleartype_solid() { WindowBackgroundAppearance::Opaque } else { window_material(wanted) }
+}
+
+/// Whether [`cleartype_material`] makes windows opaque now.
+pub fn cleartype_solid() -> bool {
+    crate::settings::solid_cleartype() && crate::settings::solid_backdrop()
+}
+
+/// Whether the Black (OLED) theme is chosen: its non-glass popups are opaque and pure black instead of Acrylic or grey.
+pub fn black_popups() -> bool {
+    crate::settings::theme_override() == crate::settings::ThemePref::Black
+}
+
+/// What an opaque popup paints behind its content: the colour Windows 11 uses for a flyout without transparency.
+pub fn cleartype_popup_fill(p: &Palette) -> Option<Hsla> {
+    if black_popups() {
+        return Some(p.window_bg);
+    }
+    cleartype_solid().then(|| if p.dark { hex(0x2C2C2C) } else { hex(0xF9F9F9) })
+}
+
 /// [`window_material`] for a MAIN window: on a Windows without materials it may still have Acrylic, the old blur behind it, when that
 /// is the chosen material (`settings::main_window_only`, issue 78). Popups never ask this.
 pub fn main_window_material(wanted: WindowBackgroundAppearance) -> WindowBackgroundAppearance {
@@ -271,13 +309,28 @@ pub fn main_window_material(wanted: WindowBackgroundAppearance) -> WindowBackgro
 /// The material of a popup (a menu, a flyout, a drop-down list): real glass when it was opened from a window that shows glass,
 /// else Windows' Acrylic, else none (and then [`popup_fill`] is its surface).
 pub fn popup_material(liquid: bool) -> WindowBackgroundAppearance {
+    if !liquid && black_popups() {
+        return WindowBackgroundAppearance::Opaque;
+    }
     if liquid { WindowBackgroundAppearance::Transparent } else { window_material(WindowBackgroundAppearance::Blurred) }
 }
 
 /// What a popup paints behind its content on a Windows that gives it no Acrylic: the plain colour Windows 11 itself uses for a
 /// flyout without transparency. `None` where the Acrylic is the surface and the popup paints nothing.
 pub fn popup_fill(p: &Palette) -> Option<Hsla> {
-    (!crate::settings::materials_available()).then(|| if p.dark { hex(0x2C2C2C) } else { hex(0xF9F9F9) })
+    if black_popups() {
+        return Some(p.window_bg);
+    }
+    if !crate::settings::materials_available() {
+        return Some(if p.dark { hex(0x2C2C2C) } else { hex(0xF9F9F9) });
+    }
+    // Light: Windows' own light menus put a dense near-white layer over their Acrylic (luminosity ~0.85). The bare system Acrylic is
+    // thin in light, so a menu over dark windows or a dark wallpaper came out grey and darker than the app (user, 2026-12-03).
+    (!p.dark).then(|| {
+        let mut c = hex(0xF9F9F9);
+        c.a = 0.8;
+        c
+    })
 }
 
 /// The alpha of `window_bg` and `content_bg` over a window that shows glass, for the surface value (0..=100) of the HyperGlass
@@ -316,8 +369,10 @@ pub fn kind_color(cat: crate::icons::Category, dark: bool) -> Hsla {
         Document => 0x0A84FF,
         Spreadsheet => 0x30D158,
         Pdf => 0xFF453A,
-        Executable => 0x8E8E93,
-        Text => 0x8E8E93,
+        // (discussion 1218: in System32 every row was the same grey; a program and a text file get a colour of their own, and only
+        // what has no kind stays grey. Indigo is a hue no other kind uses; the slate blue of text stays calm, as text files are many)
+        Executable => 0x5E5CE6,
+        Text => 0x7D8FB3,
         Other => 0x8E8E93,
     };
     let mut h = hex(c);
@@ -334,8 +389,7 @@ pub fn selection_pill(p: &Palette) -> Div {
 }
 
 /// The pill of a selected row whose neighbour above or below is selected too: it reaches nearly to that edge with a square end, so
-/// that a run of selected rows reads as ONE line cut between its rows, each row still counted by its own piece. The user,
-/// 2026-11-20: "ortadakiler birleşik gibi mi olsa ... hem bir görünür hem de sayılabilir çizgiler ile"; 2026-11-27: the gaps should
+/// that a run of selected rows reads as ONE line cut between its rows, each row still counted by its own piece. The gaps should
 /// look cut, not like separate lines (they were rounded pills 4 px apart).
 pub fn selection_pill_joined(p: &Palette, above: bool, below: bool) -> Div {
     let (top, bottom) = pill_insets(above, below);
@@ -377,10 +431,20 @@ pub fn address_row_h(explorer: bool) -> f32 {
     }
 }
 
-/// The command bar's row (`explorer`: as in [`address_row_h`]).
+/// The height of the command bar's buttons: 32, or 28 in a bar of 36 (Settings › "Command bar height").
+pub fn command_button_px() -> f32 {
+    if crate::settings::command_bar_height() == 36 { 28. } else { 32. }
+}
+
+/// The command bar's row (`explorer`: as in [`address_row_h`]), unless Settings › "Command bar height" sets it. In the Explorer
+/// look its 32 px buttons have 8 px above and below (it was 58, 13 px a side, more room than the buttons need).
 pub fn command_bar_h(explorer: bool) -> f32 {
+    // Settings › "Command bar height" (issue 693)
+    if let h @ 1.. = crate::settings::command_bar_height() {
+        return f32::from(h);
+    }
     if explorer {
-        58.
+        48.
     } else if crate::settings::compact_window() {
         38.
     } else {

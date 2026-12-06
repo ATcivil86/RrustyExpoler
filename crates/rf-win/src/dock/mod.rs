@@ -75,7 +75,7 @@
 
 pub mod appmenu;
 pub mod attention;
-mod appbar_position;
+pub mod badges;
 pub mod band;
 pub mod calendar;
 pub mod clock;

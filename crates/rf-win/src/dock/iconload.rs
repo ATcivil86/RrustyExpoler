@@ -270,7 +270,17 @@ pub fn program_frames(p: &Path, index: i32) -> Option<Vec<FrameInfo>> {
 /// Whether a program's file carries an icon of its own. A small launcher may have none: the shell then quietly answers with its
 /// generic document picture instead of failing, so the caller has to choose a better source itself.
 pub fn has_own_icon(p: &Path) -> bool {
+    // a picture file is an icon of its own (issue 785: a pin's custom .ico has no icon RESOURCES, was taken for a file without an
+    // icon, and gave way to the running window's while the app ran)
+    if is_picture_file(p) {
+        return p.is_file();
+    }
     program_frames(p, 0).is_some_and(|f| !f.is_empty())
+}
+
+/// Whether `p` names a picture (an `.ico`, `.png`, ...) rather than a program or a shortcut: an icon somebody chose for a pin.
+pub fn is_picture_file(p: &Path) -> bool {
+    p.extension().is_some_and(|e| ["ico", "png", "bmp", "jpg", "jpeg", "gif", "webp"].iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// What the remembered answer belongs to: the file and the time it was last changed, so an updated launcher is probed again.
@@ -449,6 +459,28 @@ pub fn package_logo(aumid: &str, need: u32) -> Option<PackageLogo> {
         left.retain(|&i| i != pick);
     }
     None
+}
+
+/// The transparent ("unplated") form of the logo file `relative` (`Assets/PaintAppList.png`) of package family `family`, `px` x `px`.
+/// The shell's "Open with" menu draws a packaged app on its coloured plate (issue 1198). `None` when the package has no unplated
+/// form of that file, or its files cannot be read.
+pub fn package_unplated_file(family: &str, relative: &str, px: u32) -> Option<Bgra> {
+    let dir = package_dir(family)?;
+    let (folder, stem, ext) = iconpick::split_logo_path(relative)?;
+    let assets = if folder.is_empty() { dir } else { dir.join(folder.replace('/', "\\")) };
+    // (44: the app-list logo's plain size. Only a `scale-` name uses it, and the unplated files are named by `targetsize-`.)
+    let files: Vec<(PathBuf, AssetVariant)> = std::fs::read_dir(&assets)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let v = iconpick::parse_asset(&e.file_name().to_string_lossy(), &stem, &ext, 44)?;
+            v.unplated.then(|| (e.path(), v))
+        })
+        .collect();
+    let variants: Vec<AssetVariant> = files.iter().map(|(_, v)| v.clone()).collect();
+    let (path, _) = &files[iconpick::choose_asset(&variants, px)?];
+    let img = image::load_from_memory_with_format(&std::fs::read(path).ok()?, image::ImageFormat::Png).ok()?;
+    Some(super::resample::square(&rgba_to_bgra(img.to_rgba8()), px))
 }
 
 #[cfg(test)]

@@ -29,8 +29,30 @@ pub struct Share {
     pub remark: String,
 }
 
-/// Disk shares of `server` (hidden `$` and admin shares excluded).
+/// Disk shares of `server` (hidden `$` and admin shares excluded). A server that refuses the list to a stranger (a Synology NAS
+/// without a session yet) gets one: a connection to its `IPC$` with the credentials Windows keeps for it, or Windows' own sign-in
+/// window when it has none, and the list is asked for again. Discussion 737: `\\synology` failed until a share of it had been
+/// opened, which made the session; File Explorer connects first the same way.
 pub fn shares(server: &str) -> std::io::Result<Vec<Share>> {
+    match list_shares(server) {
+        Err(e) if connect_ipc(server) => list_shares(server).map_err(|_| e),
+        r => r,
+    }
+}
+
+/// A connection to `\\server\IPC$` (temporary, not remembered), asking for credentials only when Windows has none that work.
+fn connect_ipc(server: &str) -> bool {
+    use windows::Win32::NetworkManagement::WNet::{CONNECT_INTERACTIVE, CONNECT_TEMPORARY, NETRESOURCEW, RESOURCETYPE_ANY, WNetAddConnection2W};
+    let mut remote = wide(format!(r"\\{server}\IPC$"));
+    let res = NETRESOURCEW { dwType: RESOURCETYPE_ANY, lpRemoteName: windows::core::PWSTR(remote.as_mut_ptr()), ..Default::default() };
+    let rc = unsafe { WNetAddConnection2W(&res, PCWSTR::null(), PCWSTR::null(), CONNECT_TEMPORARY | CONNECT_INTERACTIVE) };
+    if rc.0 != 0 {
+        log::info!("shares: connecting to {server} failed ({})", rc.0);
+    }
+    rc.0 == 0
+}
+
+fn list_shares(server: &str) -> std::io::Result<Vec<Share>> {
     let w = wide(format!(r"\\{server}"));
     let mut out = Vec::new();
     let mut resume: u32 = 0;
@@ -90,6 +112,45 @@ pub fn network_shortcuts() -> Vec<(String, PathBuf)> {
         .collect();
     out.sort_by(|a, b| rf_core::sort::natural_cmp(&a.0, &b.0));
     out
+}
+
+/// The network drives the user mapped to come back at every sign-in (`HKCU\Network\<letter>`) that are not connected now, connected
+/// again with what Windows remembers for them (no window is shown: a drive whose server is away just stays away). Each letter with
+/// the answer (0: connected). Blocks while a server is slow: call off the UI thread.
+///
+/// WHY (issue 751: with rustyfiles as the Windows shell, a VMware shared folder mapped as Z: was missing and its "network location"
+/// led nowhere). Explorer connects them again at every sign-in ("Restoring network connections"); with rustyfiles as the shell,
+/// Explorer does not start, so nothing did.
+pub fn restore_remembered_drives() -> Vec<(char, u32)> {
+    // (in mpr.dll but not in the SDK's import library: looked up at run time)
+    type Restore = unsafe extern "system" fn(*mut std::ffi::c_void, *const u16, i32) -> u32;
+    let restore: Option<Restore> = unsafe {
+        windows::Win32::System::LibraryLoader::LoadLibraryW(windows::core::w!("mpr.dll"))
+            .ok()
+            .and_then(|m| windows::Win32::System::LibraryLoader::GetProcAddress(m, windows::core::s!("WNetRestoreSingleConnectionW")))
+            .map(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, Restore>(f))
+    };
+    let Some(restore) = restore else { return Vec::new() };
+    let remembered: Vec<char> = windows_registry::CURRENT_USER
+        .open("Network")
+        .and_then(|k| k.keys().map(|it| it.filter_map(|n| drive_letter_key(&n)).collect()))
+        .unwrap_or_default();
+    let present = unsafe { windows::Win32::Storage::FileSystem::GetLogicalDrives() };
+    remembered
+        .into_iter()
+        .filter(|l| present & (1 << (*l as u32 - 'A' as u32)) == 0)
+        .map(|l| {
+            let device = wide(format!("{l}:"));
+            (l, unsafe { restore(std::ptr::null_mut(), device.as_ptr(), 0) })
+        })
+        .collect()
+}
+
+/// A key under `HKCU\Network` is a drive letter (`Z`); anything else is not a mapped drive.
+fn drive_letter_key(name: &str) -> Option<char> {
+    let mut chars = name.chars();
+    let c = chars.next()?.to_ascii_uppercase();
+    (chars.next().is_none() && c.is_ascii_uppercase()).then_some(c)
 }
 
 #[cfg(test)]
@@ -163,4 +224,25 @@ pub fn lan_link() -> Option<(LinkType, u32)> {
     };
     let bps = row.TransmitLinkSpeed;
     (bps != u64::MAX && bps >= 1_000_000).then(|| (kind, (bps / 1_000_000).min(u64::from(u32::MAX)) as u32))
+}
+
+#[cfg(test)]
+mod remembered_tests {
+    #[test]
+    fn only_a_single_letter_key_is_a_mapped_drive() {
+        assert_eq!(super::drive_letter_key("Z"), Some('Z'));
+        assert_eq!(super::drive_letter_key("z"), Some('Z'));
+        assert_eq!(super::drive_letter_key("ZZ"), None);
+        assert_eq!(super::drive_letter_key(""), None);
+        assert_eq!(super::drive_letter_key("1"), None);
+    }
+
+    /// Reads the user's real list and connects nothing that is already there (here: none or all present). Never panics.
+    #[test]
+    fn restoring_with_nothing_missing_does_nothing() {
+        let present = unsafe { windows::Win32::Storage::FileSystem::GetLogicalDrives() };
+        for (l, _) in super::restore_remembered_drives() {
+            assert_eq!(present & (1 << (l as u32 - 'A' as u32)), 0, "{l}: was there already and was asked again");
+        }
+    }
 }

@@ -429,7 +429,7 @@ fn after_change(cx: &mut App) {
             // the host went away under an open panel
             super::panel::close(CloseCause::LayoutChanged, cx);
         } else {
-            super::panel::relayout_sized(super::panel::OVERFLOW, overflow_size_on(host::active(cx), cx), cx);
+            super::panel::relayout_sized(super::panel::OVERFLOW, overflow_size_on(open_mon, cx), cx);
         }
     }
     report_rects(cx);
@@ -453,8 +453,8 @@ fn sync_monitor_layouts(cx: &mut App) {
         let Some((monitor_scale, work)) = host::monitor_work_on(mon, cx) else { continue };
         let scale = monitor_scale.max(0.01);
         let unit = current_dock_unit(scale, host::size_on(mon, cx));
-        let glass_width = host::current_glass_rect_on(mon, Kind::Right, cx).map_or(0.0, |glass| glass.width() as f32 / scale);
-        layouts.insert(mon, monitor_layout_for(&ordered, &hidden, work.width() as f32, work.height() as f32, scale, unit, glass_width * scale));
+        let glass_width = host::current_glass_rect_on(mon, Kind::Right, cx).map_or(0.0, |glass| glass.width() as f32);
+        layouts.insert(mon, monitor_layout_for(&ordered, &hidden, work.width() as f32, work.height() as f32, scale, unit, glass_width, host::dock_edge(cx)));
     }
     layouts.entry(host::MonId::HOME).or_insert_with(|| MonitorLayout {
         lay: ts::layout(&ordered, &hidden, fallback_limit),
@@ -481,10 +481,12 @@ fn monitor_layout_for(
     scale: f32,
     unit: f32,
     glass_width: f32,
+    edge: rf_win::dock::layout::DockEdge,
 ) -> MonitorLayout {
     let scale = scale.max(0.01);
     let unit = unit.max(0.01);
-    let strip_limit = ts::strip_limit(work_width / unit);
+    let length = if edge == rf_win::dock::layout::DockEdge::Right { work_height } else { work_width };
+    let strip_limit = ts::strip_limit(length / unit);
     let limits = ts::OvfLimits::for_work(work_width / scale, work_height / scale).at_least(glass_width / scale);
     MonitorLayout { lay: ts::layout(ordered, hidden, strip_limit), strip_limit, limits, scale, unit }
 }
@@ -591,24 +593,15 @@ fn source_rect_on(mon: host::MonId, src: Source, cx: &App) -> Option<Rect> {
     let st = cx.try_global::<TrayState>()?;
     let layout = monitor_layout(st, mon)?;
     let (glass, _) = glass_and_unit_on(mon, cx)?;
-    match src {
-        Source::Strip(j) => (j < layout.lay.visible.len()).then(|| ts::cell_rect(glass, layout.unit, j)),
-        Source::Chevron => layout.lay.chevron.then(|| ts::chevron_rect(glass, layout.unit, layout.lay.visible.len())),
-        Source::Overflow(k) => {
-            // the overflow panel is a window of its own: its cells are in the monitor's scale, not the dock's size
-            if super::panel::overflow_monitor(cx) != Some(mon) {
-                return None;
-            }
-            let panel = overflow_rect(cx)?;
-            source_rect_in(layout, src, glass, Some(panel))
-        }
-    }
+    let panel = (super::panel::overflow_monitor(cx) == Some(mon)).then(|| overflow_rect(cx)).flatten();
+    source_rect_in(layout, src, glass, panel, host::dock_edge(cx))
 }
 
-fn source_rect_in(layout: &MonitorLayout, src: Source, glass: Rect, panel: Option<Rect>) -> Option<Rect> {
+fn source_rect_in(layout: &MonitorLayout, src: Source, glass: Rect, panel: Option<Rect>, edge: rf_win::dock::layout::DockEdge) -> Option<Rect> {
+    let axes = |r| rf_win::dock::layout::edge_axes(r, edge);
     match src {
-        Source::Strip(j) => (j < layout.lay.visible.len()).then(|| ts::cell_rect(glass, layout.unit, j)),
-        Source::Chevron => layout.lay.chevron.then(|| ts::chevron_rect(glass, layout.unit, layout.lay.visible.len())),
+        Source::Strip(j) => (j < layout.lay.visible.len()).then(|| axes(ts::cell_rect(axes(glass), layout.unit, j))),
+        Source::Chevron => layout.lay.chevron.then(|| axes(ts::chevron_rect(axes(glass), layout.unit, layout.lay.visible.len()))),
         Source::Overflow(k) => {
             let panel = panel?;
             let count = layout.lay.overflow.len();
@@ -660,7 +653,7 @@ pub fn report_rects(cx: &App) {
         let mon = super::panel::overflow_monitor(cx)?;
         monitor_layout(st, mon).map(|layout| (mon, layout, panel))
     });
-    let rects = reported_rects(snap, home, glass, unit, open_panel);
+    let rects = reported_rects(snap, home, glass, unit, open_panel, host::dock_edge(cx));
     if SENT.with(|s| s.borrow_mut().changed(&rects)) {
         tray_source::report_icon_rects(&rects);
     }
@@ -672,11 +665,14 @@ fn reported_rects(
     glass: Rect,
     unit: f32,
     open_panel: Option<(host::MonId, &MonitorLayout, Rect)>,
+    edge: rf_win::dock::layout::DockEdge,
 ) -> Vec<(IconKey, Rect)> {
-    let chevron = ts::chevron_rect(glass, unit, home.lay.visible.len());
+    let axes = |r| rf_win::dock::layout::edge_axes(r, edge);
+    let logical = axes(glass);
+    let chevron = axes(ts::chevron_rect(logical, unit, home.lay.visible.len()));
     let mut icon_rects = HashMap::with_capacity(snap.icons.len());
     for (j, &i) in home.lay.visible.iter().enumerate() {
-        icon_rects.insert(i, ts::cell_rect(glass, unit, j));
+        icon_rects.insert(i, axes(ts::cell_rect(logical, unit, j)));
     }
     for &i in &home.lay.overflow {
         icon_rects.insert(i, chevron);
@@ -685,7 +681,7 @@ fn reported_rects(
         && mon.is_home()
     {
         for (k, &i) in layout.lay.overflow.iter().enumerate() {
-            if let Some(rect) = source_rect_in(layout, Source::Overflow(k), glass, Some(panel)) {
+            if let Some(rect) = source_rect_in(layout, Source::Overflow(k), glass, Some(panel), edge) {
                 icon_rects.insert(i, rect);
             }
         }
@@ -734,7 +730,11 @@ pub fn wire(mon: host::MonId, cell: Stateful<Div>, src: Source) -> Stateful<Div>
     let mon2 = mon;
     cell.on_hover(move |on: &bool, _, cx| hover_on(mon2, src, *on, cx))
         .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, _, cx| press_on(mon2, src, PointerButton::Left, e.click_count, cx))
-        .on_mouse_down(MouseButton::Right, move |e: &MouseDownEvent, _, cx| press_on(mon2, src, PointerButton::Right, e.click_count, cx))
+        .on_mouse_down(MouseButton::Right, move |e: &MouseDownEvent, _, cx| {
+            if src != Source::Chevron && !e.modifiers.shift {
+                press_on(mon2, src, PointerButton::Right, e.click_count, cx);
+            }
+        })
         .on_mouse_down(MouseButton::Middle, move |e: &MouseDownEvent, _, cx| press_on(mon2, src, PointerButton::Middle, e.click_count, cx))
 }
 
@@ -759,7 +759,8 @@ pub fn strip_element_on(mon: host::MonId, pal: Palette, cx: &App) -> Option<AnyE
     let n = monitor.lay.visible.len();
     let dragging = st.drag.as_ref().filter(|d| d.source_mon == mon).map(|d| d.key);
     let target = st.drag.as_ref().filter(|d| d.target_mon == mon).map(|d| d.target);
-    let mut row = div().id("tray-strip").relative().flex_shrink_0().w(px(monitor.lay.block_width() * k)).h(px(ts::strip_h() * k));
+    let vertical = host::vertical(cx);
+    let mut row = div().id("tray-strip").relative().flex_shrink_0().when(!vertical, |d| d.w(px(monitor.lay.block_width() * k)).h(px(ts::strip_h() * k))).when(vertical, |d| d.h(px(monitor.lay.block_width() * k)).w(px(ts::strip_h() * k)));
     let scale = monitor.scale;
     for (j, &i) in monitor.lay.visible.iter().enumerate() {
         let key = st.icons()[i].key;
@@ -769,10 +770,8 @@ pub fn strip_element_on(mon: host::MonId, pal: Palette, cx: &App) -> Option<AnyE
         let cell = div()
             .id(("tray-cell", j))
             .absolute()
-            .left(px(bx * k))
-            .top(px(by * k))
-            .w(px(bw * k))
-            .h(px(bh * k))
+            .when(!vertical, |d| d.left(px(bx * k)).top(px(by * k)).w(px(bw * k)).h(px(bh * k)))
+            .when(vertical, |d| d.top(px(bx * k)).left(px(by * k)).h(px(bw * k)).w(px(bh * k)))
             .flex()
             .items_center()
             .justify_center()
@@ -791,17 +790,15 @@ pub fn strip_element_on(mon: host::MonId, pal: Palette, cx: &App) -> Option<AnyE
         // (at the cell it goes before; after the last cell, at that cell's right edge)
         let [bx, by, bw, bh] = if drop_at < n { ts::cell_box(drop_at) } else { n.checked_sub(1).map(ts::cell_box).map_or([0.0, 0.0, 0.0, ts::CELL], |b| [b[0] + b[2], b[1], 0.0, b[3]]) };
         let _ = bw;
-        row = row.child(div().absolute().left(px(bx * k - 1.0)).top(px((by + 2.) * k)).w(px(2.)).h(px((bh - 4.) * k)).rounded_full().bg(ring));
+        row = row.child(div().absolute().when(!vertical, |d| d.left(px(bx * k - 1.0)).top(px((by + 2.) * k)).w(px(2.)).h(px((bh - 4.) * k))).when(vertical, |d| d.top(px(bx * k - 1.0)).left(px((by + 2.) * k)).h(px(2.)).w(px((bh - 4.) * k))).rounded_full().bg(ring));
     }
     let chevron_hot = (dragging.is_none() && st.hover == Some((mon, Source::Chevron))) || target == Some(DropTarget::Chevron);
     let chevron_cursor = st.kb.as_ref().is_some_and(|k| k.mon == mon && k.cursor == n);
     let chevron = div()
         .id("tray-chevron")
         .absolute()
-        .left(px(ts::chevron_x(n) * k))
-        .top(px((ts::strip_h() - ts::CELL) / 2.0 * k))
-        .w(px(ts::CHEVRON_W * k))
-        .h(px(ts::CELL * k))
+        .when(!vertical, |d| d.left(px(ts::chevron_x(n) * k)).top(px((ts::strip_h() - ts::CELL) / 2.0 * k)).w(px(ts::CHEVRON_W * k)).h(px(ts::CELL * k)))
+        .when(vertical, |d| d.top(px(ts::chevron_x(n) * k)).left(px((ts::strip_h() - ts::CELL) / 2.0 * k)).h(px(ts::CHEVRON_W * k)).w(px(ts::CELL * k)))
         .flex()
         .items_center()
         .justify_center()
@@ -816,11 +813,11 @@ pub fn strip_element_on(mon: host::MonId, pal: Palette, cx: &App) -> Option<AnyE
     Some(
         div()
             .flex()
-            .flex_row()
+            .when(!vertical, |d| d.flex_row()).when(vertical, |d| d.flex_col())
             .items_center()
             .flex_shrink_0()
             .child(row)
-            .child(div().mx(px(ts::SEP_GAP * k)).w(px(ts::SEP_W * k)).h(px(super::plan::RIGHT_SEP_HEIGHT * k)).bg(pal.separator().hsla()))
+            .child(div().when(!vertical, |d| d.mx(px(ts::SEP_GAP * k)).w(px(ts::SEP_W * k)).h(px(super::plan::RIGHT_SEP_HEIGHT * k))).when(vertical, |d| d.my(px(ts::SEP_GAP * k)).h(px(ts::SEP_W * k)).w(px(super::plan::RIGHT_SEP_HEIGHT * k))).bg(pal.separator().hsla()))
             .into_any_element(),
     )
 }
@@ -1086,7 +1083,19 @@ fn drop_target_at(cursor: (i32, i32), cx: &App) -> Option<(host::MonId, DropTarg
     let layout = monitor_layout(st, mon)?;
     let (glass, unit) = glass_and_unit_on(mon, cx)?;
     let overflow = (super::panel::overflow_monitor(cx) == Some(mon)).then(|| overflow_rect(cx)).flatten();
-    Some((mon, ts::drop_target(&Geometry { glass, scale: unit, visible: layout.lay.visible.len(), chevron: layout.lay.chevron, overflow }, cursor)))
+    let edge = host::dock_edge(cx);
+    let mut geometry = Geometry { glass, scale: unit, visible: layout.lay.visible.len(), chevron: layout.lay.chevron, overflow };
+    let mut point = cursor;
+    if edge == rf_win::dock::layout::DockEdge::Right {
+        if overflow.is_some_and(|panel| panel.contains(cursor.0, cursor.1)) {
+            geometry.glass = Rect::new(0, 0, 0, 0);
+        } else {
+            geometry.glass = rf_win::dock::layout::edge_axes(glass, edge);
+            geometry.overflow = None;
+            point = (cursor.1, cursor.0);
+        }
+    }
+    Some((mon, ts::drop_target(&geometry, point)))
 }
 
 /// A dragged icon was let go on `target`: the order changes (and is written) when that moves something.
@@ -1117,7 +1126,7 @@ fn finish_click(ps: &PressState, cursor: (i32, i32), cx: &mut App) {
     let kind = ts::pointer_click(ps.press.button, ps.press.count);
     deliver(icon, kind, cursor, cx);
     // What was chosen in the panel puts the panel away. A right click is not a choice yet: it asks the program for its menu, and the
-    // panel stays up while that menu is (the user: "bir ikona sağ tıklayınca ikon tepsisi kapanıyor").
+    // panel stays up while that menu is.
     if matches!(ps.source, Source::Overflow(_)) {
         if ts::asks_for_menu(kind) {
             super::panel::hold_for_menu(cx);
@@ -1318,6 +1327,7 @@ pub fn key_down(ev: &KeyDownEvent, cx: &mut App) -> bool {
 #[cfg(test)]
 mod tests {
     // (not `super::*`: that would bring in the toolkit's own `test` attribute, which shadows the standard one)
+    use rf_win::dock::layout::{DockEdge, edge_axes};
     use super::{
         Arrangement, Arc, Dest, Drag, DropTarget, HashMap, IconKey, Instant, Keyboard, Layout, MonitorLayout, Mutex, Source, StableId,
         TrayOrder, TrayState, current_dock_unit, monitor_layout_for, reported_rects, rules, should_close_overflow, source_rect_in,
@@ -1490,23 +1500,29 @@ mod tests {
     fn two_monitor_layouts_keep_capacity_and_rectangles_on_their_own_scale_and_origin() {
         let ordered: Vec<usize> = (0..64).collect();
         let hidden = vec![false; ordered.len()];
-        let primary = monitor_layout_for(&ordered, &hidden, 1920.0, 1080.0, 1.0, 1.0, 500.0);
-        let secondary = monitor_layout_for(&ordered, &hidden, 1280.0, 2160.0, 2.0, 2.0, 600.0);
+        let primary = monitor_layout_for(&ordered, &hidden, 1920.0, 1080.0, 1.0, 1.0, 500.0, DockEdge::Bottom);
+        let secondary = monitor_layout_for(&ordered, &hidden, 1280.0, 2160.0, 2.0, 2.0, 600.0, DockEdge::Bottom);
         assert!((current_dock_unit(2.0, 0.8) - 1.6).abs() < 0.0001);
         assert!(primary.lay.visible.len() > secondary.lay.visible.len());
         assert!(secondary.lay.overflow.len() > primary.lay.overflow.len());
 
         let primary_glass = super::Rect::from_xywh(500, 900, 800, 96);
         let secondary_glass = super::Rect::from_xywh(-1280, 1800, 600, 120);
-        let primary_cell = source_rect_in(&primary, Source::Strip(0), primary_glass, None).unwrap();
-        let secondary_cell = source_rect_in(&secondary, Source::Strip(0), secondary_glass, None).unwrap();
+        let primary_cell = source_rect_in(&primary, Source::Strip(0), primary_glass, None, DockEdge::Bottom).unwrap();
+        let secondary_cell = source_rect_in(&secondary, Source::Strip(0), secondary_glass, None, DockEdge::Bottom).unwrap();
         assert!(primary_cell.left >= 0);
         assert!(secondary_cell.left < 0);
         assert!(secondary_cell.width() > primary_cell.width());
+        let vertical_glass = edge_axes(secondary_glass, DockEdge::Right);
+        let vertical_cell = source_rect_in(&secondary, Source::Strip(0), vertical_glass, None, DockEdge::Right).unwrap();
+        assert_eq!(vertical_cell, edge_axes(secondary_cell, DockEdge::Right));
+        let vertical = monitor_layout_for(&ordered, &hidden, 1280.0, 2160.0, 2.0, 2.0, 600.0, DockEdge::Right);
+        assert!(vertical.strip_limit > secondary.strip_limit);
 
         let secondary_panel = super::Rect::from_xywh(-1200, 1200, 600, 500);
-        let secondary_overflow = source_rect_in(&secondary, Source::Overflow(0), secondary_glass, Some(secondary_panel)).unwrap();
+        let secondary_overflow = source_rect_in(&secondary, Source::Overflow(0), secondary_glass, Some(secondary_panel), DockEdge::Bottom).unwrap();
         assert!(secondary_overflow.left < 0);
+        assert_eq!(source_rect_in(&secondary, Source::Overflow(0), vertical_glass, Some(secondary_panel), DockEdge::Right), Some(secondary_overflow));
         assert_eq!(secondary_overflow.width(), rf_win::dock::layout::px(ts::OVF_CELL, secondary.scale));
     }
 
@@ -1523,15 +1539,15 @@ mod tests {
         }
         let ordered: Vec<usize> = (0..snap.icons.len()).collect();
         let hidden = vec![false; ordered.len()];
-        let home = monitor_layout_for(&ordered, &hidden, 480.0, 800.0, 1.0, 1.0, 300.0);
-        let secondary = monitor_layout_for(&ordered, &hidden, 1280.0, 2160.0, 2.0, 2.0, 600.0);
+        let home = monitor_layout_for(&ordered, &hidden, 480.0, 800.0, 1.0, 1.0, 300.0, DockEdge::Bottom);
+        let secondary = monitor_layout_for(&ordered, &hidden, 1280.0, 2160.0, 2.0, 2.0, 600.0, DockEdge::Bottom);
         let home_glass = super::Rect::from_xywh(100, 700, 300, 80);
         let home_panel = super::Rect::from_xywh(120, 300, 300, 360);
         let secondary_panel = super::Rect::from_xywh(-1200, 1000, 600, 600);
         let icon_index = 31;
         let home_chevron = ts::chevron_rect(home_glass, home.unit, home.lay.visible.len());
 
-        let secondary_open = reported_rects(&snap, &home, home_glass, home.unit, Some((super::host::MonId(1), &secondary, secondary_panel)));
+        let secondary_open = reported_rects(&snap, &home, home_glass, home.unit, Some((super::host::MonId(1), &secondary, secondary_panel)), rf_win::dock::layout::DockEdge::Bottom);
         assert!(secondary.lay.overflow.contains(&icon_index));
         assert_eq!(secondary_open[icon_index].1, home_chevron);
 
@@ -1541,9 +1557,10 @@ mod tests {
             home_glass,
             home.unit,
             Some((super::host::MonId::HOME, &home, home_panel)),
+            rf_win::dock::layout::DockEdge::Bottom,
         );
         let panel_index = home.lay.overflow.iter().position(|index| *index == icon_index).unwrap();
-        let actual_cell = source_rect_in(&home, Source::Overflow(panel_index), home_glass, Some(home_panel)).unwrap();
+        let actual_cell = source_rect_in(&home, Source::Overflow(panel_index), home_glass, Some(home_panel), DockEdge::Bottom).unwrap();
         assert_eq!(home_open[icon_index].1, actual_cell);
     }
 

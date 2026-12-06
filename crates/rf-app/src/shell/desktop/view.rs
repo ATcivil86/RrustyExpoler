@@ -686,6 +686,8 @@ impl DesktopView {
         let gen_now = self.wall_gen;
         let cache_name = self.wall_cache;
         let cache_dir = crate::settings::local_data_dir().map(|d| d.join(cache_name));
+        let cover = self.cover.is_some();
+        let target = b.infos.get(b.canvas).map(|m| (m.rect, m.device_key.clone()));
         self.wall_busy = true;
         cx.spawn(async move |this, cx| {
             if !first {
@@ -705,7 +707,14 @@ impl DesktopView {
                 return;
             };
             let canvas = b.canvas;
-            let rendered = cx.background_spawn(async move { wall::render(&wp, canvas, want, cache_dir) }).await;
+            let rendered = cx
+                .background_spawn(async move {
+                    match (cover, target) {
+                        (true, Some((rect, device))) => wall::render_cover(&wp, rect, &device, canvas, want, cache_dir),
+                        _ => wall::render(&wp, canvas, want, cache_dir),
+                    }
+                })
+                .await;
             let _ = this.update(cx, |v, cx| {
                 v.wall_busy = false;
                 if v.wall_gen == gen_now && v.wall_asked == Some(want) {
@@ -735,7 +744,7 @@ impl DesktopView {
         let g = ops.read(cx).glance();
         let busy = g.running.is_some();
         self.ops_line = g.running.map(|(title, pct)| match pct {
-            Some(p) => format!("{title} %{p}"),
+            Some(p) => format!("{title} {}", crate::i18n::pct(p as f32)),
             None => title,
         });
         self.ops_busy_changed(busy);
@@ -776,7 +785,7 @@ impl DesktopView {
 
     /// One line of a label with the soft shadow that keeps it readable on any wallpaper: the text, and under it thirteen faint copies
     /// of it in translucent black, spread like a blur (`LABEL_HALO`; GPUI has no text shadow of its own). Four copies below the text
-    /// alone were not enough: white names on a pale sky or on clouds could not be read (a user's report with a picture). The desktop
+    /// alone were not enough: white names on a pale sky or on clouds could not be read. The desktop
     /// is drawn again only when something changes, so the copies cost nothing at rest.
     fn label_line(text: &str, w: f32, h: f32, font: f32, shadow: bool, scale: f32) -> Div {
         let one = |text: String| div().w(px(w)).h(px(h)).flex().justify_center().whitespace_nowrap().text_size(px(font)).line_height(px(h)).child(text);
@@ -877,7 +886,8 @@ impl DesktopView {
                 .border_1()
                 .border_color(p.accent)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(gpui_kit::component::input::Input::new(inp).appearance(false).small().px_1().text_xs().text_center())
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                .child(crate::text_menu::input(inp).appearance(false).small().px_1().text_xs().text_center())
                 .into_any_element(),
             (None, Some(l)) => {
                 let lh = self.map.len(tl.line_h as f32);

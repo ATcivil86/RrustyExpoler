@@ -15,8 +15,7 @@
 //! worker thread per part for as long as the part's work takes. Switches: the keys follow the shell window by themselves (they act only
 //! where, without them, the keys would be dead); the work area follows the shell window the same way (it was opt-in by the variable
 //! until 0.9.8; WHY it is not any more: with Explorer closed, the strip its taskbar had reserved stays in the work area and nobody
-//! answers the dock's own registration, so the dock floated a taskbar's height above the bottom edge with a gap under it. Seen on the
-//! user's PC on 2026-11-23). It is the session's work area, never written to the profile, put back when the host ends, and Explorer
+//! answers the dock's own registration, so the dock floated a taskbar's height above the bottom edge with a gap under it. Seen in a real run on 2026-11-23). It is the session's work area, never written to the profile, put back when the host ends, and Explorer
 //! sets its own again when it comes back.
 
 use std::sync::Mutex;
@@ -272,6 +271,7 @@ fn sync_work_area(cx: &App) {
     }
     let home = super::taskbar_hide::current_band().unwrap_or_else(|| band_thickness(cx));
     let others = super::taskbar_hide::other_bands();
+    let edge = crate::dock::dock_edge(cx);
     let spawned = std::thread::Builder::new().name("rf-workarea-sync".into()).spawn(move || {
         let mut g = WORK.lock().unwrap_or_else(|p| p.into_inner());
         // (the monitors are looked at with the lock held: a thread that looked before waiting for the one ahead of it had the work
@@ -309,7 +309,8 @@ fn sync_work_area(cx: &App) {
         // The bands are told to the docks' placement BEFORE the work areas shrink, so that the islands are not worked out from the
         // shrunken area (they float inside the band): the home dock's as its own band, the others' by the flag the host reads.
         if let Some(w) = plan.iter().find(|w| w.primary) {
-            rf_win::dock::system::set_own_band(Some(Rect { top: w.monitor.bottom - w.band.max(1), ..w.monitor }));
+            let m = rf_win::dock::layout::edge_axes(w.monitor, edge);
+            rf_win::dock::system::set_own_band(Some(rf_win::dock::layout::edge_axes(Rect { top: m.bottom - w.band.max(1), ..m }, edge)));
         }
         HOLDS.store(!plan.is_empty(), Ordering::Relaxed);
         for w in &plan {
@@ -317,7 +318,7 @@ fn sync_work_area(cx: &App) {
                 g.push((w.name.clone(), WorkAreaKeeper::new()));
             }
             let Some((_, k)) = g.iter_mut().find(|(n, _)| *n == w.name) else { continue };
-            match k.apply(&SystemShell, &mut SystemSetter, Some(w.band), w.monitor, w.work) {
+            match k.apply_on(&SystemShell, &mut SystemSetter, Some(w.band), w.monitor, w.work, edge) {
                 Done::Nothing => {}
                 done => log::info!("work area of {}: {done:?}", w.name),
             }

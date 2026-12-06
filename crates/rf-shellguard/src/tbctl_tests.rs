@@ -26,6 +26,28 @@ fn target(h: isize, class: &str) -> Target {
 // ---------------------------------------------------------------- hiding
 
 #[test]
+fn startup_restores_legacy_opacity_before_a_new_native_hide() {
+    let (mut controller, mut world) = (ctl(), world());
+    let opacity = Some(crate::tbmodel::OriginalOpacity::Alpha(191));
+    world.desktop.borrow_mut()[0].legacy_opacity = opacity;
+    world.desktop.borrow_mut()[1].visible = false;
+    world.state.set_hidden_taskbar(&HideRecord {
+        host_pid: 777, host_start: 7, at_ms: 0,
+        windows: vec![Target { opacity, ..target(0x1001, PRIMARY) }, Target { opacity, ..target(0x1002, SECONDARY) }],
+    });
+    world.state.set_pending_restore(true);
+    controller.startup(&mut world);
+    assert_eq!(world.desktop.borrow()[0].legacy_opacity, None);
+    assert_eq!(visible_handles(&world.desktop), [0x1001]);
+    assert!(!world.state.has_hidden_taskbar_key() && !world.state.pending_restore());
+
+    controller.set_wanted(&mut world, true);
+    assert_eq!(world.state.hidden_taskbar().unwrap().windows, [target(0x1001, PRIMARY)]);
+    controller.quit(&mut world);
+    assert_eq!(visible_handles(&world.desktop), [0x1001]);
+}
+
+#[test]
 fn switching_on_starts_the_guard_waits_for_it_records_and_only_then_hides() {
     let (mut c, mut w) = (ctl(), world());
     on(&mut c, &mut w);
@@ -37,8 +59,7 @@ fn switching_on_starts_the_guard_waits_for_it_records_and_only_then_hides() {
     // the record on disk names both windows, the host and the pending flag
     let rec = w.state.hidden_taskbar().unwrap();
     assert_eq!((rec.host_pid, rec.host_start), (HOST_PID, HOST_START));
-    let masked = |handle, class| Target { opacity: Some(crate::tbmodel::OriginalOpacity::Unlayered), ..target(handle, class) };
-    assert_eq!(rec.windows, vec![masked(0x1001, PRIMARY), masked(0x1002, SECONDARY)]);
+    assert_eq!(rec.windows, vec![target(0x1001, PRIMARY), target(0x1002, SECONDARY)]);
     assert!(w.state.pending_restore());
 }
 
@@ -108,6 +129,21 @@ fn nothing_is_hidden_when_explorer_has_no_visible_taskbar_yet_and_a_later_tick_d
     *w.desktop.borrow_mut() = saved;
     c.tick(&mut w);
     assert_eq!(c.status(), Status::Hidden(2));
+}
+
+#[test]
+fn a_taskbar_hidden_only_after_the_wait_gave_up_is_taken_on_at_the_next_look() {
+    // during an update the old dock's restore still showed the taskbar while the new dock hid it: the hide landed late
+    let (mut c, mut w) = (ctl(), world());
+    w.hide_after_wait = vec![0x1001];
+    on(&mut c, &mut w);
+    assert_eq!(c.status(), Status::Hidden(1), "only the secondary was confirmed");
+    c.tick(&mut w);
+    assert_eq!(c.status(), Status::Hidden(2), "the primary, hidden by now, is ours too");
+    assert!(w.lines.iter().any(|l| l.contains("taken on as ours")), "{:?}", w.lines);
+    // and it is shown again with the other one when the dock lets go
+    c.set_wanted(&mut w, false);
+    assert_eq!(visible_handles(&w.desktop), vec![0x1001, 0x1002]);
 }
 
 #[test]

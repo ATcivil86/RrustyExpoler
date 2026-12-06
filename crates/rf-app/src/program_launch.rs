@@ -34,6 +34,26 @@ pub(crate) fn accepts_program(path: &Path) -> bool {
     path.extension().is_some_and(|e| ["exe", "com", "bat", "cmd", "lnk"].iter().any(|ext| e.eq_ignore_ascii_case(ext)))
 }
 
+/// Whether files dropped on `path` go to its type's drop handler, as Explorer gives them (a Python script runs with them, a zip takes
+/// them in; issue 865). Programs and shortcuts are not asked here: [`accepts_program`] starts them itself. Remembered per extension
+/// for a minute: every row of the list asks while it is drawn, and a type installed meanwhile is seen soon enough.
+pub(crate) fn takes_drops(path: &Path) -> bool {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+    static SEEN: OnceLock<Mutex<HashMap<String, (bool, Instant)>>> = OnceLock::new();
+    let Some(ext) = path.extension().map(|e| e.to_string_lossy().to_lowercase()) else { return false };
+    let mut seen = SEEN.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(&(yes, at)) = seen.get(&ext)
+        && at.elapsed() < Duration::from_secs(60)
+    {
+        return yes;
+    }
+    let yes = rf_win::fileactions::has_drop_handler(path);
+    seen.insert(ext, (yes, Instant::now()));
+    yes
+}
+
 /// Starts an executable or a batch script, or returns the directory a shortcut points to.
 /// Run off the UI thread. Paths are passed as individual arguments.
 pub(crate) fn launch(program: PathBuf, arguments: Vec<OsString>, uses_paths: bool, folder: Option<PathBuf>) -> anyhow::Result<Option<PathBuf>> {
@@ -55,10 +75,8 @@ pub(crate) fn launch(program: PathBuf, arguments: Vec<OsString>, uses_paths: boo
             "{}", tx("Bu bağımsız değişkenleri doğrudan bir .bat veya .cmd dosyasına verin.", "Pass these arguments directly to a .bat or .cmd file."));
     }
     if uses_paths && exe.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("powershell") || s.eq_ignore_ascii_case("pwsh")) {
-        anyhow::ensure!(!existing.iter().chain(&arguments).any(|a| {
-            let a = a.to_string_lossy().to_ascii_lowercase();
-            a.starts_with('-') && (a == "-c" || "-command".starts_with(&a) && a.len() > 2 || a == "-commandwithargs")
-        }), "{}", tx("Dosya yollarını geçirmek için PowerShell -File kullanın.", "Use PowerShell -File to pass file paths."));
+        let all: Vec<String> = existing.iter().chain(&arguments).map(|a| a.to_string_lossy().into_owned()).collect();
+        anyhow::ensure!(powershell_runs_a_file(&all), "{}", tx("Dosya yollarını geçirmek için PowerShell -File kullanın.", "Use PowerShell -File to pass file paths."));
     }
     let mut command = std::process::Command::new(&exe);
     command.args(existing).args(arguments);
@@ -69,6 +87,45 @@ pub(crate) fn launch(program: PathBuf, arguments: Vec<OsString>, uses_paths: boo
     Ok(None)
 }
 
+/// Whether PowerShell, given `args`, runs a script FILE with what follows as its arguments, so that a file name among them is never
+/// read as PowerShell (`$(calc).txt`). An allowlist (a private security report showed a list of refused switches missed `/c`, `–c` with
+/// another dash, `-cwa`, `-commandw` and plain arguments, which Windows PowerShell takes as a command): the `-File` switch must come,
+/// and before it only switches that are not a command and the values of the few that take one.
+pub(crate) fn powershell_runs_a_file(args: &[String]) -> bool {
+    // a switch's name: after `-`, `/` or another dash (PowerShell takes the en and em dashes and the horizontal bar too)
+    let switch = |a: &str| -> Option<String> {
+        let t = a.trim_start_matches(['-', '/', '\u{2013}', '\u{2014}', '\u{2015}']);
+        (t.len() < a.len() && !t.is_empty()).then(|| t.to_ascii_lowercase())
+    };
+    let is = |name: &str, full: &str, shortest: usize| name.len() >= shortest && full.starts_with(name);
+    // switches that take a value (the next argument)
+    let takes_value = |n: &str| {
+        is(n, "executionpolicy", 2) || n == "ep" || is(n, "windowstyle", 1) || is(n, "workingdirectory", 2) || n == "wd" || is(n, "configurationname", 4)
+            || is(n, "inputformat", 2) || is(n, "outputformat", 2) || is(n, "settingsfile", 2) || is(n, "version", 1)
+    };
+    let mut value_next = false;
+    for a in args {
+        if value_next {
+            value_next = false;
+            continue;
+        }
+        let Some(n) = switch(a) else { return false };
+        // -File: what follows is the script and its arguments
+        if is(&n, "file", 1) {
+            return true;
+        }
+        if takes_value(&n) {
+            value_next = true;
+            continue;
+        }
+        // anything that is or may be a command
+        if n.starts_with('c') || n.starts_with('e') || n == "cwa" {
+            return false;
+        }
+    }
+    false
+}
+
 pub(crate) fn launch_error(error: anyhow::Error, window: &mut Window, cx: &mut App) {
     crate::prompt::notice(tx("Program başlatılamadı", "Could not start the program"), error.to_string(), window, cx);
 }
@@ -76,6 +133,22 @@ pub(crate) fn launch_error(error: anyhow::Error, window: &mut Window, cx: &mut A
 #[cfg(test)]
 mod tests {
     use super::launch;
+
+    #[test]
+    fn powershell_takes_paths_only_after_file() {
+        let ok = |v: &[&str]| super::powershell_runs_a_file(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(ok(&["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/s.ps1", "$(calc).txt"]));
+        assert!(ok(&["-f", "C:/s.ps1", "x"]));
+        assert!(ok(&["/File", "C:/s.ps1"]));
+        assert!(!ok(&["C:/x/$(calc).txt"]), "a plain argument is a command to Windows PowerShell");
+        assert!(!ok(&["-Command", "Get-Item", "x"]));
+        assert!(!ok(&["/c", "x"]));
+        assert!(!ok(&["\u{2013}c", "x"]), "another dash");
+        assert!(!ok(&["-cwa", "x"]));
+        assert!(!ok(&["-commandw", "x"]));
+        assert!(!ok(&["-EncodedCommand", "AAA"]));
+        assert!(!ok(&["-NoProfile"]), "no -File at all");
+    }
 
     #[test]
     fn batch_shortcut_receives_a_file_path_with_spaces_and_ampersand() {

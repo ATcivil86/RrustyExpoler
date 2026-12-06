@@ -21,6 +21,27 @@ mod wide;
 const TEXT_LIMIT: usize = 48 * 1024;
 const PREVIEW_PX: u32 = 384;
 
+/// The picture size the pane asks for, for a pane `device_px` wide: the next of a few steps up (so a resize by a few pixels asks for
+/// no new picture), never under [`PREVIEW_PX`] and never over 2048.
+fn pane_picture_px(device_px: f32) -> u32 {
+    const STEPS: [u32; 5] = [PREVIEW_PX, 640, 960, 1440, 2048];
+    STEPS.into_iter().find(|&s| s as f32 >= device_px).unwrap_or(2048)
+}
+
+#[cfg(test)]
+mod pane_picture_tests {
+    use super::{PREVIEW_PX, pane_picture_px};
+
+    #[test]
+    fn the_picture_is_as_wide_as_the_pane_in_steps() {
+        assert_eq!(pane_picture_px(300.), PREVIEW_PX);
+        assert_eq!(pane_picture_px(384.), PREVIEW_PX);
+        assert_eq!(pane_picture_px(400. * 1.5), 640, "a 400 px pane at 150 %");
+        assert_eq!(pane_picture_px(700.), 960);
+        assert_eq!(pane_picture_px(5000.), 2048);
+    }
+}
+
 /// Shared folder-size cache (Size column, preview pane, Properties window).
 pub fn size_cache() -> &'static rf_win::foldersize::FolderSizeCache {
     rf_win::foldersize::shared_cache()
@@ -30,7 +51,6 @@ pub struct Preview {
     target: Option<(PathBuf, Entry)>,
     text: Option<(PathBuf, SharedString)>,
     folder_size: Option<(PathBuf, Option<rf_win::foldersize::FolderSize>)>,
-    hash: Option<Entity<crate::hash_panel::HashPanel>>,
     /// Media/document properties (duration, resolution, …) for the current target.
     media: Option<(PathBuf, Vec<(&'static str, String)>)>,
     _media_task: Option<Task<()>>,
@@ -145,7 +165,6 @@ impl Preview {
             target: None,
             text: None,
             folder_size: None,
-            hash: None,
             media: None,
             _media_task: None,
             size_cancel: Default::default(),
@@ -742,7 +761,9 @@ impl Preview {
 
     /// The lines of the property block, in order (label, value): the same for the pane at the right and at the bottom.
     fn property_rows(&self, path: &Path, e: &Entry, cx: &App) -> Vec<(&'static str, String)> {
-        let folder_size = if e.is_dir() && !crate::archive_view::is_browsable_path(path) {
+        // (on request and not asked for yet: no size line, the button below asks for it)
+        let waits = cx.global::<crate::settings::Settings>().preview_folder_size_on_request && self.folder_size.as_ref().is_none_or(|(fp, _)| fp != path);
+        let folder_size = if e.is_dir() && !crate::archive_view::is_browsable_path(path) && !waits {
             let on_disk = cx.global::<crate::settings::Settings>().folder_size_on_disk;
             Some(match &self.folder_size {
                 Some((fp, Some(fs))) if fp == path => {
@@ -855,38 +876,14 @@ impl Preview {
                 }));
             }
         }
-        // Hash panel follows the selection while open (only for files).
-        match (&self.target, self.hash.clone()) {
-            (Some((p, e)), Some(h)) if !e.is_dir() => h.update(cx, |hp, cx| hp.set_path(p.clone(), cx)),
-            (_, Some(_)) => self.hash = None,
-            _ => {}
-        }
         self.size_cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         self.folder_size = None;
         if let Some((path, e)) = &self.target {
-            // a folder inside an archive has no size on disk to walk
-            if e.is_dir() && !crate::archive_view::is_browsable_path(path) {
-                let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                self.size_cancel = cancel.clone();
-                let p = path.clone();
-                self.folder_size = Some((p.clone(), None));
-                let work = cx.background_spawn(async move {
-                    let cache = size_cache();
-                    cache.get_or_compute(&p, &|| cancel.load(std::sync::atomic::Ordering::Relaxed), &mut |_| {}).ok()
-                });
-                let p2 = path.clone();
-                cx.spawn(async move |this, cx| {
-                    let r = work.await;
-                    let _ = this.update(cx, |v, cx| {
-                        if let (Some((cur, slot)), Some(r)) = (v.folder_size.as_mut(), r) {
-                            if *cur == p2 {
-                                *slot = Some(r);
-                                cx.notify();
-                            }
-                        }
-                    });
-                })
-                .detach();
+            // a folder inside an archive has no size on disk to walk; with "on request" set, it waits for the pane's button
+            // (discussion 1127: a big folder or a share was walked just by being selected)
+            let on_request = cx.global::<crate::settings::Settings>().preview_folder_size_on_request;
+            if e.is_dir() && !crate::archive_view::is_browsable_path(path) && !on_request {
+                self.start_folder_size(path.clone(), cx);
             }
         }
         if let Some((path, e)) = self.target.clone() {
@@ -906,10 +903,12 @@ impl Preview {
             if !e.is_dir() && is_text_like(e) && e.size > 0 && !e.is_cloud_placeholder() && (!in_archive || e.size <= crate::archive_view::PREVIEW_EXTRACT_MAX) {
                 let path = path.clone();
                 let p2 = path.clone();
+                let md = is_markdown(e);
                 let read = cx.background_spawn(async move {
                     // inside an archive: the extracted copy (small members only)
                     let real = if p2.exists() { Some(p2) } else { crate::archive_view::real_copy(&p2) };
-                    real.and_then(|r| read_text_head(&r))
+                    // (Markdown without HTML blocks: they close the app, see `html_blocks_as_text`)
+                    real.and_then(|r| read_text_head(&r)).map(|t| if md { crate::look::viewers::markdown::html_blocks_as_text(&t) } else { t })
                 });
                 self._task = Some(cx.spawn(async move |this, cx| {
                     let text = read.await;
@@ -920,6 +919,33 @@ impl Preview {
                 }));
             }
         }
+        cx.notify();
+    }
+}
+
+impl Preview {
+    /// Walks `path` for the pane's folder size, on a background thread (the shared size cache); a newer target stops it.
+    fn start_folder_size(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.size_cancel = cancel.clone();
+        self.folder_size = Some((path.clone(), None));
+        let p = path.clone();
+        let work = cx.background_spawn(async move {
+            let cache = size_cache();
+            cache.get_or_compute(&p, &|| cancel.load(std::sync::atomic::Ordering::Relaxed), &mut |_| {}).ok()
+        });
+        cx.spawn(async move |this, cx| {
+            let r = work.await;
+            let _ = this.update(cx, |v, cx| {
+                if let (Some((cur, slot)), Some(r)) = (v.folder_size.as_mut(), r) {
+                    if *cur == path {
+                        *slot = Some(r);
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
         cx.notify();
     }
 }
@@ -1115,13 +1141,26 @@ impl Render for Preview {
                 .into_any_element()
         } else {
             self.hide_host();
-            let thumb = self.thumb_or_hold(&dir, &e, PREVIEW_PX, cx);
-            let visual: AnyElement = match thumb {
-                Some(im) => img(im).w_full().map(|i| if fill { i.h_full() } else { i.h(px(220.)) }).object_fit(ObjectFit::Contain).into_any_element(),
-                None => Icon::new(icons::icon_for(cat))
-                    .size(px(96.))
-                    .text_color(theme::kind_color(cat, p.dark))
-                    .into_any_element(),
+            // as many pixels as the pane shows (issue 805: a fixed 384 px picture was blown up in a wide pane or on a 150 % screen)
+            let want = {
+                let st = cx.global::<crate::settings::Settings>();
+                let logical = if st.preview_position.is_right() { st.preview_width } else { st.preview_height.max(st.preview_width) };
+                pane_picture_px(logical * window.scale_factor())
+            };
+            let thumb = self.thumb_or_hold(&dir, &e, want, cx);
+            // Settings › "Windows' icons while pictures load" › "Preview pane": what has no picture shows Windows' own big icon for its
+            // type (a folder's, a program's own), as Explorer's preview pane does, instead of ours
+            let preview_win_icons = cx.global::<crate::settings::Settings>().effective_windows_preview_icons().applies(e.is_dir());
+            let windows_icon = if thumb.is_none() && preview_win_icons {
+                self.images.update(cx, |c, cx| c.windows_icon(&dir, &e, 256, cx))
+            } else {
+                None
+            };
+            let visual: AnyElement = match (thumb, windows_icon) {
+                (Some(im), _) => img(im).w_full().map(|i| if fill { i.h_full() } else { i.h(px(220.)) }).object_fit(ObjectFit::Contain).into_any_element(),
+                (None, Some(icon)) => img(icon).size(px(128.)).object_fit(ObjectFit::Contain).into_any_element(),
+                (None, None) if preview_win_icons => div().size(px(96.)).flex_shrink_0().into_any_element(),
+                (None, None) => Icon::new(icons::icon_for(cat)).size(px(96.)).flex_shrink_0().text_color(theme::kind_color(cat, p.dark)).into_any_element(),
             };
             div()
                 .w_full()
@@ -1134,8 +1173,10 @@ impl Render for Preview {
                 .child(visual)
                 .into_any_element()
         };
+        // a text file whose text is shown: no big type icon above it, the text takes the room (issue 800)
+        let text_only = !playable && !icons::has_thumbnail(&e) && self.text.as_ref().is_some_and(|(tp, _)| *tp == path);
         col = col
-            .child(visual_box)
+            .when(!text_only, |c| c.child(visual_box))
             .when(playable, |c| c.child(self.render_player_bar(&p, video, cx)))
             .child(
                 div()
@@ -1151,7 +1192,7 @@ impl Render for Preview {
                     div()
                         .id("preview-text")
                         .w_full()
-                        .max_h(px(360.))
+                        .max_h(px(if text_only { 640. } else { 360. }))
                         .overflow_y_scroll()
                         .p_2()
                         .rounded(theme::RADIUS_SM)
@@ -1175,9 +1216,23 @@ impl Render for Preview {
             props = props.child(prop_row(&p, k, v));
         }
         let hash_section: Option<AnyElement> = if e.is_dir() {
-            None
-        } else if let Some(h) = self.hash.clone() {
-            Some(div().w_full().child(h).into_any_element())
+            // a folder's size on request (discussion 1127): the button until it is asked for
+            let asked = self.folder_size.as_ref().is_some_and(|(fp, _)| *fp == path);
+            (cx.global::<crate::settings::Settings>().preview_folder_size_on_request && !asked && !crate::archive_view::is_browsable_path(&path)).then(|| {
+                let path2 = path.clone();
+                div()
+                    .id("folder-size-btn")
+                    .px_3()
+                    .py_1p5()
+                    .rounded(theme::RADIUS_SM)
+                    .bg(p.hover)
+                    .hover(|s| s.bg(p.pressed))
+                    .cursor_pointer()
+                    .text_sm()
+                    .child(t!("Boyutu hesapla"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.start_folder_size(path2.clone(), cx)))
+                    .into_any_element()
+            })
         } else {
             let path2 = path.clone();
             Some(
@@ -1191,11 +1246,8 @@ impl Render for Preview {
                     .cursor_pointer()
                     .text_sm()
                     .child(t!("Hash hesapla (MD5, SHA…)"))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let pth = path2.clone();
-                        this.hash = Some(cx.new(|cx| crate::hash_panel::HashPanel::new(pth, cx)));
-                        cx.notify();
-                    }))
+                    // (the hashes open in Properties, on their own page: in the pane they squeezed the preview)
+                    .on_click(cx.listener(move |this, _, _, cx| crate::properties_view::open_hashes(path2.clone(), this.images.clone(), cx)))
                     .into_any_element(),
             )
         };

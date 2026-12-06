@@ -33,7 +33,7 @@ pub(super) fn start(cx: &mut App) {
         loop {
             let now = clock::local_time();
             if format_minute != Some(now.minute) {
-                formats = clock::dock_formats();
+                formats = clock::dock_formats(cx.update(|cx| super::right::clock_seconds_on(cx)));
                 format_minute = Some(now.minute);
             }
             let lines = clock::lines(&now, &formats);

@@ -35,6 +35,21 @@ final class CommandBarView: FlippedView {
     /// Folds every group or opens them all; only while the folder is shown in groups.
     let groups = IconButton(icon: "chevrons-down-up", size: NSSize(width: 36, height: 32), tooltip: String(localized: "Collapse all groups"))
     var showsGroups = false { didSet { if showsGroups != oldValue { needsLayout = true } } }
+    /// Your own buttons (Settings › Your commands), after the others on the left.
+    private(set) var custom: [IconButton] = []
+    var onCustom: ((Int) -> Void)?
+
+    func reloadCustom() {
+        custom.forEach { $0.removeFromSuperview() }
+        custom = QuickCommands.all.enumerated().map { i, c in
+            let b = IconButton(icon: "zap", size: NSSize(width: 0, height: 32), tooltip: c.program)
+            b.label = c.name
+            b.action = { [weak self] _ in self?.onCustom?(i) }
+            addSubview(b)
+            return b
+        }
+        needsLayout = true
+    }
     private let sepLeft = Divider()
     private let sepRight = Divider()
 
@@ -117,6 +132,12 @@ final class CommandBarView: FlippedView {
             guard x + 36 <= r - 8 else { break }
             place(b, x, 36)
             x += 36 + 2
+        }
+        for b in custom {
+            let w = b.intrinsicContentSize.width
+            guard x + w <= r - 8 else { break }
+            place(b, x, w)
+            x += w + 2
         }
     }
 
@@ -346,6 +367,8 @@ final class FileRowView: NSTableRowView, NSViewToolTipOwner {
     var onLens = false { didSet { if onLens != oldValue { needsDisplay = true } } }
     var hovered = false { didSet { if hovered != oldValue { needsDisplay = true } } }
     var isCursor = false
+    /// Appearance › Alternating row colors: one of the shaded rows.
+    var striped = false { didSet { if striped != oldValue { needsDisplay = true } } }
     /// The first row of a group (Settings › Layout › Group by) carries the group's header
     /// above itself, in its top `GroupMetrics.header` points.
     var groupTitle: String? { didSet { needsDisplay = true } }
@@ -378,7 +401,9 @@ final class FileRowView: NSTableRowView, NSViewToolTipOwner {
             // a group's header row starts a new block: its pill does not join the row above
             Draw.selectionPill(in: box, accent: p.accent, above: isPreviousRowSelected && groupTitle == nil, below: isNextRowSelected)
         } else if hovered {
-            Draw.roundedRect(box, radius: Metrics.radiusSmall, fill: p.hover)
+            Draw.roundedRect(box, radius: Metrics.radiusSmall, fill: AppSettings.alternatingRows ? p.stripeHover : p.hover)
+        } else if striped {
+            Draw.roundedRect(box, radius: Metrics.radiusSmall, fill: p.stripe)
         }
     }
 }
@@ -534,6 +559,7 @@ final class FileTableView: NSTableView, NSServicesMenuRequestor {
     }
 
     override func mouseMoved(with event: NSEvent) {
+        guard canTrackHover else { setHovered(-1); return }
         setHovered(row(at: convert(event.locationInWindow, from: nil)))
     }
 
@@ -541,17 +567,30 @@ final class FileTableView: NSTableView, NSServicesMenuRequestor {
 
     private var hoverTimer: Timer?
 
-    private func setHovered(_ r: Int) {
+    private var canTrackHover: Bool {
+        guard let window, window.isKeyWindow, window.attachedSheet == nil, !isHiddenOrHasHiddenAncestor else { return false }
+        return NSApp.modalWindow == nil || NSApp.modalWindow === window
+    }
+
+    private func isValidHoverRow(_ row: Int) -> Bool { row >= 0 && row < numberOfRows }
+
+    private func setHovered(_ row: Int) {
+        let r = isValidHoverRow(row) ? row : -1
         guard r != hoveredRow else { return }
-        (rowView(atRow: hoveredRow, makeIfNecessary: false) as? FileRowView)?.hovered = false
+        if isValidHoverRow(hoveredRow) {
+            (rowView(atRow: hoveredRow, makeIfNecessary: false) as? FileRowView)?.hovered = false
+        }
         hoveredRow = r
-        (rowView(atRow: r, makeIfNecessary: false) as? FileRowView)?.hovered = true
+        if r >= 0 {
+            (rowView(atRow: r, makeIfNecessary: false) as? FileRowView)?.hovered = true
+        }
         // Files › Select on hover: resting on a row for half a second selects it
         hoverTimer?.invalidate()
         guard AppSettings.selectOnHover, r >= 0 else { return }
         hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.hoveredRow == r, NSEvent.pressedMouseButtons == 0 else { return }
+                guard let self, self.canTrackHover, self.hoveredRow == r,
+                      self.isValidHoverRow(r), NSEvent.pressedMouseButtons == 0 else { return }
                 self.list?.hoverSelect(r)
             }
         }
@@ -575,6 +614,43 @@ final class FileTableView: NSTableView, NSServicesMenuRequestor {
             if selectedRowIndexes.contains(r) { deselectRow(r) } else { selectRowIndexes([r], byExtendingSelection: true) }
             return
         }
+        // Keep the entire selection available for native file dragging. Only take
+        // over when the next event is a plain release on the same selected row.
+        if r >= 0, event.clickCount == 1, selectedRowIndexes.count > 1,
+           selectedRowIndexes.contains(r),
+           event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
+           let window,
+           let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp],
+                                       until: .distantFuture, inMode: .eventTracking, dequeue: false),
+           next.type == .leftMouseUp,
+           row(at: convert(next.locationInWindow, from: nil)) == r {
+            _ = window.nextEvent(matching: .leftMouseUp, until: .distantPast,
+                                 inMode: .eventTracking, dequeue: true)
+            window.makeFirstResponder(self)
+            selectRowIndexes(IndexSet(integer: r), byExtendingSelection: false)
+            return
+        }
+        if r < 0, event.clickCount == 2, !event.modifierFlags.contains(.control) {
+            list?.emptySpaceDoubleClicked()
+            return
+        }
+        if r < 0, event.clickCount == 1, allowsMultipleSelection,
+           !event.modifierFlags.contains(.control) {
+            let initial = selectedRowIndexes
+            let toggle = event.modifierFlags.contains(.command)
+            let extend = event.modifierFlags.contains(.shift)
+            let dragged = SelectionMarquee.track(from: event, in: self) { rect in
+                let rows = self.rows(in: rect)
+                let hits = rows.location == NSNotFound ? IndexSet() : IndexSet(integersIn: rows.location..<(rows.location + rows.length))
+                let selection = toggle ? initial.symmetricDifference(hits) : extend ? initial.union(hits) : hits
+                if selection != selectedRowIndexes { selectRowIndexes(selection, byExtendingSelection: false) }
+            }
+            if !dragged {
+                window?.makeFirstResponder(self)
+                if !toggle && !extend { deselectAll(nil) }
+            }
+            return
+        }
         super.mouseDown(with: event)
     }
 
@@ -583,6 +659,15 @@ final class FileTableView: NSTableView, NSServicesMenuRequestor {
     override func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool {
         if let cell = responder as? TextCellView, cell.isLink { return true }
         return super.validateProposedFirstResponder(responder, for: event)
+    }
+
+    /// Right button on an item: a drag with it asks Move / Copy / Alias on the drop (RightDrag).
+    override func rightMouseDown(with event: NSEvent) {
+        let r = row(at: convert(event.locationInWindow, from: nil))
+        guard r >= 0, let list, list.archiveIsNil else { return super.rightMouseDown(with: event) }
+        if !selectedRowIndexes.contains(r) { selectRowIndexes([r], byExtendingSelection: false) }
+        if RightDrag.track(event, in: self, urls: { list.selectedURLs }) { return }
+        super.rightMouseDown(with: event)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -609,6 +694,15 @@ final class FileTableView: NSTableView, NSServicesMenuRequestor {
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { list?.beginQuickLook(panel) }
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { list?.endQuickLook(panel) }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        let color = Palette.of(self).text
+        enumerateAvailableRowViews { rowView, _ in
+            (rowView.view(atColumn: 0) as? NameCellView)?.textField?.textColor = color
+            rowView.needsDisplay = true
+        }
+    }
 }
 
 // MARK: - status bar

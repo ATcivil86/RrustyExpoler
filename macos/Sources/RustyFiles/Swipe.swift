@@ -10,6 +10,9 @@ final class SwipeScrollView: NSScrollView {
     /// Back (true) or forward (false), and whether there is somewhere to go.
     var onSwipe: ((Bool) -> Void)?
     var canSwipe: ((Bool) -> Bool)?
+    /// The folder's own menu, for a right click on the room left under the last row (the
+    /// content inset below the document), which the document view does not get.
+    var emptyMenu: (() -> NSMenu?)?
 
     /// The two-finger gesture under way: how far the fingers have moved, and where the list
     /// stood sideways when it began.
@@ -57,6 +60,23 @@ final class SwipeScrollView: NSScrollView {
             !canScrollSideways(towardsStart: back)
         else { return }
         onSwipe?(back)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        // Blank viewport space outside the document still belongs to the file pane.
+        // Leave scrollers, controls, and ordinary item clicks on their native paths.
+        if hit === contentView || hit === self,
+           contentView.frame.contains(convert(point, from: superview)),
+           NSApp.currentEvent?.type == .leftMouseDown,
+           let documentView, documentView is FileTableView || documentView is TileCollectionView {
+            return documentView
+        }
+        return hit
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        emptyMenu?() ?? super.menu(for: event)
     }
 
     /// The document can still move sideways towards its start (back) or its end (forward).

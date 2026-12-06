@@ -116,9 +116,8 @@ fn restore_now(sys: &mut Sys, rec: &tbmodel::HideRecord, log: &mut dyn FnMut(&st
 fn clear_pending(sys: &mut Sys, log: &mut dyn FnMut(&str)) {
     let f = sys.store.load();
     let mut restored = true;
-    let originals = f.original_work_areas();
-    if f.pending_restore() && !originals.is_empty()
-        && let Err(e) = sys.workarea.restore(&originals)
+    if f.pending_restore()
+        && let Err(e) = sys.workarea.restore(&f.original_work_areas())
     {
         log(&format!("beside-guard: work areas not restored: {e}"));
         restored = false;
@@ -127,7 +126,6 @@ fn clear_pending(sys: &mut Sys, log: &mut dyn FnMut(&str)) {
         // Read again for the write: the host's other keys may have changed since.
         let mut f = sys.store.load();
         f.set_pending_restore(false);
-        f.set_original_work_areas(&[]);
         f.clear_hidden_taskbar();
         if let Err(e) = sys.store.save(&f) {
             log(&format!("beside-guard: state file: {e}"));

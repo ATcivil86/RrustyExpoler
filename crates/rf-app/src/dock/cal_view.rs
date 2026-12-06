@@ -5,7 +5,11 @@
 //! today); the month grid (six rows, the week starts on the user's own first day, today filled with the accent, the days of the
 //! neighbouring months dimmed, no week numbers); the time WITH SECONDS; and "Tarih ve saat ayarları", which opens Windows' page for it.
 //!
-//! NOT IN THIS VERSION: an agenda (there is no source of events that works without an account), other time zones, alarms.
+//! THE EVENTS. With a published calendar's address in Settings › Dock (`cal_feed.rs`), the days with events have a dot under their
+//! number, and the chosen day's events are listed under the grid (whole-day ones first, then by time; three at most and how many
+//! more). Without one the panel is as before and nothing is fetched.
+//!
+//! NOT IN THIS VERSION: other time zones, alarms.
 //!
 //! THE KEYBOARD. The arrow keys move the chosen day (left and right a day, up and down a week), Page Up and Page Down a month, Home
 //! goes to today, Escape closes. Tab visits the two month buttons, the month's name and the settings link. The arithmetic is
@@ -42,10 +46,19 @@ const HEAD_H: f32 = 24.0;
 const TIME_H: f32 = 52.0;
 const LINK_H: f32 = 40.0;
 const GAP: f32 = 8.0;
+/// A line of one of Windows' additional clocks, under the time.
+const OTHER_H: f32 = 22.0;
+/// The events of the chosen day: this many lines at most, each this tall (`cal_feed.rs`; only with a calendar's address).
+const AGENDA_LINES: usize = 3;
+const AGENDA_LINE_H: f32 = 22.0;
+const AGENDA_H: f32 = AGENDA_LINES as f32 * AGENDA_LINE_H + AGENDA_LINE_H;
 
-/// The panel's height, logical px: the same whatever the month, as the grid always has six rows.
+/// The panel's height, logical px: the same whatever the month, as the grid always has six rows; a line more for each of Windows'
+/// additional clocks that is on (issue 767).
 pub fn height() -> f32 {
-    2.0 * PAD + DATE_H + NAV_H + HEAD_H + 6.0 * CELL_H + TIME_H + LINK_H + 4.0 * GAP
+    let others = clock::other_clocks().len() as f32;
+    let agenda = if super::cal_feed::has_feed() { AGENDA_H + GAP } else { 0.0 };
+    2.0 * PAD + DATE_H + NAV_H + HEAD_H + 6.0 * CELL_H + TIME_H + LINK_H + 4.0 * GAP + others * OTHER_H + agenda
 }
 
 pub fn size() -> (f32, f32) {
@@ -195,8 +208,8 @@ impl CalView {
         if self.popup.is_none() && self.shown {
             // an island growing into this panel: its glass is a shape in the window that the growth moves (grow_host.rs)
             self.popup = Some(match super::grow_host::shape_for_attach(super::panel::CALENDAR, cx) {
-                Some((shape, radius)) => PopupGlass::start_panel_shaped(self.hwnd, dark, shape, radius),
-                None => PopupGlass::start_panel(self.hwnd, dark),
+                Some((shape, radius)) => PopupGlass::start_dock_panel_shaped(self.hwnd, dark, shape, radius),
+                None => PopupGlass::start_dock_panel(self.hwnd, dark),
             });
             self._watch = Some(glass_watch::watch(cx, |this: &mut Self| this.popup.as_mut()));
         }
@@ -260,6 +273,34 @@ impl CalView {
         clock::format_pattern(&self.pattern, &clock::local_time(), &self.am, &self.pm)
     }
 
+    /// Windows' additional clocks, a line each: the clock's name, and its time without the seconds (and the day, when it is another
+    /// day there).
+    fn render_others(&self, look: &Look) -> Vec<AnyElement> {
+        let today = clock::local_time();
+        let short = self.pattern.replace(":ss", "").replace(".ss", "");
+        clock::other_clocks()
+            .into_iter()
+            .filter_map(|c| {
+                let t = c.now()?;
+                let mut when = clock::format_pattern(&short, &t, &self.am, &self.pm);
+                if (t.year, t.month, t.day) != (today.year, today.month, today.day) {
+                    when = format!("{when}  {:02}.{:02}", t.day, t.month);
+                }
+                Some(
+                    h_flex()
+                        .h(px(OTHER_H))
+                        .flex_shrink_0()
+                        .justify_between()
+                        .items_center()
+                        .px_2()
+                        .child(div().text_color(look.pal.text_secondary().hsla()).truncate().child(c.name))
+                        .child(div().child(when))
+                        .into_any_element(),
+                )
+            })
+            .collect()
+    }
+
     // ------------------------------------------------------------------ drawing the parts
 
     fn render_nav(&self, look: &Look, labels: &calendar::LocalizedLabels, cx: &mut Context<Self>) -> AnyElement {
@@ -319,7 +360,16 @@ impl CalView {
             heads = heads.child(div().flex_1().min_w_0().flex().items_center().justify_center().text_xs().text_color(secondary).child(labels.day_short(wd).to_owned()));
         }
         let mut rows = v_flex().w_full().flex_shrink_0().child(heads);
-        for (r, row) in self.model.grid(self.first_dow).iter().enumerate() {
+        let grid = self.model.grid(self.first_dow);
+        // the days of the grid that have an event: a dot under the number
+        let marked: std::collections::HashSet<Date> = match (grid.first().and_then(|r| r.first()), grid.last().and_then(|r| r.last())) {
+            (Some(a), Some(b)) if super::cal_feed::has_feed() => super::cal_feed::events(a.date, b.date)
+                .into_iter()
+                .filter_map(|o| Date::new(chrono::Datelike::year(&o.day), chrono::Datelike::month(&o.day) as u8, chrono::Datelike::day(&o.day) as u8))
+                .collect(),
+            _ => Default::default(),
+        };
+        for (r, row) in grid.iter().enumerate() {
             let mut line = h_flex().w_full().h(px(CELL_H)).flex_shrink_0();
             for (c, cell) in row.iter().enumerate() {
                 let date = cell.date;
@@ -355,7 +405,11 @@ impl CalView {
                                 .text_color(text)
                                 .when_some(fill, |d, f| d.bg(f).font_weight(FontWeight::SEMIBOLD))
                                 .when(fill.is_none(), |d| d.hover(move |s| s.bg(hover)))
-                                .child(date.day.to_string()),
+                                .relative()
+                                .child(date.day.to_string())
+                                .when(marked.contains(&date), |d| {
+                                    d.child(div().absolute().bottom(px(3.)).size(px(4.)).rounded_full().bg(if cell.today { look.on_accent } else { look.accent }))
+                                }),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.model.pick(date);
@@ -366,6 +420,37 @@ impl CalView {
             rows = rows.child(line);
         }
         rows.into_any_element()
+    }
+
+    /// The chosen day's events (only with a calendar's address): "Tüm gün" or the time, the title, the place in grey.
+    fn render_agenda(&self, look: &Look) -> Option<AnyElement> {
+        if !super::cal_feed::has_feed() {
+            return None;
+        }
+        let secondary = look.pal.text_secondary().hsla();
+        let day = super::cal_feed::events(self.model.chosen, self.model.chosen);
+        let mut col = v_flex().h(px(AGENDA_H)).flex_shrink_0().overflow_hidden();
+        if day.is_empty() {
+            col = col.child(div().h(px(AGENDA_LINE_H)).flex().items_center().text_color(secondary).child(t!("Etkinlik yok")));
+        }
+        for o in day.iter().take(AGENDA_LINES) {
+            let when = o.time.map_or_else(|| t!("Tüm gün").to_string(), |t| t.format("%H:%M").to_string());
+            col = col.child(
+                h_flex()
+                    .h(px(AGENDA_LINE_H))
+                    .gap_2()
+                    .min_w_0()
+                    .child(div().w(px(52.)).flex_shrink_0().text_color(secondary).child(when))
+                    .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(o.summary.clone()))
+                    .when(!o.location.is_empty(), |d| {
+                        d.child(div().max_w(px(90.)).flex_shrink_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(secondary).child(o.location.clone()))
+                    }),
+            );
+        }
+        if day.len() > AGENDA_LINES {
+            col = col.child(div().h(px(AGENDA_LINE_H)).flex().items_center().text_color(secondary).child(t!("+{n} daha").replace("{n}", &(day.len() - AGENDA_LINES).to_string())));
+        }
+        Some(col.into_any_element())
     }
 
     fn render_link(&self, look: &Look, cx: &mut Context<Self>) -> AnyElement {
@@ -409,7 +494,7 @@ impl Render for CalView {
         let labels = &self.labels;
         // The island's glass is growing into this panel (`grow_host.rs`): the motion decides what is seen, the 120 ms easing stays out of it.
         let grown = super::grow_host::view_frame(super::panel::CALENDAR, cx);
-        let fill = glass_watch::panel_fill(look.dark, grown.map_or_else(|| self.popup.as_ref().is_none_or(|g| g.fallback()), |g| g.plain));
+        let fill = glass_watch::dock_panel_fill(look.dark, grown.map_or_else(|| self.popup.as_ref().is_none_or(|g| g.fallback()), |g| g.plain));
         let frame = match (self.anim, grown) {
             (_, Some(_)) | (None, None) => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
             (Some((t, opening)), None) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),
@@ -427,6 +512,7 @@ impl Render for CalView {
             .child(div().h(px(DATE_H)).flex_shrink_0().flex().items_center().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(labels.long_date().to_owned()))
             .child(self.render_nav(&look, labels, cx))
             .child(self.render_grid(&look, labels, cx))
+            .children(self.render_agenda(&look))
             .child(
                 div()
                     .h(px(TIME_H))
@@ -439,6 +525,7 @@ impl Render for CalView {
                     .text_color(look.pal.text().hsla())
                     .child(self.time_text()),
             )
+            .children(self.render_others(&look))
             .child(self.render_link(&look, cx));
         div()
             .id("calendar-panel")

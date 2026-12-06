@@ -1,7 +1,8 @@
 //! Quick search (Alt+Space by default): a small window over whatever app is in front that finds
 //! installed apps, files and folders (rustyfiles' name index), Chrome / Edge bookmarks, and
-//! offers a web search. Enter opens, Ctrl+Enter shows the item in its folder, Shift+Enter
-//! previews it with DirectLook, Esc closes. What is opened often comes first, and what was chosen
+//! offers a web search. A typed calculation is answered first (`calc.rs`; Enter copies). Enter
+//! opens, Ctrl+Enter shows the item in its folder, Shift+Enter previews it with DirectLook, Esc
+//! closes. What is opened often comes first, and what was chosen
 //! for the same typed letters before comes first of all ("En iyi eşleşme": see `Picks`).
 //!
 //! The hotkey is registered by the running rustyfiles (`rf_win::hotkey`); with "keep running in
@@ -14,7 +15,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::{Icon, h_flex, v_flex};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
@@ -389,8 +390,8 @@ pub(crate) fn remember_for(query: &str, item: &Item) {
 }
 
 pub(crate) fn remember(item: &Item) {
-    // a typed web search is not something to offer again (and stays off the disk)
-    if matches!(item.target, Target::Web { .. }) {
+    // a typed web search or calculation is not something to offer again (and stays off the disk)
+    if matches!(item.target, Target::Web { .. } | Target::Calc { .. }) {
         return;
     }
     let key = item.target.key();
@@ -551,7 +552,7 @@ pub(crate) fn best_is_a_file(query: &str) -> bool {
 /// Keeps the choice of `target` for the typed `query` (not a web search, not without a query). The use count is another matter
 /// ([`remember`]).
 pub(crate) fn remember_pick(query: &str, target: &Target) {
-    if matches!(target, Target::Web { .. }) {
+    if matches!(target, Target::Web { .. } | Target::Calc { .. }) {
         return;
     }
     let key = target.key();
@@ -565,6 +566,45 @@ pub(crate) fn remember_pick(query: &str, target: &Target) {
                 let _ = std::fs::rename(&tmp, &path);
             }
         });
+    }
+}
+
+/// Forgets what was opened (issue 1230: a recent item could not be taken off the list): `Some(key)` one item, its use and every
+/// choice made for it; `None` all of them, the use counts and the choices, so the recent list is empty and nothing typed is kept.
+/// Only the memory: no file the items stand for is touched.
+pub(crate) fn forget(key: Option<&str>) {
+    let (usage, picks) = with_store(|u| {
+        forget_in(&mut u.map, &mut u.picks, key);
+        (serde_json::to_vec(&u.map).ok(), serde_json::to_vec(&u.picks).ok())
+    });
+    for (bytes, path) in [(usage, usage_path()), (picks, picks_path())] {
+        if let (Some(bytes), Some(path)) = (bytes, path) {
+            std::thread::spawn(move || {
+                static WRITE: Mutex<()> = Mutex::new(());
+                let _g = WRITE.lock().unwrap();
+                let tmp = path.with_extension(format!("json.{}.forget.tmp", std::process::id()));
+                if std::fs::write(&tmp, bytes).is_ok() {
+                    let _ = std::fs::rename(&tmp, &path);
+                }
+            });
+        }
+    }
+}
+
+/// [`forget`] on the two maps (pure).
+fn forget_in(map: &mut HashMap<String, Use>, picks: &mut Picks, key: Option<&str>) {
+    match key {
+        Some(k) => {
+            map.remove(k);
+            for choices in picks.values_mut() {
+                choices.remove(k);
+            }
+            picks.retain(|_, choices| !choices.is_empty());
+        }
+        None => {
+            map.clear();
+            picks.clear();
+        }
     }
 }
 
@@ -644,6 +684,8 @@ pub enum Target {
     /// A page of Windows' Settings, a setting on one, or a Control Panel task or tool (`settings_rows.rs`): how it is opened, as
     /// `rf_win::settingscat::Launch` writes it, and its name.
     Setting { launch: String, name: String },
+    /// The answer to a typed calculation (`calc.rs`): copied, never opened or remembered.
+    Calc { result: String },
 }
 
 impl Target {
@@ -654,6 +696,7 @@ impl Target {
             Target::Url { url } => format!("url:{url}"),
             Target::Web { query } => format!("web:{query}"),
             Target::Setting { launch, name } => format!("setting:{launch}:{}", name.to_lowercase()),
+            Target::Calc { result } => format!("calc:{result}"),
         }
     }
 }
@@ -661,6 +704,8 @@ impl Target {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Section {
     Recent,
+    /// The answer to a typed calculation: above everything else, without a header.
+    Calc,
     /// The one item the picks speak for most for this query (`merge_with`): first, whatever its kind.
     Best,
     Apps,
@@ -727,8 +772,17 @@ fn search(query: &str, engine: WebSearch, with_bookmarks: bool, index_on: bool, 
         return Found { items: if show_recent { recent() } else { Vec::new() }, index_building: false, index_off: false };
     }
     let local = search_local(query, engine, with_bookmarks);
-    let files = search_files(query, index_on);
-    Found { items: merge(query, local, files.items), index_building: files.index_building, index_off: files.index_off }
+    let mut files = search_files(query, index_on);
+    let answer = crate::calc::answer(query);
+    // the "*" of a multiplication is not a wildcard: what the index matched with it is noise
+    if answer.is_some() && query.contains('*') {
+        files.items.clear();
+    }
+    let mut items = merge(query, local, files.items);
+    if let Some(result) = answer {
+        items.insert(0, Item { title: result.clone(), detail: t!("Panoya kopyala").to_string(), target: Target::Calc { result }, section: Section::Calc, score: 0 });
+    }
+    Found { items, index_building: files.index_building, index_off: files.index_off }
 }
 
 /// Whether the app `id` is among the installed apps. An empty list (not read yet, or the read failed) keeps everything: nothing is
@@ -742,8 +796,7 @@ pub(crate) fn recent() -> Vec<Item> {
     let used: HashMap<String, Use> = with_usage(|m| m.clone());
     let mut v: Vec<&Use> = used.values().filter(|u| !matches!(u.target, Target::Web { .. })).collect();
     v.sort_by_key(|u| std::cmp::Reverse(boost(u)));
-    // a file deleted since is left out, and so is an app that is no longer installed (the owner, 2026-11-17: "kaldırılan uygulamalar
-    // görünmeye devam ediyor ... fl studio 2025 mesela": the usage memory kept FL Studio 2025 after it was replaced by 2026)
+    // a file deleted since is left out, and so is an app that is no longer installed (the usage memory kept FL Studio 2025 after it was replaced by 2026)
     let installed = apps();
     v.into_iter()
         .filter(|u| !matches!(&u.target, Target::Path { path, .. } if !path.exists()))
@@ -826,6 +879,15 @@ pub(crate) struct FilesFound {
 
 /// Files and folders from the name index, every indexed drive, ranked (blocks: off the UI thread). Needs the index, which only the
 /// main app loads. `query` must not be blank.
+/// Whether HyperSearch finds hidden items too: the file manager's "Show hidden items" (`Settings::show_hidden`), set with the
+/// settings. Off, everything under a hidden folder was left out, AppData with it: issue 1230 could not find the Bluetooth
+/// shortcut of SendTo (`%APPDATA%\Microsoft\Windows\SendTo`) that Everything finds.
+static INCLUDE_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn set_include_hidden(on: bool) {
+    INCLUDE_HIDDEN.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub(crate) fn search_files(query: &str, index_on: bool) -> FilesFound {
     let q = fold(query.trim());
     let (used, lift) = lifts(query);
@@ -863,7 +925,8 @@ pub(crate) fn search_files(query: &str, index_on: bool) -> FilesFound {
         // the best names first, whatever their place in the index (a common fragment matches
         // tens of thousands of files)
         let rank = |name: &str| if glob { Some(500) } else { score(name, &q) };
-        if let Some(found) = rf_win::indexer::search_ranked(query.trim(), &root, false, 60, &rank) {
+        let hidden = INCLUDE_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
+        if let Some(found) = rf_win::indexer::search_ranked(query.trim(), &root, hidden, 60, &rank) {
             for (_, p) in found {
                 add(p, &mut hits);
             }
@@ -988,9 +1051,8 @@ pub fn toggle(cx: &mut App) {
         .map(|d| d.id());
     // automated UI tests: shown without taking the foreground from the user
     let test = std::env::var_os("RUSTYFILES_QUICK_SEARCH_NOACTIVATE").is_some();
-    // with HyperGlass as the app's backdrop the search is on the same glass (the user asked); else Windows' acrylic as before
-    // (not on a Windows without materials: there only the main window takes HyperGlass, issue 78)
-    let glassy = crate::settings::materials_available()
+    // with HyperGlass as the app's backdrop the search is on the same glass; else Windows' acrylic as before
+    let glassy = crate::settings::glass_available()
         && cx.try_global::<Settings>().is_some_and(|s| s.backdrop_in_use() == crate::settings::BackdropPref::Glass);
     let opts = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(origin, size(px(WIDTH), px(64.))))),
@@ -1002,12 +1064,20 @@ pub fn toggle(cx: &mut App) {
         is_movable: false,
         is_resizable: false,
         is_minimizable: false,
-        window_background: crate::theme::popup_material(glassy),
+        // (opaque with "ClearType text" while the material is Solid; Windows rounds its corners)
+        window_background: if !glassy && crate::theme::cleartype_solid() { WindowBackgroundAppearance::Opaque } else { crate::theme::popup_material(glassy) },
         ..Default::default()
     };
     match cx.open_window(opts, move |window, cx| {
         let hwnd = crate::look::window::hwnd_of(window);
         rf_win::window::set_dark_mode(hwnd, Palette::for_window(window).dark);
+        if !glassy && (crate::theme::cleartype_solid() || crate::theme::black_popups()) {
+            rf_win::window::set_rounded_no_border(hwnd);
+            if crate::theme::black_popups() {
+                // black on black needs an edge: the palette's border (white at 14%) over black
+                rf_win::window::set_border_color(hwnd, 0x0024_2424);
+            }
+        }
         crate::glass::keep_out_of_capture(hwnd);
         // summoned from another app: take the keyboard (the hotkey press allows it)
         if !test {
@@ -1054,6 +1124,11 @@ impl QuickSearch {
         })];
         subs.push(cx.observe_window_activation(window, |_, window, cx| {
             if !window.is_window_active() {
+                let wid = window.window_handle().window_id();
+                if crate::fluent_menu::is_open_for(wid, cx) {
+                    crate::fluent_menu::on_dismiss_for(wid, close, cx);
+                    return;
+                }
                 log::info!("quick search: the window lost the foreground and closes");
                 cx.defer(close);
             }
@@ -1112,6 +1187,23 @@ impl QuickSearch {
     }
 
     /// Enter (`how` = Open), Ctrl+Enter (ShowInFolder), Shift+Enter (Preview).
+    /// Takes a recent item (`Some(row)`) or all of them off the list and out of the memory ([`forget`]); the rows go at once.
+    fn forget_recent(&mut self, row: Option<usize>, cx: &mut Context<Self>) {
+        match row {
+            Some(ix) => {
+                let Some(item) = self.items.get(ix).filter(|i| i.section == Section::Recent) else { return };
+                forget(Some(&item.target.key()));
+                self.items.remove(ix);
+            }
+            None => {
+                forget(None);
+                self.items.retain(|i| i.section != Section::Recent);
+            }
+        }
+        self.selected = self.selected.min(self.items.len().saturating_sub(1));
+        cx.notify();
+    }
+
     fn activate(&mut self, how: How, cx: &mut Context<Self>) {
         if self.items_generation != self.generation {
             self.pending = Some(how);
@@ -1159,8 +1251,10 @@ impl QuickSearch {
                     }
                 });
             }
+            (Target::Calc { result }, _) => cx.write_to_clipboard(ClipboardItem::new_string(result.clone())),
         }
-        if !matches!(how, How::Preview) {
+        // (an answer has nothing to preview: every way of choosing it copies and closes)
+        if !matches!(how, How::Preview) || matches!(item.target, Target::Calc { .. }) {
             let query = self.input.read(cx).value().to_string();
             remember_for(&query, &item);
             close_later(cx);
@@ -1196,6 +1290,8 @@ pub(crate) fn section_title(s: Section) -> &'static str {
         Section::Settings => t!("Ayarlar"),
         Section::Bookmarks => t!("Yer imleri"),
         Section::Web => t!("Web"),
+        // (no header: see `render`)
+        Section::Calc => "",
     }
 }
 
@@ -1221,6 +1317,7 @@ impl QuickSearch {
             Target::Url { .. } => L::Globe,
             Target::Web { .. } => L::Search,
             Target::Setting { .. } => L::Settings,
+            Target::Calc { .. } => L::Copy,
         };
         div()
             .size(px(28.))
@@ -1252,8 +1349,32 @@ impl Render for QuickSearch {
         for (ix, item) in items.iter().enumerate() {
             if last != Some(item.section) {
                 last = Some(item.section);
-                list = list.child(div().px_2().pt_2().pb_1().text_xs().text_color(p.text_tertiary).child(section_title(item.section)));
-                child += 1;
+                if item.section == Section::Recent {
+                    // "Temizle": the recent list and what was typed are forgotten (issue 1230)
+                    list = list.child(
+                        h_flex()
+                            .px_2()
+                            .pt_2()
+                            .pb_1()
+                            .text_xs()
+                            .text_color(p.text_tertiary)
+                            .child(div().flex_1().child(section_title(item.section)))
+                            .child(
+                                div()
+                                    .id("qs-forget-all")
+                                    .px_1()
+                                    .rounded(theme::RADIUS_SM)
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(p.hover).text_color(p.text))
+                                    .child(t!("Temizle"))
+                                    .on_click(cx.listener(|this, _, _, cx| this.forget_recent(None, cx))),
+                            ),
+                    );
+                    child += 1;
+                } else if item.section != Section::Calc {
+                    list = list.child(div().px_2().pt_2().pb_1().text_xs().text_color(p.text_tertiary).child(section_title(item.section)));
+                    child += 1;
+                }
             }
             if ix == self.selected {
                 selected_child = child;
@@ -1273,9 +1394,11 @@ impl Render for QuickSearch {
                 ""
             };
             let icon = self.icon(item, &p, cx);
+            let recent = item.section == Section::Recent;
             list = list.child(
                 h_flex()
                     .id(("qs", ix))
+                    .group("qs-row")
                     .relative()
                     .h(px(ROW_H))
                     .px_2()
@@ -1293,6 +1416,25 @@ impl Render for QuickSearch {
                             .when(!item.detail.is_empty(), |d| d.child(div().text_xs().text_color(p.text_tertiary).truncate().child(item.detail.clone()))),
                     )
                     .when(!hint.is_empty(), |d| d.child(div().flex_shrink_0().text_xs().text_color(p.text_tertiary).child(hint)))
+                    // a recent item can be taken off the list: its × under the pointer, Shift+Delete on the selected row (issue 1230)
+                    .when(recent, |d| {
+                        d.child(
+                            div()
+                                .id(("qs-forget", ix))
+                                .flex_shrink_0()
+                                .p_1()
+                                .rounded(theme::RADIUS_SM)
+                                .when(!sel, |d| d.opacity(0.).group_hover("qs-row", |s| s.opacity(1.)))
+                                .hover(|s| s.bg(p.hover))
+                                .child(Icon::new(L::X).size(px(12.)).text_color(p.text_secondary))
+                                .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Listeden kaldır (Shift+Delete)")).build(w, cx))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.forget_recent(Some(ix), cx);
+                                })),
+                        )
+                    })
                     .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                         this.selected = ix;
                         let m = ev.modifiers();
@@ -1300,6 +1442,7 @@ impl Render for QuickSearch {
                     })),
             );
         }
+        let on_answer = matches!(self.items.get(self.selected), Some(Item { target: Target::Calc { .. }, .. }));
         let width = WIDTH;
         let vh = window.viewport_size().height;
         let max_h = self.max_h;
@@ -1310,7 +1453,7 @@ impl Render for QuickSearch {
             self.scroll.scroll_to_item(selected_child);
         }
         // over glass a wash, or the plain fill until the glass runs (never a see-through window with nothing behind it)
-        let fill = self.glass.as_ref().map(|g| crate::glass_watch::panel_fill(p.dark, g.fallback())).or_else(|| crate::theme::popup_fill(&p));
+        let fill = self.glass.as_ref().map(|g| crate::glass_watch::panel_fill(p.dark, g.fallback())).or_else(|| crate::theme::popup_fill(&p)).or_else(|| crate::theme::cleartype_popup_fill(&p));
         v_flex()
             .size_full()
             .when_some(fill, |d, f| d.bg(f))
@@ -1329,6 +1472,11 @@ impl Render for QuickSearch {
                         this.reveal = true;
                         cx.stop_propagation();
                         cx.notify();
+                    }
+                    "delete" if m.shift && this.items.get(this.selected).is_some_and(|i| i.section == Section::Recent) => {
+                        cx.stop_propagation();
+                        let ix = this.selected;
+                        this.forget_recent(Some(ix), cx);
                     }
                     "enter" => {
                         cx.stop_propagation();
@@ -1352,7 +1500,7 @@ impl Render for QuickSearch {
                                 .gap_3()
                                 .items_center()
                                 .child(Icon::new(L::Search).size(px(20.)).text_color(p.text_secondary))
-                                .child(div().flex_1().text_lg().child(Input::new(&self.input).appearance(false))),
+                                .child(div().flex_1().text_lg().child(crate::text_menu::input(&self.input).appearance(false))),
                         )
                         .when(n > 0 || self.index_building, |d| d.child(div().h(px(1.)).w_full().bg(p.divider)))
                         .when(self.index_building, |d| {
@@ -1373,9 +1521,8 @@ impl Render for QuickSearch {
                                     .border_color(p.divider)
                                     .text_xs()
                                     .text_color(p.text_tertiary)
-                                    .child(t!("Enter: aç"))
-                                    .child(t!("Ctrl+Enter: klasörde göster"))
-                                    .child(t!("Shift+Enter: önizle"))
+                                    .when(!on_answer, |d| d.child(t!("Enter: aç")).child(t!("Ctrl+Enter: klasörde göster")).child(t!("Shift+Enter: önizle")))
+                                    .when(on_answer, |d| d.child(format!("Enter: {}", t!("Panoya kopyala"))))
                                     .child(t!("Esc: kapat")),
                             )
                         }),
@@ -1402,6 +1549,25 @@ impl Render for QuickSearch {
 mod tests {
     // (not `super::*`: gpui's own `test` attribute would come with it)
     use super::{Bookmark, WebSearch, fold, parse_bookmarks, score, score_with, web_url};
+
+    #[test]
+    fn forgetting_one_item_takes_its_use_and_its_choices_and_nothing_else() {
+        use super::{Pick, Picks, Target, Use, forget_in};
+        use std::collections::HashMap;
+        let used = |id: &str| Use { count: 3, last: 1, title: id.into(), detail: String::new(), target: Target::App { id: id.into(), name: id.into() } };
+        let mut map: HashMap<String, Use> = [("app:a".to_string(), used("a")), ("app:b".to_string(), used("b"))].into_iter().collect();
+        let pick = Pick { count: 1, last: 1 };
+        let mut picks: Picks = HashMap::new();
+        picks.entry("ph".into()).or_default().insert("app:a".into(), pick);
+        picks.entry("ph".into()).or_default().insert("app:b".into(), pick);
+        picks.entry("x".into()).or_default().insert("app:a".into(), pick);
+        forget_in(&mut map, &mut picks, Some("app:a"));
+        assert!(!map.contains_key("app:a") && map.contains_key("app:b"));
+        assert!(!picks.contains_key("x"), "a query left with no choice goes");
+        assert_eq!(picks["ph"].keys().collect::<Vec<_>>(), ["app:b"]);
+        forget_in(&mut map, &mut picks, None);
+        assert!(map.is_empty() && picks.is_empty());
+    }
 
     #[test]
     fn folding_and_scores() {

@@ -63,6 +63,9 @@ pub struct Live {
     pub error: String,
     /// The file list waits for the user's choice.
     pub choosing: bool,
+    /// A finished torrent that goes on sharing until its ratio or time limit (HyperDownload issue 5), and what it has sent.
+    pub seeding: bool,
+    pub uploaded: u64,
     pub eta: Option<u64>,
 }
 
@@ -99,6 +102,8 @@ pub fn live_of(v: &Value) -> Live {
         map: v.get("hdMap").and_then(Value::as_str).unwrap_or_default().to_string(),
         error: v.get("errorMessage").and_then(Value::as_str).unwrap_or_default().to_string(),
         choosing: v.get("hdChoice").and_then(Value::as_bool) == Some(true),
+        seeding: v.get("hdSeeding").and_then(Value::as_bool) == Some(true),
+        uploaded: num(v, "uploadLength"),
         eta,
     }
 }
@@ -161,11 +166,19 @@ impl DownloadsView {
                 let reload = this.update(cx, |v, cx| {
                     v.rpc = rpc;
                     let total: u64 = live.as_ref().map_or(0, |l| l.iter().map(|d| d.speed).sum());
-                    v.speeds.push_back(total);
+                    // nothing downloading (all finished, cancelled or paused): the skyline goes, it does not stand on for a minute
+                    // as if something were still running (HyperDownload issue 3)
+                    let running = live.as_ref().is_some_and(|l| l.iter().any(|d| d.status == "active" && !d.seeding));
+                    let emptied = !running && total == 0 && !v.speeds.is_empty();
+                    if running || total > 0 {
+                        v.speeds.push_back(total);
+                    } else {
+                        v.speeds.clear();
+                    }
                     while v.speeds.len() > HISTORY {
                         v.speeds.pop_front();
                     }
-                    if live != v.live || total > 0 {
+                    if live != v.live || total > 0 || emptied {
                         v.live = live;
                         cx.notify();
                     }
@@ -444,10 +457,22 @@ fn live_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyElement 
     let paused = d.status == "paused";
     let failed = d.status == "error";
     let sizes = if d.total > 0 { format!("{} / {}", format::size(d.done), format::size(d.total)) } else { format::size(d.done) };
-    let speed = if paused { t!("Duraklatıldı").to_string() } else if d.speed > 0 { crate::transfer_view::speed_text(d.speed as f64) } else { String::new() };
+    let speed = if paused {
+        t!("Duraklatıldı").to_string()
+    } else if d.seeding {
+        t!("Seed ediliyor").to_string()
+    } else if d.speed > 0 {
+        crate::transfer_view::speed_text(d.speed as f64)
+    } else {
+        String::new()
+    };
     let eta = d.eta.filter(|_| !paused && d.speed > 0).map(eta_text).unwrap_or_default();
     let caption = if d.choosing {
         t!("Dosyaların seçilmesi bekleniyor").to_string()
+    } else if d.seeding {
+        // what it gave back, and the share of the download that is
+        let ratio = if d.total > 0 { d.uploaded as f64 / d.total as f64 } else { 0.0 };
+        format!("{} {} · {} {:.2} · {} {}", d.links, t!("eş"), t!("oran"), ratio, format::size(d.uploaded), t!("gönderildi"))
     } else if failed {
         d.error.clone()
     } else if d.torrent {
@@ -498,6 +523,26 @@ fn live_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyElement 
         .into_any_element()
 }
 
+/// The tooltip of a finished download's row: where it came from, as the site and a short path. The whole address was shown before,
+/// and a signed link (a cloud drive's, a CDN's) is hundreds of characters of numbers and tokens (hyperdownload issue 8).
+fn source_tip(source: &str) -> String {
+    const MAX: usize = 60;
+    let rest = source.split_once("://").map_or(source, |(_, r)| r);
+    let rest = rest.split(['?', '#']).next().unwrap_or(rest);
+    let (host, path) = rest.split_once('/').map_or((rest, ""), |(h, p)| (h, p));
+    let host = host.rsplit('@').next().unwrap_or(host);
+    if path.is_empty() {
+        return host.to_string();
+    }
+    let tip = format!("{host}/{path}");
+    if tip.chars().count() <= MAX {
+        return tip;
+    }
+    // the site, then the end of the path (the file's own name is there)
+    let tail: String = path.chars().rev().take(MAX.saturating_sub(host.chars().count() + 3)).collect::<Vec<_>>().into_iter().rev().collect();
+    format!("{host}/…{tail}")
+}
+
 fn done_row(i: usize, e: &Entry, there: bool, p: &Palette) -> AnyElement {
     let (open, show, forget) = (e.path.clone(), e.path.clone(), e.path.clone());
     let when = format::datetime(e.finished_ms);
@@ -510,7 +555,7 @@ fn done_row(i: usize, e: &Entry, there: bool, p: &Palette) -> AnyElement {
         .rounded(theme::RADIUS_SM)
         .hover(|s| s.bg(p.hover))
         .when(!e.source.is_empty(), |d| {
-            let src: SharedString = e.source.clone().into();
+            let src: SharedString = source_tip(&e.source).into();
             d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(src.clone()).build(w, cx))
         })
         .when(there, |d| d.cursor_pointer().on_click(move |ev, _, cx| {
@@ -528,8 +573,10 @@ fn done_row(i: usize, e: &Entry, there: bool, p: &Palette) -> AnyElement {
                 .flex_shrink_0()
                 .gap_1()
                 .when(there, |d| {
-                    d.child(icon_button(("dl-show", i), L::FolderOpen, t!("Klasörde göster"), p).on_click(move |_, _, cx| {
-                        crate::workspace::route_ipc(format!("{}{}", crate::workspace::SELECT_PREFIX, show.display()), cx);
+                    d.child(icon_button(("dl-show", i), L::FolderOpen, t!("Klasörde göster"), p).on_click(move |_, window, cx| {
+                        // (after this window's own update is over: see `show_in_folder_from`)
+                        let (from, file) = (window.window_handle(), show.clone());
+                        cx.defer(move |cx| crate::workspace::show_in_folder_from(from, &file, cx));
                     }))
                 })
                 .child(icon_button(("dl-forget", i), L::X, t!("Listeden kaldır"), p).on_click(move |_, _, _| hd_history::forget(&forget))),
@@ -580,7 +627,7 @@ pub fn open_window(cx: &mut App) {
     let options = WindowOptions {
         window_bounds: Some(bounds),
         window_min_size: Some(size(px(560.), px(360.))),
-        window_background: crate::theme::window_material(WindowBackgroundAppearance::MicaBackdrop),
+        window_background: crate::theme::cleartype_material(WindowBackgroundAppearance::MicaBackdrop),
         ..gpui_kit::component::TitleBar::window_options()
     };
     match cx.open_window(options, |window, cx| {
@@ -616,5 +663,20 @@ mod tests {
         assert!(t.torrent);
         assert_eq!(t.name, "Film (2026)");
         assert_eq!(t.eta, Some(40));
+    }
+}
+
+#[cfg(test)]
+mod source_tip_tests {
+    use super::source_tip;
+
+    #[test]
+    fn a_long_signed_link_shows_its_site_and_the_end_of_its_path() {
+        assert_eq!(source_tip("https://example.com/a/file.zip?sig=123456789"), "example.com/a/file.zip");
+        assert_eq!(source_tip("https://user:pw@host.net"), "host.net");
+        let long = format!("https://drive.example.com/{}/movie.mkv?token={}", "1234567890".repeat(10), "9".repeat(200));
+        let tip = source_tip(&long);
+        assert!(tip.starts_with("drive.example.com/…") && tip.ends_with("movie.mkv"), "{tip}");
+        assert!(tip.chars().count() <= 62, "{tip}");
     }
 }

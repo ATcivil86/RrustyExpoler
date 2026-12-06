@@ -35,7 +35,7 @@ use std::time::{Duration, Instant};
 
 use futures::future::{Either, select};
 use gpui_kit::assets::IconName as L;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -561,13 +561,22 @@ impl StartView {
         }
     }
 
+    /// Opens the text-box right-click menu for the search field at `screen_pos` (logical screen coords).
+    pub fn open_field_menu(&mut self, screen_pos: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open() {
+            self.focus_field(window, cx);
+            let at = screen_pos - window.bounds().origin;
+            crate::text_menu::show_at(&self.input, at, window, cx);
+        }
+    }
+
     /// The window is on the screen: the glass goes on, the keyboard goes to the field.
     pub fn on_shown(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.popup.is_none() && self.shown {
             // an island growing into this panel: its glass is a shape in the window that the growth moves (grow_host.rs)
             self.popup = Some(match super::grow_host::shape_for_attach(PanelId::START, cx) {
-                Some((shape, radius)) => PopupGlass::start_panel_shaped(self.hwnd, dark, shape, radius),
-                None => PopupGlass::start_panel(self.hwnd, dark),
+                Some((shape, radius)) => PopupGlass::start_dock_panel_shaped(self.hwnd, dark, shape, radius),
+                None => PopupGlass::start_dock_panel(self.hwnd, dark),
             });
             self._watch = Some(glass_watch::watch(cx, |this: &mut Self| this.popup.as_mut()));
         }
@@ -898,7 +907,7 @@ impl StartView {
     /// What is started from the panel may take the foreground, whichever process ends up showing its window. Called on the user's
     /// click or Enter, while the panel is the window in front (only then may this process give the right away).
     ///
-    /// WHY (the user, 2026-11-14: "başlattan bir uygulamayı açınca mesela tam ekran chrome açıksa onun arkasında açılıyor sanki").
+    /// WHY (an app started from Start opened behind a full-screen window).
     /// An entry of "All apps" is started by the shell's "open" of its AppsFolder item, and that verb is carried out by Explorer, not
     /// by this process (with no Explorer running it answers "class not registered": `rf_win::apps::launch`). So the program is a child
     /// of Explorer, which is not the process in front, and Windows' foreground lock applies to it: when the panel goes, the window
@@ -1208,6 +1217,11 @@ impl StartView {
                                 log::warn!("start: a settings page could not be opened");
                             }
                         });
+                        self.finish(cx);
+                    }
+                    // (the quick search's alone: the Start panel's results have no calculations)
+                    (Target::Calc { result }, _) => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(result.clone()));
                         self.finish(cx);
                     }
                 }
@@ -1672,7 +1686,7 @@ impl Render for StartView {
         // (whether the plain fill is whole: while the glass grows, the engine's own report at this frame decides, not this view's watch,
         // which is up to 50 ms late and used to paint one opaque dark frame at the start of the motion, see `Run::wash`)
         let plain = grown.map_or_else(|| self.popup.as_ref().is_none_or(|g| g.fallback()), |g| g.plain);
-        let fill = glass_watch::panel_fill(dark, plain);
+        let fill = glass_watch::dock_panel_fill(dark, plain);
         let frame = match (self.anim, grown) {
             (_, Some(_)) => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
             (Some((t, opening)), None) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),
@@ -1822,6 +1836,7 @@ impl StartView {
                         Target::Url { .. } => Icon::new(L::Globe).size(px(20.)).text_color(secondary).into_any_element(),
                         Target::Web { .. } => Icon::new(L::Search).size(px(20.)).text_color(secondary).into_any_element(),
                         Target::Setting { .. } => Icon::new(L::Settings).size(px(20.)).text_color(secondary).into_any_element(),
+                        Target::Calc { .. } => Icon::new(L::Copy).size(px(20.)).text_color(secondary).into_any_element(),
                     };
                     (title, item.detail.clone(), icon)
                 }
@@ -1943,7 +1958,7 @@ impl StartView {
     fn render_overlays(&mut self, pal: Palette, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out = Vec::new();
         let dark = pal.mix < 0.5;
-        let menu_fill = glass_watch::panel_fill(dark, true);
+        let menu_fill = glass_watch::dock_panel_fill(dark, true);
         let (hover, pressed) = (pal.hover_fill().hsla(), pal.pressed_fill().hsla());
         let text = pal.text().hsla();
         let border = pal.separator().hsla();

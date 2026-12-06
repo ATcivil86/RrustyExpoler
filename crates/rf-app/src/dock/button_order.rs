@@ -209,7 +209,7 @@ mod tests {
         let launcher = std::path::PathBuf::from("launcher.exe");
         let command = Launch::Exe { path: launcher.clone(), args: String::new() };
         let task = Task { hwnd: 1, title: "Editor".into(), pid: 1, exe: Some(target.clone()), app_id: Some(key.into()), minimized: false,
-            relaunch: Some(Relaunch { program: launcher, args: String::new(), name: None }) };
+            relaunch: Some(Relaunch { program: launcher, args: String::new(), name: None, icon: None }) };
         let mut item = app(key, false, true);
         let DockItem::App(button) = &mut item else { unreachable!() };
         button.launch = Some(command.clone());

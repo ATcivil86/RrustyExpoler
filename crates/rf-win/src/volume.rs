@@ -103,6 +103,35 @@ pub fn set_label(root: &Path, label: &str) -> std::io::Result<()> {
     unsafe { SetVolumeLabelW(windows::core::PCWSTR(wr.as_ptr()), label) }.map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xffff))
 }
 
+/// BitLocker's state of a drive as the shell gives it (`System.Volume.BitLockerProtection`): 6 is "locked". Read without
+/// administrator rights, from the same property Explorer draws its lock from. `None` when the shell has no value.
+pub fn bitlocker_state(letter: char) -> Option<u32> {
+    use windows::Win32::System::Com::StructuredStorage::PropVariantToUInt32;
+    use windows::Win32::UI::Shell::PropertiesSystem::{GPS_DEFAULT, IPropertyStore, PSGetPropertyKeyFromName, SHGetPropertyStoreFromParsingName};
+    use windows::core::w;
+    ensure_com();
+    let root = wide(&format!("{letter}:\\"));
+    unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreFromParsingName(PCWSTR(root.as_ptr()), None, GPS_DEFAULT).ok()?;
+        let mut key = Default::default();
+        PSGetPropertyKeyFromName(w!("System.Volume.BitLockerProtection"), &mut key).ok()?;
+        let v = store.GetValue(&key).ok()?;
+        PropVariantToUInt32(&v).ok()
+    }
+}
+
+/// Whether the drive is locked by BitLocker (its contents can't be read until it is unlocked).
+pub fn bitlocker_locked(letter: char) -> bool {
+    bitlocker_state(letter) == Some(6)
+}
+
+/// Windows' own "enter the password to unlock this drive" window (bdeunlock.exe, what Explorer opens for a locked drive); returns
+/// once it is closed, unlocked or not. Blocking: call it off the UI thread.
+pub fn bitlocker_unlock_prompt(letter: char) -> std::io::Result<()> {
+    let system = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    std::process::Command::new(system.join("System32").join("bdeunlock.exe")).arg(format!("{letter}:")).status().map(|_| ())
+}
+
 /// The removable drives that hold a volume now (a USB stick, a card in a reader): letter and label, in letter order. An empty card
 /// reader is left out. Blocks briefly (one call for each drive letter in use, one more for each removable one): off the UI thread.
 /// (A USB hard disk reports itself as a fixed drive and is not in this list yet.)
@@ -122,14 +151,30 @@ pub fn removable_drives() -> Vec<(char, String)> {
         .collect()
 }
 
+/// Whether a drive of this type (`GetDriveTypeW`) may be asked to eject: one with removable media (2), a disc drive (5), and a
+/// fixed disk (3) on an outside bus.
+///
+/// WHY the last one (issue 622, the log of 2026-12-04: "E: sürücüsü çıkarılabilir değil"). An external hard disk or SSD reports
+/// itself as a FIXED disk. The sidebar and the Dock have offered to eject such a disk since discussion 762, as File Explorer
+/// does, but this check still took only removable media, so the eject of an external disk was refused before Windows was even
+/// asked, every time. Pure.
+pub fn may_eject(drive_type: u32, external: bool) -> bool {
+    matches!(drive_type, 2 | 5) || (drive_type == 3 && external)
+}
+
 /// Fails when files are still open on the drive.
 pub fn eject(drive_letter: char) -> anyhow::Result<()> {
     let letter = drive_letter.to_ascii_uppercase();
-    anyhow::ensure!(letter.is_ascii_uppercase(), "Geçersiz sürücü harfi");
+    anyhow::ensure!(letter.is_ascii_uppercase(), crate::tr::tr("Geçersiz sürücü harfi"));
     let root = format!("{letter}:\\");
     let rw = wide(&root);
     let t = unsafe { GetDriveTypeW(PCWSTR(rw.as_ptr())) };
-    anyhow::ensure!(t == 2 || t == 5, "{letter}: sürücüsü çıkarılabilir değil");
+    anyhow::ensure!(may_eject(t, t == 3 && crate::drives::external_bus(letter)), crate::tr::tr("{letter}: sürücüsü çıkarılabilir değil").replace("{letter}", &letter.to_string()));
+    // an external hard disk or SSD: asked of the device manager, which says who refuses; the shell's verb below answered for such
+    // a disk with a box of its own and nothing a program can read (see `device_eject`)
+    if t == 3 {
+        return crate::device_eject::eject(letter);
+    }
 
     ensure_com();
     unsafe {
@@ -144,6 +189,9 @@ pub fn eject(drive_letter: char) -> anyhow::Result<()> {
             cm.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL).ok()?;
             let info = CMINVOKECOMMANDINFO {
                 cbSize: std::mem::size_of::<CMINVOKECOMMANDINFO>() as u32,
+                // (no window of the shell's own: a refused eject put up Windows' "An error occurred while ejecting" box, with a
+                // name of garbage letters on an external disk, behind or beside our own "in use" message: issue 622, 2026-12-05)
+                fMask: 0x0000_0400, // CMIC_MASK_FLAG_NO_UI
                 lpVerb: PCSTR(s!("eject").as_ptr()),
                 nShow: SW_SHOWNORMAL.0,
                 ..Default::default()
@@ -167,6 +215,16 @@ mod tests {
         assert!(v.total > 0 && v.free <= v.total);
         assert!(!v.filesystem.is_empty());
         assert_eq!(v.serial_string().len(), 9);
+    }
+
+    #[test]
+    fn an_external_disk_may_be_ejected_and_an_internal_one_may_not() {
+        assert!(may_eject(2, false), "a USB stick, a card");
+        assert!(may_eject(5, false), "a disc drive");
+        assert!(may_eject(3, true), "an external hard disk: fixed, on an outside bus (issue 622)");
+        assert!(!may_eject(3, false), "an internal disk");
+        assert!(!may_eject(4, false) && !may_eject(4, true), "a network drive");
+        assert!(!may_eject(0, true) && !may_eject(1, true));
     }
 
     #[test]

@@ -2,8 +2,8 @@
 //!
 //! Capturing uses a keystroke interceptor, so the pressed keys never reach their current action
 //! (pressing Ctrl+N while recording does not open a window). Escape cancels. The new binding is
-//! stored in `settings.toml` → `[keybindings]` and bound immediately; bindings are additive, so
-//! the previous keys keep working until restart after a reset.
+//! stored in `settings.toml` → `[keybindings]`, and every shortcut is bound anew at once (`actions::rebind`): the new keys
+//! replace the command's built-in ones, and after a reset the built-in ones are back and the custom ones gone, with no restart.
 
 use gpui_kit::*;
 
@@ -97,14 +97,7 @@ pub fn init(cx: &mut App) {
             s.keybindings.retain(|_, a| *a != action);
             s.keybindings.insert(keys.clone(), action.clone());
         });
-        // bind just the new key (re-binding the whole map would stack duplicates)
-        match cx.build_action(&format!("rustyfiles::{action}"), None) {
-            Ok(a) => match KeyBinding::load(&keys, a, None, false, None, cx) {
-                Ok(b) => cx.bind_keys([b]),
-                Err(e) => log::warn!("keybinding {keys:?}: {e}"),
-            },
-            Err(e) => log::warn!("keybinding action {action:?}: {e}"),
-        }
+        crate::actions::rebind(cx);
         window.refresh();
     })
     .detach();
@@ -151,6 +144,42 @@ pub fn custom_keys(action: &str, cx: &App) -> Option<String> {
         .map(|(k, _)| k.clone())
 }
 
+/// The commands menus list with their built-in keys written out: those keys, and the command's action name.
+const MENU_KEYS: &[(&str, &str)] = &[
+    ("Enter", "OpenSelected"),
+    ("Ctrl+V", "PasteItems"),
+    ("Ctrl+Shift+C", "CopyPath"),
+    ("Ctrl+Alt+D", "DuplicateItems"),
+    ("Shift+Del", "DeletePermanently"),
+    ("Ctrl+Shift+S", "AddToShelf"),
+    ("F2", "RenameItem"),
+    ("Shift+F5", "CopyToOtherPane"),
+    ("Ctrl+Shift+`", "OpenTerminal"),
+    ("Alt+Enter", "Properties"),
+    ("Ctrl+R", "Refresh"),
+    ("Ctrl+Z", "Undo"),
+    ("Ctrl+Y", "Redo"),
+    ("Ctrl+H", "ToggleHidden"),
+    ("Ctrl+A", "SelectAll"),
+    ("Ctrl+,", "GoSettings"),
+    ("Ctrl+Shift+1", "ViewDetails"),
+    ("Ctrl+Shift+2", "ViewGrid"),
+    ("Ctrl+Shift+3", "ViewColumns"),
+    ("Ctrl+Shift+4", "ViewCards"),
+    ("Ctrl+Shift+5", "ViewList"),
+];
+
+/// The keys a menu shows beside a command it lists with its built-in keys `built_in` ("Ctrl+Shift+C"): the user's own when Settings ›
+/// Keyboard shortcuts gave the command some (they replace the built-in ones, `actions::bind_defaults`), else `built_in`.
+pub fn menu_keys(built_in: &'static str, cx: &App) -> SharedString {
+    MENU_KEYS
+        .iter()
+        .find(|(k, _)| *k == built_in)
+        .and_then(|(_, action)| custom_keys(action, cx))
+        .map(|keys| pretty(&keys).into())
+        .unwrap_or_else(|| built_in.into())
+}
+
 /// A shortcut as compared between commands: "Ctrl+Shift+K" and "ctrl-shift-k" are the same,
 /// as are the arrows and Del of the built-in list and the names GPUI gives those keys.
 pub fn canon(shown: &str) -> String {
@@ -173,12 +202,33 @@ pub fn canon(shown: &str) -> String {
 /// `entries` is (label, built-in keys as shown, action name); a custom shortcut replaces the
 /// built-in one in the comparison.
 pub fn conflicts(entries: &[(&'static str, &'static str, String)], custom: &dyn Fn(&str) -> Option<String>) -> std::collections::HashMap<String, &'static str> {
+    conflicts_on(entries, custom, &|digit| rf_win::keys::shifted_char(0x30 + digit as u16))
+}
+
+/// A shortcut with Shift and a digit, in the form the keyboard gives it: "ctrl+shift+2" is "ctrl+@" on a US layout (GPUI reports
+/// Shift+digit as the character the layout makes of it, without Shift), and that is how a recorded shortcut is written. So the
+/// built-in "Ctrl+Shift+2" and a custom "ctrl-@" are the same keys there. `shifted` gives the layout's character for a digit; the
+/// forms `actions::bind_layout_shifted` does not bind (a letter or digit, or a sign of the zoom keys) are left as they are.
+fn typed_form(canon: &str, shifted: &dyn Fn(u8) -> Option<String>) -> String {
+    let parts: Vec<&str> = canon.split('+').collect();
+    let (Some(last), true) = (parts.last(), parts.contains(&"shift")) else { return canon.to_string() };
+    let Some(digit) = (last.len() == 1).then(|| last.as_bytes()[0]).filter(u8::is_ascii_digit) else { return canon.to_string() };
+    match shifted(digit - b'0') {
+        Some(ch) if !ch.chars().any(|c| c.is_alphanumeric()) && !matches!(ch.as_str(), "+" | "-" | "=") => {
+            let mods: Vec<&str> = parts[..parts.len() - 1].iter().copied().filter(|p| *p != "shift").collect();
+            if mods.is_empty() { ch } else { format!("{}+{ch}", mods.join("+")) }
+        }
+        _ => canon.to_string(),
+    }
+}
+
+fn conflicts_on(entries: &[(&'static str, &'static str, String)], custom: &dyn Fn(&str) -> Option<String>, shifted: &dyn Fn(u8) -> Option<String>) -> std::collections::HashMap<String, &'static str> {
     let keys: Vec<Option<String>> = entries
         .iter()
         .map(|(_, built_in, action)| match custom(action) {
-            Some(k) => Some(canon(&pretty(&k))),
+            Some(k) => Some(typed_form(&canon(&pretty(&k)), shifted)),
             None if built_in.is_empty() => None,
-            None => Some(canon(built_in)),
+            None => Some(typed_form(&canon(built_in), shifted)),
         })
         .collect();
     let mut out = std::collections::HashMap::new();
@@ -198,11 +248,21 @@ pub fn reset(action: &str, cx: &mut App) {
     crate::settings::update(cx, |s| {
         s.keybindings.retain(|_, a| *a != action && a.strip_prefix("rustyfiles::") != Some(action.as_str()))
     });
+    crate::actions::rebind(cx);
 }
 
 #[cfg(test)]
 mod tests {
     use super::pretty;
+
+    #[test]
+    fn the_commands_whose_keys_menus_show_are_commands_settings_lists() {
+        // (the action names a renamed command would no longer match; "Open" and "Redo" are not in Settings' list: they keep their keys)
+        let entries = crate::command_palette::shortcut_entries();
+        for (_, action) in super::MENU_KEYS {
+            assert!(entries.iter().any(|(_, _, a)| a == action) || ["OpenSelected", "Redo"].contains(action), "{action}");
+        }
+    }
 
     #[test]
     fn a_custom_shortcut_on_another_commands_keys_is_reported() {
@@ -225,6 +285,25 @@ mod tests {
             _ => None,
         };
         assert!(super::conflicts(&entries, &moved).is_empty());
+    }
+
+    /// (a Discord report, 2026-12-04: Ctrl+Shift+2 recorded for another command was written "Ctrl+@" and nothing said that the
+    /// cards layout already had those keys)
+    #[test]
+    fn a_recorded_shift_digit_is_the_same_keys_as_the_built_in_shortcut_written_with_shift() {
+        let us = |d: u8| [")", "!", "@", "#", "$", "%", "^", "&", "*", "("].get(d as usize).map(|s| s.to_string());
+        assert_eq!(super::typed_form("ctrl+shift+2", &us), "ctrl+@");
+        assert_eq!(super::typed_form("ctrl+@", &us), "ctrl+@");
+        assert_eq!(super::typed_form("ctrl+2", &us), "ctrl+2", "no Shift: the digit itself");
+        assert_eq!(super::typed_form("ctrl+shift+k", &us), "ctrl+shift+k");
+        // (Turkish Q: Shift+4 is "+", the zoom key: left as written, as it is left unbound)
+        let tr = |d: u8| (d == 4).then(|| "+".to_string());
+        assert_eq!(super::typed_form("ctrl+shift+4", &tr), "ctrl+shift+4");
+        let entries = [("Kart görünümü", "Ctrl+Shift+2", "ViewGrid".to_string()), ("Oturumu kaydet", "", "SaveSession".to_string())];
+        let recorded = |a: &str| (a == "SaveSession").then(|| "ctrl-@".to_string());
+        let c = super::conflicts_on(&entries, &recorded, &us);
+        assert_eq!(c.get("SaveSession"), Some(&"Kart görünümü"));
+        assert_eq!(c.get("ViewGrid"), Some(&"Oturumu kaydet"));
     }
 
     #[test]

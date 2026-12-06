@@ -39,11 +39,16 @@ impl StartCell {
         let extra = self.grow * self.width;
         let picture_side = self.width + 2.0 * extra;
         let active = panel::is_start_open_on(mon, cx);
+        let vertical = host::vertical(cx);
         div()
             .id("dock-joined-start")
-            .absolute().left(u(self.x)).bottom(u(bottom))
+            .absolute()
+            .when(!vertical, |d| d.left(u(self.x)).bottom(u(bottom)))
+            .when(vertical, |d| d.top(u(self.x)).right(u(bottom)))
             .size(u(self.width)).cursor_pointer()
-            .child(div().absolute().left(u(self.dx - extra)).top(u(-self.up - extra))
+            .child(div().absolute()
+                .when(!vertical, |d| d.left(u(self.dx - extra)).top(u(-self.up - extra)))
+                .when(vertical, |d| d.top(u(self.dx - extra)).left(u(-self.up - extra)))
                 .size(u(picture_side)).flex().items_center().justify_center().opacity(self.opacity)
                 .child(start_button::logo(self.glyph_frames, picture_side * k / plan::LOGO, scale, pal.mix)))
             .when(labels, |cell| {
@@ -54,9 +59,11 @@ impl StartCell {
             })
             .when(active, |cell| {
                 let (width, height) = look::running_dot_size(true);
-                cell.child(div().absolute().left(u((self.width - width) / 2.0))
-                    .bottom(u(-DOT_DROP - if labels { LABEL_H } else { 0.0 }))
-                    .w(u(width)).h(u(height)).rounded_full().bg(pal.running_dot(true).hsla()))
+                let at = u((self.width - width) / 2.0);
+                let outward = u(-DOT_DROP - if labels { LABEL_H } else { 0.0 });
+                cell.child(div().absolute()
+                    .when(!vertical, |d| d.left(at).bottom(outward).w(u(width)).h(u(height)))
+                    .when(vertical, |d| d.top(at).right(outward).h(u(width)).w(u(height))).rounded_full().bg(pal.running_dot(true).hsla()))
             })
             .on_hover(cx.listener(|me, hovered: &bool, _, cx| {
                 if *hovered != me.start_glyph.is_hovered() {
@@ -84,7 +91,8 @@ impl StartCell {
                 }
                 cx.defer(move |cx| left::press_start(mon, cx));
             }))
-            .on_mouse_up(MouseButton::Right, cx.listener(move |me, _, _, cx| {
+            .on_mouse_up(MouseButton::Right, cx.listener(move |me, ev: &MouseUpEvent, _, cx| {
+                if ev.modifiers.shift { return; }
                 cx.stop_propagation();
                 if !me.right.row_up() && me.drag.is_none() {
                     cx.defer(move |cx| left::start_context_menu(mon, cx));

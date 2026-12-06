@@ -1,20 +1,15 @@
-//! Reads and changes the opacity of Explorer's taskbar windows. Windows Snap relies on the taskbar retaining `WS_VISIBLE`.
-//!
-//! Window handles and process IDs can be reused. Before changing a window, check its class, owner, process start time
-//! and Explorer image. Mark the original opacity on the HWND before changing the layered attributes, so the guard can
-//! undo an interrupted operation. Remove the mark after a successful restore. A visibility record from an older
-//! version still needs an asynchronous show request: waiting on a hung Explorer thread would block recovery.
+//! Reads and shows or hides native Explorer taskbar windows. Older hosts also saved an opacity marker on those windows.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::PathBuf;
 
-use windows::Win32::Foundation::{COLORREF, CloseHandle, ERROR_SUCCESS, FILETIME, GetLastError, HANDLE, HWND, LPARAM, RECT, SetLastError};
+use windows::Win32::Foundation::{COLORREF, CloseHandle, ERROR_SUCCESS, FILETIME, GetLastError, HWND, LPARAM, RECT, SetLastError};
 use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GWL_EXSTYLE, GetClassNameW, GetLayeredWindowAttributes, GetPropW, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
-    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, RemovePropW, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetPropW, SetWindowLongW, SetWindowPos, WS_EX_LAYERED,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, RemovePropW, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowLongW, SetWindowPos, WS_EX_LAYERED,
 };
 use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
@@ -34,11 +29,6 @@ impl LayerAttributes {
     fn transparent(self) -> bool {
         self.flags.contains(LWA_ALPHA) && self.alpha == 0
     }
-
-    fn restorable_alpha(self) -> Option<OriginalOpacity> {
-        (self.flags.contains(LWA_ALPHA) && self.alpha != 0 && self.flags.0 & !(LWA_ALPHA | LWA_COLORKEY).0 == 0)
-            .then_some(OriginalOpacity::Alpha(self.alpha))
-    }
 }
 
 fn extended_style(hwnd: HWND) -> Result<u32, String> {
@@ -52,9 +42,9 @@ fn extended_style(hwnd: HWND) -> Result<u32, String> {
     }
 }
 
-fn set_layered_bit(hwnd: HWND, enabled: bool) -> Result<(), String> {
+fn remove_layered_bit(hwnd: HWND) -> Result<(), String> {
     let previous = extended_style(hwnd)?;
-    let wanted = if enabled { previous | WS_EX_LAYERED.0 } else { previous & !WS_EX_LAYERED.0 };
+    let wanted = previous & !WS_EX_LAYERED.0;
     if wanted != previous {
         unsafe {
             SetLastError(ERROR_SUCCESS);
@@ -63,7 +53,7 @@ fn set_layered_bit(hwnd: HWND, enabled: bool) -> Result<(), String> {
             }
         }
     }
-    if (extended_style(hwnd)? & WS_EX_LAYERED.0 != 0) != enabled {
+    if extended_style(hwnd)? & WS_EX_LAYERED.0 != 0 {
         return Err("the layered style did not take effect".into());
     }
     Ok(())
@@ -94,28 +84,9 @@ struct MaskMark {
     applied: bool,
 }
 
-impl MaskMark {
-    fn store(self, hwnd: HWND) -> Result<(), String> {
-        let code = self.original.code() | if self.applied { MASK_APPLIED } else { 0 };
-        unsafe { SetPropW(hwnd, OPACITY_OWNER, Some(HANDLE(code as *mut c_void))) }.map_err(|err| err.to_string())
-    }
-}
-
 fn marked_opacity(hwnd: HWND) -> Option<MaskMark> {
     let code = unsafe { GetPropW(hwnd, OPACITY_OWNER) }.0 as usize;
     Some(MaskMark { original: OriginalOpacity::from_code(code & !MASK_APPLIED)?, applied: code & MASK_APPLIED != 0 })
-}
-
-fn original_opacity(hwnd: HWND) -> Option<OriginalOpacity> {
-    if extended_style(hwnd).ok()? & WS_EX_LAYERED.0 == 0 {
-        Some(OriginalOpacity::Unlayered)
-    } else {
-        layer_attributes(hwnd).ok()?.restorable_alpha()
-    }
-}
-
-fn mask_confirmed(hwnd: HWND) -> bool {
-    marked_opacity(hwnd).is_some() && unsafe { IsWindowVisible(hwnd) }.as_bool() && layer_attributes(hwnd).is_ok_and(LayerAttributes::transparent)
 }
 
 /// When the process started, in FILETIME ticks; None when it cannot be asked (gone, or not ours to ask).
@@ -176,7 +147,6 @@ unsafe extern "system" fn collect_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let explorer = *c.explorer.entry(pid).or_insert_with(|| pid != 0 && runs_windows_explorer(pid));
         let mut r = RECT::default();
         let _ = GetWindowRect(hwnd, &mut r);
-        let native_visible = IsWindowVisible(hwnd).as_bool();
         let mark = if explorer { marked_opacity(hwnd) } else { None };
         c.found.push(LiveWindow {
             handle: hwnd.0 as isize,
@@ -184,9 +154,8 @@ unsafe extern "system" fn collect_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
             pid,
             start: if pid != 0 { process_start_time(pid).unwrap_or(0) } else { 0 },
             explorer,
-            visible: native_visible && !(mark.is_some() && layer_attributes(hwnd).is_ok_and(LayerAttributes::transparent)),
-            mask_owned: mark.is_some(),
-            opacity: if explorer { mark.map(|mark| mark.original).or_else(|| original_opacity(hwnd)) } else { None },
+            visible: IsWindowVisible(hwnd).as_bool(),
+            legacy_opacity: mark.map(|mark| mark.original),
             rect: [r.left, r.top, r.right, r.bottom],
         });
     }
@@ -243,7 +212,7 @@ fn restore_opacity(hwnd: HWND, mark: MaskMark) -> Result<(), String> {
     if extended_style(hwnd)? & WS_EX_LAYERED.0 != 0 {
         match restore_layer(mark, layer_attributes(hwnd).ok()) {
             LayerRestore::Keep => (),
-            LayerRestore::RemoveLayeredBit => set_layered_bit(hwnd, false)?,
+            LayerRestore::RemoveLayeredBit => remove_layered_bit(hwnd)?,
             LayerRestore::WriteAlpha(layer) => write_alpha(hwnd, layer)?,
             LayerRestore::Retry => return Err("cannot verify current layered taskbar attributes".into()),
         }
@@ -252,47 +221,27 @@ fn restore_opacity(hwnd: HWND, mark: MaskMark) -> Result<(), String> {
     Ok(())
 }
 
-pub fn mask_taskbar(target: &Target) -> Result<(), String> {
-    let hwnd = target_window(target)?;
+pub fn is_visible(handle: isize) -> bool {
+    // SAFETY: a plain query.
+    unsafe { IsWindowVisible(HWND(handle as *mut c_void)).as_bool() }
+}
+
+/// Hides or shows ONE window that is still the window `t` names. Queued (see the module docs): `Ok` means "asked", not "done".
+pub fn set_visible(t: &Target, visible: bool) -> Result<(), String> {
+    let hwnd = target_window(t)?;
     if let Some(mark) = marked_opacity(hwnd) {
-        if mask_confirmed(hwnd) {
-            return Ok(());
+        if !visible {
+            return Err("cannot hide a taskbar awaiting opacity restoration".into());
         }
         restore_opacity(hwnd, mark)?;
     }
-    let original = target.opacity.ok_or("missing original taskbar opacity")?;
-    if !unsafe { IsWindowVisible(hwnd) }.as_bool() || original_opacity(hwnd) != Some(original) {
-        return Err("taskbar visibility or opacity changed before masking".into());
+    if visible && t.opacity.is_some() {
+        return Ok(());
     }
-    let transparent = match original {
-        OriginalOpacity::Unlayered => LayerAttributes { color_key: COLORREF(0), alpha: 0, flags: LWA_ALPHA },
-        OriginalOpacity::Alpha(_) => LayerAttributes { alpha: 0, ..layer_attributes(hwnd)? },
-    };
-    let mark = MaskMark { original, applied: false };
-    mark.store(hwnd)?;
-    let applied = (|| {
-        if original == OriginalOpacity::Unlayered {
-            set_layered_bit(hwnd, true)?;
-        }
-        write_alpha(hwnd, transparent)?;
-        MaskMark { applied: true, ..mark }.store(hwnd)
-    })();
-    if let Err(apply_error) = applied {
-        restore_opacity(target_window(target)?, mark).map_err(|restore_error| format!("{apply_error}; restore: {restore_error}"))?;
-        return Err(apply_error);
+    unsafe {
+        let action = if visible { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
+        SetWindowPos(hwnd, None, 0, 0, 0, 0, action | SWP_ASYNCWINDOWPOS | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE).map_err(|e| e.to_string())
     }
-    Ok(())
-}
-
-pub fn restore_taskbar(target: &Target) -> Result<(), String> {
-    let hwnd = target_window(target)?;
-    if let Some(mark) = marked_opacity(hwnd) {
-        return restore_opacity(hwnd, mark);
-    }
-    if target.opacity.is_none() && !unsafe { IsWindowVisible(hwnd) }.as_bool() {
-        unsafe { SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) }.map_err(|err| err.to_string())?;
-    }
-    Ok(())
 }
 
 pub fn wait_visible(targets: &[Target]) -> usize {
@@ -310,14 +259,20 @@ pub fn wait_visible(targets: &[Target]) -> usize {
 }
 
 pub fn wait_hidden(targets: &[Target]) -> Vec<Target> {
-    targets.iter().filter(|target| !target_window(target).is_ok_and(mask_confirmed)).cloned().collect()
+    for _ in 0..10 {
+        if targets.iter().all(|t| !is_visible(t.handle)) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    targets.iter().filter(|t| is_visible(t.handle)).cloned().collect()
 }
 
 /// Shows `targets` and waits until they are visible. `Err` names how many did not come back.
 fn show_and_verify(targets: &[Target]) -> Result<(), String> {
     let mut failed = 0;
     for t in targets {
-        if restore_taskbar(t).is_err() {
+        if set_visible(t, true).is_err() {
             failed += 1;
         }
     }
@@ -367,11 +322,9 @@ mod tests {
     #[test]
     fn a_foreign_color_key_and_flags_survive_the_alpha_round_trip() {
         let original = LayerAttributes { alpha: 173, color_key: COLORREF(0x123456), flags: LWA_ALPHA | LWA_COLORKEY };
-        let mark = MaskMark { original: original.restorable_alpha().unwrap(), applied: true };
+        let mark = MaskMark { original: OriginalOpacity::Alpha(173), applied: true };
         assert_eq!(restore_layer(mark, Some(LayerAttributes { alpha: 0, ..original })), LayerRestore::WriteAlpha(original));
         assert_eq!(restore_layer(mark, Some(LayerAttributes { alpha: 83, ..original })), LayerRestore::Keep);
-        assert_eq!(LayerAttributes { flags: LWA_COLORKEY, ..original }.restorable_alpha(), None);
-        assert_eq!(LayerAttributes { alpha: 0, ..original }.restorable_alpha(), None);
         let plain = MaskMark { original: OriginalOpacity::Unlayered, applied: true };
         assert_eq!(restore_layer(plain, Some(LayerAttributes { alpha: 0, ..original })), LayerRestore::WriteAlpha(LayerAttributes { alpha: 255, ..original }));
     }

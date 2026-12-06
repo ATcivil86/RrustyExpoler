@@ -1,29 +1,4 @@
-# Hiding Explorer’s taskbar while the Dock runs
-
-The experimental `shell_hide_taskbar` setting is off by default. When enabled, the Dock makes Explorer’s taskbar transparent on each monitor. Explorer continues to own the windows. The mask lasts only for the current Explorer session.
-
-## Why preserve visibility?
-
-On the tested Windows 11 desktop, hiding Explorer’s taskbar with `SWP_HIDEWINDOW` interfered with drag-to-edge Snap and Win+Arrow. Keeping `WS_VISIBLE` and setting layered alpha to zero restored those operations. Hit testing after **Win** or **Win+T** raises Explorer’s taskbar still needs a live check.
-
-## Crash recovery
-
-The host waits for a guard that can restore opacity. Before changing Explorer, it writes the target HWND, class, owner PID, process start time and original opacity to `shell-state.json`. It sets the window property `RustyFiles.Taskbar.OriginalOpacity.v1` before changing the layered attributes. The property records whether the window was originally unlayered or had an existing alpha, and whether masking finished. The host verifies the new alpha before publishing the masked edge.
-
-When the setting is disabled or the host exits, recovery checks the identity of each recorded Explorer window. It removes the layered bit it added or restores the original alpha where the window still carries the mask. It respects later changes to the window’s other layered attributes. Recovery removes the property after restoring or verifying the current state. A failed restore retains the mark for a retry. The guard performs the same recovery when the host dies.
-
-If **both host and guard die**, the property stays on the surviving Explorer HWND. On the next start, the host checks for a stale hide record, including when the setting is off. A valid record identifies the exact windows to restore. If a restore is due and the record is unusable, recovery checks live Explorer taskbars for a mask or legacy hidden state. An ordinary cold start with no hide record does not sweep Explorer. Destroying the HWND discards its property, so a new Explorer process gets a fresh taskbar. Old visibility-only records still use an asynchronous show request.
-
-## Work area
-
-After Explorer recreates its taskbar, `TaskbarCreated` triggers another check. With masking enabled, the controller records and masks each eligible new window. It publishes an edge only for a confirmed bottom taskbar spanning its monitor.
-
-For each monitor, the Dock accounts for the area already reserved by Explorer’s transparent taskbar. When `dock_reserve` is enabled it requests the remaining height through a registered AppBar. Removing the registration releases that space. The helper also understands saved work-area rectangles from older versions for recovery.
-
-The two-monitor test covered AppBar placement, ordinary maximized windows and recovery of both work areas after terminating and restarting the Dock. The earlier visibility-based prototype and its original test procedure are preserved below.
-
-<details>
-<summary>Historical E1 prototype using visibility changes and manual work areas</summary>
+# Hiding Explorer's taskbar while the dock runs (experimental, off by default)
 
 Shell plan increment E1 (rows B11 to B13 of section 1.2, section 6 "the safety net"). One switch on the dock's Settings page,
 "Windows görev çubuğunu gizle (deneysel)" / "Hide the Windows taskbar (experimental)", setting `shell_hide_taskbar`, default OFF. For a
@@ -41,14 +16,23 @@ calls are listed under "What was not run".
 
 ## What is changed, and what is not
 
+### Recovery from an earlier Dock build
+
+An earlier build of this branch hid the taskbar by changing its opacity. After an interrupted exit,
+the guard can use the saved `original_opacity` and the window property `RustyFiles.Taskbar.OriginalOpacity.v1`
+to restore the previous alpha or remove the layered style it added. It checks the Explorer window's class,
+process ID and process start time before restoring it. New sessions use the AppBar and auto-hide handling described below.
+
 * **Changed:** the VISIBILITY of Explorer's taskbar windows, `Shell_TrayWnd` (the primary monitor's) and every
   `Shell_SecondaryTrayWnd` (one per other monitor), with `SetWindowPos(SWP_HIDEWINDOW)` and nothing else in the flags that moves, sizes,
   reorders or activates. Only windows that were VISIBLE are hidden, and only those are ever shown again: a taskbar that something else
   hid before stays as it was found.
-* **Not changed:** the taskbar's auto-hide state (`ABM_SETSTATE`), any other taskbar setting, any registry value, any Windows setting.
-  Why not auto-hide: other bars use it as a first step (ManagedShell sets it, then hides), but it writes the user's taskbar settings
-  (`StuckRects3`), and nobody could show that it is undone on EVERY path (a power cut after the call included). Visibility is
-  process-local state of Explorer's windows: it ends with the Explorer process, and a new Explorer shows its taskbar as always.
+* **Changed since 1.0.7:** the taskbar's auto-hide (`ABM_SETSTATE`, `rf_win::taskbar_autohide`): turned on while the hide is wanted,
+  so that the taskbar is out of sight at the next sign-in before rustyfiles has started. The user's own value is noted first
+  (`taskbar-autohide-before` in the settings folder) and put back when the hide is turned off, the Dock is stopped, or rustyfiles is
+  uninstalled. This is what decides who keeps the dock's band: see "When Explorer's taskbar hides itself".
+* **Not changed:** any other taskbar setting, any registry value, any other Windows setting. Visibility is process-local state of
+  Explorer's windows: it ends with the Explorer process, and a new Explorer shows its taskbar as always.
 * **The Start button window (class atom 0xC017)** of the Windows 10 taskbar is not hidden: on Windows 11 the taskbar is one XAML
   island inside `Shell_TrayWnd`; hiding the outer window hides it.
 * **The work area:** the running session's, while the hide is in force: see "The strip the taskbar reserved". Never stored (no
@@ -281,6 +265,48 @@ the hide is in force (`EnumDisplayMonitors`, a few small calls), one `EnumWindow
 
 The probe prints what the rule WOULD do on this machine with a 78 px band and with none (run it before anything else).
 
+## When Explorer's taskbar hides itself: the bands stay Explorer's
+
+Everything in the section above is for a hidden taskbar that KEEPS its strip. Since 1.0.7 the taskbar also auto-hides, and an
+auto-hiding taskbar reserves nothing. Holding the work area ourselves was then not only unnecessary, it could not last:
+
+* Explorer computes every monitor's work area from its own list of toolbars, and it does so again whenever its taskbar slides in or
+  out, when any program's toolbar comes or goes, when a display changes. A rectangle set with `SPI_SETWORKAREA` is not in that list,
+  so each recomputation wiped it. Measured on a real PC (2026-12-04, two monitors, 1.0.10): after a dock start the primary monitor's
+  work area went back to the whole monitor five times in eight seconds, and each time stayed there until the growing pause of the
+  answer was over (2, 4, 8 ... 60 s); another program registering or removing a toolbar wiped it again each time. Maximised windows
+  reached under the dock for as long (issues 883, 888, 999).
+* The second monitor was never set at all: its taskbar parks below the screen while it auto-hides, a parked secondary taskbar is
+  deliberately not taken for ours (issue 777), so that monitor stayed "another toolbar's" and its dock stood over maximised windows.
+* A toolbar band registered with Explorer on the same PC, in the same minutes, kept its monitor's work area through all of it,
+  the dock's stop and start included.
+
+So while Explorer's taskbar hides itself (`HideWorld::explorer_keeps_bands`, `ABM_GETSTATE`) the edge is NOT taken:
+
+* the home dock keeps its own desktop-toolbar registration (`rf_win::dock::band`), exactly as when the taskbar is not hidden;
+* the dock on every other monitor registers a band of its own (`rf_win::dock::system::set_other_bands`: one hidden window and one
+  registration for each such monitor, on the dock's system thread);
+* the controller sets no work area and writes none down: there is nothing of ours for Explorer to take back, and nothing to put
+  back on the way out. An edge that was taken before the auto-hide came on is given back at the next look.
+
+When the auto-hide is off (it could not be turned on, or the user's Explorer refuses it) the rules of the section above apply
+unchanged, and the other docks give their registrations back first.
+
+**The dock's own toolbar messages go straight to Explorer** (`rf_win::dock::system`, `bar_message`), not through `SHAppBarMessage`.
+`SHAppBarMessage` sends to the first window of class `Shell_TrayWnd`, and while the tray host runs that window is ours, in the dock's
+own process. Measured on 2026-12-04: the messages that ask for an answer (`ABM_QUERYPOS`, `ABM_SETPOS`) then came back at once with
+the rectangle that was sent and Explorer changed nothing. A band registered above the visible taskbar (before the tray host was up)
+stayed there when the taskbar hid itself, with the dock at the bottom: 48 px of nothing above the dock, the gap seen after updates.
+The same calls from another program through the same tray host worked, and so did the dock's own with a relay of another process
+in front (the `tray_spy` example); registering and removing, which carry no answer, always worked. Why this process's are lost was
+not found. shell32 allocates the answer's memory in the process that owns the tray window it found and names that process in the
+request (read from the spy's log; `tray_wire::appbar` has the layout and a request as it was seen), so the dock builds the same
+request for Explorer's own taskbar window and sends it there, with a 4 s limit. The first use asks where the taskbar is, which
+changes nothing: a Windows that does not answer that falls back to `SHAppBarMessage`.
+
+Tried on the same PC with a test dock: the gap closed within 0.7 to 3 s of a start, a changed dock size was followed by both
+monitors' work areas within a second, and toolbars of another program coming and going on either monitor took nothing of ours.
+
 ## Read-only probe
 
 `cargo run --offline -p rf-shellguard --example taskbar_probe` prints the monitors (rectangle and work area), the taskbar-class
@@ -388,5 +414,3 @@ is the test. Keep Task Manager (Ctrl+Shift+Esc) open before you start.
     file and exits); or Task Manager > Windows Explorer > Restart (a new Explorer shows its taskbar).
 
 Remember the cost: with the Windows taskbar hidden its notification icons are out of sight, and rustyfiles has no tray of its own yet.
-
-</details>

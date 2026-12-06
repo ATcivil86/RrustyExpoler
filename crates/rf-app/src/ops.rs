@@ -38,6 +38,10 @@ const MENU_OTHER_MOVE: u32 = 20;
 const MENU_EXTRACT_SMART: u32 = 21;
 const MENU_EXTRACT_PICK: u32 = 22;
 const MENU_TERMINAL_ADMIN: u32 = 23;
+const MENU_HYPERDOWNLOAD: u32 = 24;
+const MENU_FERRY: u32 = 25;
+/// The rows of the classic menu's second menu for Ferry: a device nearby each, then the settings.
+const MENU_FERRY_BASE: u32 = 10_000;
 
 /// Whether one of our own rows in the classic menu ([`FolderView::show_native_menu`]) is shown under Settings › Context menu, by
 /// the same switches as in our right-click menu (`ctx_menu`): issue 620, with "Always the classic Windows menu" on the rows switched
@@ -53,6 +57,97 @@ pub(crate) fn classic_extra_shown(id: u32, background: bool, mp: &crate::setting
         MENU_SHELF => mp.shelf,
         _ => true,
     }
+}
+
+/// Our "in use" window, for `path` that another program holds (the shell showed its own "File In Use" / "Folder In Use"): it names
+/// the programs that hold it (`rf_win::lockers`: open files, and programs working in a folder), and offers Retry, Close the programs
+/// (as their own close buttons would: they may ask to save) and Cancel. A program that is still there after that (it has no window of
+/// its own, or did not close) is offered for Force close the next time round; Windows' own shell, this program and the system's are
+/// never offered (`lockers::can_close`). Returns whether to try the operation again.
+pub(crate) async fn settle_in_use(paths: Vec<PathBuf>, why: &'static str, handle: AnyWindowHandle, cx: &mut AsyncApp) -> bool {
+    use crate::prompt::Kind;
+    use rf_win::lockers;
+    // the programs were asked to close and some are still there: the button forces them
+    let mut force = false;
+    loop {
+        let held = paths.clone();
+        let holders = cx.background_spawn(async move { lockers::who_holds(&held) }).await.unwrap_or_default();
+        let closable: Vec<u32> = holders.iter().filter(|l| lockers::can_close(l)).map(|l| l.pid).collect();
+        let rich = in_use_rich(&paths, &holders);
+        let msg = if holders.is_empty() { format!("{why}\n\n{}", t!("Onu kullanan programı ya da pencereyi kapatıp yeniden deneyin.")) } else { why.to_string() };
+        let mut labels: Vec<(SharedString, Kind)> = vec![(t!("Yeniden dene").into(), Kind::Primary)];
+        let close_ix = (!closable.is_empty()).then(|| {
+            labels.push(if force { (t!("Zorla kapat").into(), Kind::Danger) } else { (t!("Programları kapat").into(), Kind::Normal) });
+            labels.len() - 1
+        });
+        labels.push((t!("İptal").into(), Kind::Normal));
+        let Ok(rx) = handle.update(cx, |_, window, cx| crate::prompt::pick_rich(t!("Kullanımda"), msg, Some(rich), labels, window, cx)) else { return false };
+        let Ok(ix) = rx.await else { return false };
+        if ix == 0 {
+            return true;
+        }
+        if Some(ix) != close_ix {
+            return false;
+        }
+        if force {
+            log::info!("in use: force closing {closable:?} for {paths:?}");
+            cx.background_spawn(async move {
+                for pid in closable {
+                    if let Err(e) = lockers::end(pid) {
+                        log::warn!("in use: could not end {pid}: {e:#}");
+                    }
+                }
+                // (the system lets go of the program's handles a moment after it ends)
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            })
+            .await;
+            return true;
+        }
+        log::info!("in use: asking {closable:?} to close for {paths:?}");
+        let left = cx
+            .background_spawn(async move {
+                for &pid in &closable {
+                    lockers::ask_to_close(pid);
+                }
+                // up to 5 s for them to go (one may ask to save first: then the user answers it and presses Retry)
+                for _ in 0..50 {
+                    if !closable.iter().any(|&p| lockers::running(p)) {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                closable.iter().any(|&p| lockers::running(p))
+            })
+            .await;
+        if !left {
+            return true;
+        }
+        force = true;
+    }
+}
+
+/// The "in use" window's layout: a big lock, the item with its icon, name and folder, and the programs that hold it.
+fn in_use_rich(paths: &[PathBuf], holders: &[rf_win::lockers::Locker]) -> crate::prompt::Rich {
+    use gpui_kit::assets::IconName as L;
+    let Some(path) = paths.first() else { return crate::prompt::Rich { symbol: L::Lock, item: (L::File, SharedString::default(), None), list: None } };
+    let mut name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
+    // (several items: the first one, and how many more)
+    if paths.len() > 1 {
+        name = format!("{name}  +{}", paths.len() - 1);
+    }
+    let place = path.parent().map(|d| SharedString::from(d.display().to_string()));
+    let icon = if path.is_dir() { L::Folder } else { L::File };
+    let list = (!holders.is_empty()).then(|| {
+        let rows = holders
+            .iter()
+            .map(|l| {
+                let text = if l.name.is_empty() { format!("PID {}", l.pid) } else { l.name.clone() };
+                (L::AppWindow, SharedString::from(text), SharedString::from(format!("PID {}", l.pid)))
+            })
+            .collect();
+        (SharedString::from(t!("Kullanan programlar")), rows)
+    });
+    crate::prompt::Rich { symbol: L::Lock, item: (icon, name.into(), place), list }
 }
 
 /// "photos.tar.gz" → "photos" (pure string work; the unique folder is chosen at extract time).
@@ -462,30 +557,7 @@ impl FolderView {
         });
         cx.spawn(async move |this, cx| {
             let Ok(Some((paths, _))) = rx.await else { return };
-            let work = cx.background_spawn(async move {
-                let mut made = Vec::new();
-                for p in paths {
-                    let stem = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Kısayol".into());
-                    // never overwrite: "x.lnk", "x (2).lnk", …
-                    let mut link = dir.join(format!("{stem}.lnk"));
-                    let mut n = 2;
-                    while link.exists() {
-                        link = dir.join(format!("{stem} ({n}).lnk"));
-                        n += 1;
-                    }
-                    match rf_win::shortcut::create(&link, &p) {
-                        Ok(()) => made.push(link),
-                        Err(e) => log::warn!("shortcut {link:?}: {e:#}"),
-                    }
-                }
-                // Ctrl+Z takes these shortcuts away. Without a record it undid the operation BEFORE them: after a copy of two
-                // pictures and a mistaken "Paste shortcut", Ctrl+Z sent the two pictures to the Recycle Bin and left the shortcut
-                // (a Discord report, 1.0.0).
-                if !made.is_empty() {
-                    crate::undo::push(crate::undo::UndoOp::CreatedAll { paths: made });
-                }
-            });
-            work.await;
+            cx.background_spawn(async move { make_shortcuts(&paths, &dir) }).await;
             let _ = this.update(cx, |v, cx| v.refresh(cx));
         })
         .detach();
@@ -863,7 +935,9 @@ impl FolderView {
         let sel_end = if e.is_dir() { name.len() } else { e.stem_len().min(name.len()) };
         let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
         let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| match ev {
-            InputEvent::PressEnter { .. } | InputEvent::Blur => this.commit_rename(window, cx),
+            InputEvent::PressEnter { .. } => this.commit_rename(window, cx),
+            // (not while the box's own right-click menu has the keyboard: text_menu.rs, as in multi_rename.rs)
+            InputEvent::Blur if !crate::fluent_menu::is_open(cx) => this.commit_rename(window, cx),
             _ => {}
         });
         input.update(cx, |s, cx| {
@@ -883,7 +957,7 @@ impl FolderView {
             }
             return;
         }
-        if self.renaming.is_some() {
+        if self.renaming.is_some() && !crate::fluent_menu::is_open(cx) {
             self.commit_rename(window, cx);
         }
     }
@@ -998,15 +1072,28 @@ impl FolderView {
                         let _ = this.update(cx, |v, cx| v.rename_failed(cx));
                         return;
                     }
-                    let (tx, rx) = oneshot::channel::<anyhow::Result<bool>>();
+                    // a folder that is renamed: nothing of ours may hold one under it (issue 1236; see `workspace::release_paths`)
+                    let _ = cx.update(|cx| crate::workspace::release_paths(std::slice::from_ref(&f2), cx));
                     let ftp = rf_win::ftp::is_ftp(&f2);
-                    bg("rename", move || {
-                        // (an FTP server's item: the server renames it, issue 223)
-                        let r = if ftp { rf_win::ftp::rename(&f2.to_string_lossy(), &n2).map(|()| true).map_err(Into::into) } else { fileops::rename(&f2, &n2) };
-                        let _ = tx.send(r);
-                        Ok(true)
-                    });
-                    match rx.await {
+                    let result = loop {
+                        let (tx, rx) = oneshot::channel::<anyhow::Result<bool>>();
+                        let (f3, n3) = (f2.clone(), n2.clone());
+                        bg("rename", move || {
+                            // (an FTP server's item: the server renames it, issue 223)
+                            let r = if ftp { rf_win::ftp::rename(&f3.to_string_lossy(), &n3).map(|()| true).map_err(Into::into) } else { fileops::rename(&f3, &n3) };
+                            let _ = tx.send(r);
+                            Ok(true)
+                        });
+                        let r = rx.await;
+                        // another program holds it: our own "in use" window (it was Windows' own), see `settle_in_use`
+                        if matches!(&r, Ok(Err(e)) if e.is::<fileops::InUse>())
+                            && settle_in_use(vec![f2.clone()], crate::t!("Başka bir programda açık olduğu için yeniden adlandırılamıyor."), handle, cx).await
+                        {
+                            continue;
+                        }
+                        break r;
+                    };
+                    match result {
                         Ok(Ok(true)) if ftp => {
                             // nothing watches a server: the list is read again
                             let _ = this.update(cx, |v, cx| v.refresh(cx));
@@ -1042,7 +1129,7 @@ impl FolderView {
         self.current_dir().or_else(|| items.first().and_then(|p| p.parent()).map(|p| p.to_path_buf()))
     }
 
-    pub fn show_native_menu(&mut self, background: bool, cx: &mut Context<Self>) {
+    pub fn show_native_menu(&mut self, background: bool, window: &mut Window, cx: &mut Context<Self>) {
         let items = if background { Vec::new() } else { self.selection_paths() };
         let Some(dir) = self.menu_dir(&items) else { return };
         let background = background || items.is_empty();
@@ -1083,10 +1170,23 @@ impl FolderView {
                 }
                 v.push(item(MENU_EXTRACT_PICK, t!("Şuraya çıkar…")));
             }
+            // a .torrent file, with HyperDownload installed, as in our menu (issue 641)
+            if items.len() == 1
+                && items[0].extension().is_some_and(|e| e.eq_ignore_ascii_case("torrent"))
+                && items[0].is_file()
+                && crate::addons::installed(crate::hyperdownload::ID).is_some()
+            {
+                v.push(item(MENU_HYPERDOWNLOAD, t!("HyperDownload ile indir")));
+            }
             v.push(item(MENU_ZIP, t!("ZIP olarak sıkıştır")));
             v.push(item(MENU_7Z, t!("7z olarak sıkıştır")));
             v.push(item(MENU_TAGS, t!("Etiketle…")));
             v.push(item(MENU_SHELF, t!("Rafa ekle\tCtrl+Shift+S")));
+            // as in our own menu, where it is a submenu (issue 1074: "Send with Ferry" was missing with "Always the classic
+            // Windows menu" on); here it opens a second menu with the devices, as "Tag…" does
+            if crate::ferry::running(cx) && !items.iter().any(|p| crate::archive_view::split(p).is_some() && !p.exists()) {
+                v.push(item(MENU_FERRY, t!("Ferry ile gönder")));
+            }
             if self.dual {
                 if single_dir {
                     v.push(item(MENU_OTHER_OPEN, t!("Diğer panelde aç")));
@@ -1107,7 +1207,8 @@ impl FolderView {
         }
         let tag_items = items.clone();
         let paste_dir_ui = dir.clone();
-        let (tx, rx) = oneshot::channel::<(MenuOutcome, Option<(Vec<PathBuf>, Transfer)>)>();
+        let (tx, rx) = oneshot::channel::<(MenuOutcome, Option<(Vec<PathBuf>, Transfer)>, Option<rf_core::touched::Touched>)>();
+        let shell_dir = dir.clone();
         // (until the menu is answered: see `native_menu`)
         self.native_menu = true;
         cx.notify();
@@ -1133,14 +1234,30 @@ impl FolderView {
             } else {
                 None
             };
-            let _ = tx.send((r, clip));
+            // A command of Windows' own (a deletion, a new item) changes the folder behind our back: where no change notice comes (a
+            // WSL distribution's folder, many network drives) the panes showing it are read again (asked here, off the UI thread).
+            let touched = matches!(r, MenuOutcome::Invoked(_)).then(|| crate::status_center::within(&[shell_dir]));
+            let _ = tx.send((r, clip, touched));
         });
+        let handle = window.window_handle();
         cx.spawn(async move |this, cx| {
-            let (outcome, clip) = rx.await.unwrap_or((MenuOutcome::Dismissed, None));
+            let (outcome, clip, touched) = rx.await.unwrap_or((MenuOutcome::Dismissed, None, None));
+            if let Some(t) = &touched {
+                cx.update(|cx| crate::workspace::reread_touched(t, cx));
+            }
             let _ = this.update(cx, |v, cx| {
                 v.native_menu = false;
                 cx.notify();
             });
+            // The menu is shown for the shell thread's own window, brought to the front for it, and that window stays in front after
+            // the menu closes. The rename box would then open in an inactive window, with no selection and no caret.
+            if outcome == MenuOutcome::Rename {
+                let _ = handle.update(cx, |_, window, _| {
+                    if !window.is_window_active() {
+                        window.activate_window();
+                    }
+                });
+            }
             let _ = this.update(cx, |v, cx| match outcome {
                 MenuOutcome::Custom(MENU_PASTE) => {
                     if let Some((paths, kind)) = clip {
@@ -1172,6 +1289,12 @@ impl FolderView {
                     crate::status_center::extract_to(cx, tag_items.clone(), to);
                 }
                 MenuOutcome::Custom(MENU_EXTRACT_PICK) => crate::status_center::extract_pick(cx, tag_items.clone()),
+                MenuOutcome::Custom(MENU_HYPERDOWNLOAD) => {
+                    if let Some(file) = tag_items.first() {
+                        let dir = file.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+                        crate::hyperdownload::download_torrent(file.clone(), dir, cx)
+                    }
+                }
                 MenuOutcome::Custom(id @ (MENU_ZIP | MENU_7Z)) => {
                     let format = if id == MENU_ZIP { rf_archive::Format::Zip } else { rf_archive::Format::SevenZ };
                     if let Some(first) = tag_items.first() {
@@ -1186,6 +1309,7 @@ impl FolderView {
                     }
                 }
                 MenuOutcome::Custom(MENU_TAGS) => v.tag_menu(tag_items.clone(), cx),
+                MenuOutcome::Custom(MENU_FERRY) => v.ferry_menu(tag_items.clone(), cx),
                 MenuOutcome::Custom(MENU_SHELF) => cx.emit(crate::folder_view::FolderEvent::AddToShelf(tag_items.clone())),
                 MenuOutcome::Custom(MENU_OTHER_OPEN) => {
                     cx.emit(crate::folder_view::FolderEvent::OpenInOtherPane(rf_core::Location::Path(target_dir.clone())))
@@ -1343,6 +1467,7 @@ pub(crate) fn drag_paths_out(items: Vec<PathBuf>) {
         unsafe {
             let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
         }
+        rf_win::dnd::drag_asked();
         rf_win::sta::run_drag(move |owner| {
             if let Err(e) = rf_win::dnd::drag_out(owner, ui_thread, &items) {
                 log::warn!("drag: {e:#}");
@@ -1376,6 +1501,37 @@ impl FolderView {
                 let _ = this.update(cx, |_, cx| {
                     crate::tags::update(cx, |t| t.toggle(&paths, id - MENU_TAG_BASE));
                     cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Second popup of the classic menu's "Send with Ferry": the devices nearby, and Ferry's settings (issue 1074).
+    pub fn ferry_menu(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let peers = crate::ferry::peers(cx);
+        let mut items: Vec<ExtraItem> = peers.iter().enumerate().map(|(i, p)| ExtraItem { id: MENU_FERRY_BASE + i as u32, label: p.name.clone(), enabled: true }).collect();
+        if items.is_empty() {
+            items.push(ExtraItem { id: MENU_FERRY_BASE - 1, label: t!("Yakında cihaz yok").to_string(), enabled: false });
+        }
+        let settings_id = MENU_FERRY_BASE + peers.len() as u32;
+        items.push(ExtraItem { id: settings_id, label: t!("Ferry ayarları…").to_string(), enabled: true });
+        let (tx, rx) = oneshot::channel::<Option<u32>>();
+        rf_win::sta::run(move |owner| {
+            let mut pt = POINT::default();
+            unsafe {
+                let _ = GetCursorPos(&mut pt);
+            }
+            let _ = tx.send(rf_win::ctxmenu::show_simple(owner, (pt.x, pt.y), &items));
+        });
+        cx.spawn(async move |_, cx| {
+            if let Ok(Some(id)) = rx.await {
+                cx.update(|cx| {
+                    if id == settings_id {
+                        crate::ferry::open_settings(cx);
+                    } else if let Some(peer) = id.checked_sub(MENU_FERRY_BASE).and_then(|i| peers.get(i as usize)) {
+                        crate::ferry::send(peer, paths.clone(), cx);
+                    }
                 });
             }
         })
@@ -1453,6 +1609,19 @@ impl FolderView {
 mod tests {
     // not `super::*`: gpui's `test` macro would shadow the built-in one
     use super::{Flattened, fileops, flatten, reflatten, unflatten};
+
+    /// Issue 862: the keys whose cursor says "link" make shortcuts; Ctrl alone still copies and Shift alone moves.
+    #[test]
+    fn alt_or_ctrl_shift_at_the_drop_makes_shortcuts_when_the_source_allows_links() {
+        use gpui_windows::dnd_hint::{COPY, LINK, MOVE};
+        let all = COPY | MOVE | LINK;
+        assert!(super::drop_makes_links(false, false, true, all), "Alt");
+        assert!(super::drop_makes_links(true, true, false, all), "Ctrl+Shift");
+        assert!(!super::drop_makes_links(true, false, false, all), "Ctrl: a copy");
+        assert!(!super::drop_makes_links(false, true, false, all), "Shift: a move");
+        assert!(!super::drop_makes_links(false, false, false, all));
+        assert!(!super::drop_makes_links(false, false, true, COPY), "a copy-only source (an archive) is copied");
+    }
     use super::{
         MENU_7Z, MENU_BULK_RENAME, MENU_COPY_PATH, MENU_EXTRACT_HERE, MENU_EXTRACT_PICK, MENU_EXTRACT_SMART, MENU_EXTRACT_TO,
         MENU_NEW_FOLDER, MENU_NEW_TAB, MENU_NEW_TEXT, MENU_OPEN_LOCATION, MENU_OTHER_COPY, MENU_OTHER_MOVE, MENU_OTHER_OPEN, MENU_PASTE,
@@ -1599,6 +1768,37 @@ mod tests {
     }
 }
 
+/// Makes a shortcut (.lnk) in `dir` to each of `paths`, never over an existing file ("x.lnk", "x (2).lnk", …), and records them for
+/// Ctrl+Z. Blocks (the shell, the disk): worker thread only.
+pub(crate) fn make_shortcuts(paths: &[std::path::PathBuf], dir: &std::path::Path) {
+    let mut made = Vec::new();
+    for p in paths {
+        let stem = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Kısayol".into());
+        let mut link = dir.join(format!("{stem}.lnk"));
+        let mut n = 2;
+        while link.exists() {
+            link = dir.join(format!("{stem} ({n}).lnk"));
+            n += 1;
+        }
+        match rf_win::shortcut::create(&link, p) {
+            Ok(()) => made.push(link),
+            Err(e) => log::warn!("shortcut {link:?}: {e:#}"),
+        }
+    }
+    // Ctrl+Z takes these shortcuts away. Without a record it undid the operation BEFORE them: after a copy of two
+    // pictures and a mistaken "Paste shortcut", Ctrl+Z sent the two pictures to the Recycle Bin and left the shortcut
+    // (a Discord report, 1.0.0).
+    if !made.is_empty() {
+        crate::undo::push(crate::undo::UndoOp::CreatedAll { paths: made });
+    }
+}
+
+/// Whether a drop makes shortcuts instead of moving or copying (issue 862): Alt, or Ctrl+Shift, held at the drop, as in Explorer and as
+/// the drag's cursor already says (`gpui_windows::dnd_hint`), when the drag's source allows links (`allowed`, `dnd_hint` bits).
+pub(crate) fn drop_makes_links(ctrl: bool, shift: bool, alt: bool, allowed: u32) -> bool {
+    (alt || (ctrl && shift)) && allowed & gpui_windows::dnd_hint::LINK != 0
+}
+
 /// Copy or move for files dropped from another program (or another of our processes): [`rf_win::dnd::default_transfer`], but a
 /// copy when the drag's source does not allow moving (an archive's files extracted for the drag, a phone, a mail's attachment).
 /// Moving them anyway took the source's own files away, and Windows refused the drop outright before the GPUI fork chose an effect
@@ -1607,6 +1807,21 @@ pub(crate) fn drop_transfer(sources: &[std::path::PathBuf], dest: &std::path::Pa
     use gpui_windows::dnd_hint;
     let kind = rf_win::dnd::default_transfer(sources, dest, ctrl, shift);
     if kind == rf_win::fileops::Transfer::Move && dnd_hint::allowed() & dnd_hint::MOVE == 0 { rf_win::fileops::Transfer::Copy } else { kind }
+}
+
+/// Files dropped on a file whose type has a drop handler (`program_launch::takes_drops`): the shell's handler gets them, as Explorer
+/// hands them over (issue 865). On the shell thread, which owns COM; a refusal is told like a program that could not be started.
+pub(crate) fn drop_on_handler(target: PathBuf, files: Vec<PathBuf>, window: &mut Window, cx: &mut App) {
+    let window = window.window_handle();
+    let (tx, rx) = futures::channel::oneshot::channel();
+    rf_win::sta::run(move |owner| {
+        let _ = tx.send(rf_win::sendto::drop_on(owner, &target, &files));
+    });
+    cx.spawn(async move |cx| {
+        if let Ok(Err(err)) = rx.await {
+            let _ = window.update(cx, |_, window, cx| crate::program_launch::launch_error(err, window, cx));
+        }
+    }).detach();
 }
 
 pub(crate) fn drop_on_program(program: PathBuf, files: Vec<PathBuf>, window: &mut Window, cx: &mut App) {

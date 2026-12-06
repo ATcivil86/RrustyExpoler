@@ -122,6 +122,8 @@ final class StatusCenter {
     func add(title: String, folder: URL?, cancel: (() -> Void)?) -> Card {
         let c = Card(title: title, folder: folder, cancel: cancel)
         cards.insert(c, at: 0)
+        _ = sweeper
+        dropOld()
         changed()
         return c
     }
@@ -144,6 +146,19 @@ final class StatusCenter {
                 if sent >= 1_000_000_000 { t.invalidate() }
             }
         }
+    }
+
+    /// Settings › Advanced › Clear finished operations: cards that ended longer ago than that go.
+    func dropOld() {
+        let hours = AppSettings.statusClearHours
+        guard hours > 0 else { return }
+        let before = cards.count
+        cards.removeAll { $0.state != .running && ($0.ended.map { -$0.timeIntervalSinceNow > Double(hours) * 3600 } ?? false) }
+        if cards.count != before { changed() }
+    }
+
+    private lazy var sweeper: Timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
+        MainActor.assumeIsolated { StatusCenter.shared.dropOld() }
     }
 
     func clearFinished() {
@@ -590,6 +605,9 @@ final class FerryQuestionView: FlippedView {
     override func draw(_ dirtyRect: NSRect) {
         guard let question else { return }
         let p = Palette.of(self)
+        if !p.dark && AppSettings.isGlass {
+            Draw.roundedRect(bounds, radius: 16, fill: p.cardBg.withAlphaComponent(0.78))
+        }
         var y: CGFloat = 16
         Draw.icon("send", in: NSRect(x: 16, y: y, width: 16, height: 18), size: 16, color: p.accent)
         Draw.text("Ferry", in: NSRect(x: 16 + 16 + 8, y: y, width: 100, height: 18), font: Metrics.textXs, color: p.textSecondary)

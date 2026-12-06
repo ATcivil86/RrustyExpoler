@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::assets::IconName as L;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{Icon, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -71,6 +71,16 @@ pub fn open(paths: Vec<PathBuf>, images: Entity<ImageCache>, cx: &mut App) {
 /// the compatibility settings ... are all applied in one place, [`PropsView::apply`], which refuses). The desktop preview uses it
 /// for files it is not allowed to change.
 pub fn open_with(paths: Vec<PathBuf>, images: Entity<ImageCache>, locked: bool, cx: &mut App) {
+    open_on(paths, images, locked, Page::General, cx)
+}
+
+/// [`open_with`] on page `start` (General, or the Hashes of one file).
+fn open_on(paths: Vec<PathBuf>, images: Entity<ImageCache>, locked: bool, start: Page, cx: &mut App) {
+    open_on_display(paths, images, locked, start, true, cx)
+}
+
+/// `may_wait`: the window in front may be asked for its display later, once it is free (see below).
+fn open_on_display(paths: Vec<PathBuf>, images: Entity<ImageCache>, locked: bool, start: Page, may_wait: bool, cx: &mut App) {
     if paths.is_empty() {
         return;
     }
@@ -80,7 +90,18 @@ pub fn open_with(paths: Vec<PathBuf>, images: Entity<ImageCache>, locked: bool, 
             return;
         }
     }
-    let display = cx.active_window().and_then(|w| w.update(cx, |_, w, cx| w.display(cx).map(|d| d.id())).ok().flatten());
+    // The window in front names the display. Opened from that window's own click (the preview's "Calculate hash", its right-click
+    // menu), the window is in the middle of being updated and cannot be asked: the display came back empty and the window opened on
+    // the primary monitor, whichever monitor the app was on (Discord, 2026-12-01: "Properties opens on the primary monitor"). Then it
+    // is asked once more right after, when that update is over.
+    let display = match cx.active_window().map(|w| w.update(cx, |_, w, cx| w.display(cx).map(|d| d.id()))) {
+        Some(Ok(d)) => d,
+        Some(Err(_)) if may_wait => {
+            cx.defer(move |cx| open_on_display(paths, images, locked, start, false, cx));
+            return;
+        }
+        _ => None,
+    };
     // the size the user last left it at, or the default, never more than most of the display (it was 500 x 680 always, which filled a
     // laptop's screen at 150 %: "it would be nice if file properties opened up in a small window", a Discord report)
     let screen = display.and_then(|id| cx.find_display(id)).or_else(|| cx.primary_display()).map(|d| d.bounds().size);
@@ -90,7 +111,7 @@ pub fn open_with(paths: Vec<PathBuf>, images: Entity<ImageCache>, locked: bool, 
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(display, size(px(w), px(h)), cx))),
         display_id: display,
         window_min_size: Some(size(px(420.), px(460.))),
-        window_background: crate::theme::window_material(WindowBackgroundAppearance::MicaBackdrop),
+        window_background: crate::theme::cleartype_material(WindowBackgroundAppearance::MicaBackdrop),
         ..TitleBar::window_options()
     };
     match gpui_kit::open_window(options, cx, move |window, cx| {
@@ -99,12 +120,24 @@ pub fn open_with(paths: Vec<PathBuf>, images: Entity<ImageCache>, locked: bool, 
         cx.new(|cx| {
             let mut v = PropsView::new(paths, images, window, cx);
             v.locked = locked;
+            // (opened on a page of its own: the Hashes of one file, see `open_hashes`; the page is there once the item is read)
+            if start == Page::Hashes && v.paths.len() == 1 && v.paths[0].is_file() {
+                let path = v.paths[0].clone();
+                v.hash = Some(cx.new(|cx| crate::hash_panel::HashPanel::new(path, cx)));
+                v.start_page = Some(Page::Hashes);
+            }
             v
         })
     }) {
         Ok((handle, _)) => OPEN.with(|o| o.borrow_mut().push((key, locked, handle))),
         Err(e) => log::error!("properties window: {e:#}"),
     }
+}
+
+/// Opens Properties for one file on its Hashes page: the preview pane's "Calculate hash" (Discord, 2026-12-01: the hashes squeezed
+/// the preview; Files keeps them in Properties too). A Properties window of the file that is open already is brought forward.
+pub fn open_hashes(path: PathBuf, images: Entity<ImageCache>, cx: &mut App) {
+    open_on(vec![path], images, false, Page::Hashes, cx);
 }
 
 /// A Properties window renamed its item: it is that item's window from now on.
@@ -348,6 +381,8 @@ pub struct PropsView {
     busy: bool,
     /// Opened by [`open_with`] as locked: [`PropsView::apply`] writes nothing.
     locked: bool,
+    /// The page asked for at the opening (see `open_hashes`): shown as soon as the item is read and the page is there.
+    start_page: Option<Page>,
     frame_dark: Option<bool>,
     cancel: Arc<AtomicBool>,
     focus: FocusHandle,
@@ -462,6 +497,7 @@ impl PropsView {
             cancel: Default::default(),
             focus: cx.focus_handle(),
             locked: false,
+            start_page: None,
         };
         v.load(window, cx);
         window.focus(&v.focus, cx);
@@ -803,6 +839,9 @@ impl PropsView {
             _ => None,
         };
         let label = self.label_now(cx);
+        // a mapped network drive's share: its name is changed as Explorer's Rename does, not on the server (issue 729)
+        let network_share =
+            self.drive.as_ref().filter(|d| d.kind == rf_win::drives::DriveKind::Network).and_then(|d| rf_win::drives::share_of(d.letter));
         let cancel = self.cancel.clone();
         self.busy = true;
         self.error = None;
@@ -861,7 +900,12 @@ impl PropsView {
             if let Some((was, now)) = &desc {
                 rf_win::props::set_editable(&paths[0], was, now).map_err(|e| named(&paths[0], &format!("{e:#}")))?;
             }
-            if let Some(l) = &label {
+            if let Some(l) = &label
+                && let Some(share) = &network_share
+            {
+                rf_win::drives::set_mapped_label(share, l).map_err(|e| named(&paths[0], &e))?;
+                rf_win::shell::notify_updated(&paths[0]);
+            } else if let Some(l) = &label {
                 // (a fixed drive needs an administrator: Windows says "access denied", we never elevate)
                 rf_win::volume::set_label(&paths[0], l).map_err(|e| match e.kind() {
                     std::io::ErrorKind::PermissionDenied => t!("Bu sürücünün etiketini değiştirmek yönetici izni ister").to_string(),
@@ -922,6 +966,7 @@ impl PropsView {
                             if let Some(d) = &mut v.drive {
                                 d.label = l;
                             }
+                            crate::workspace::refresh_places_everywhere(cx);
                         }
                         if close {
                             window.remove_window();
@@ -936,9 +981,18 @@ impl PropsView {
     }
 
     fn windows_properties(&self) {
-        let p = self.paths[0].clone();
-        rf_win::sta::run(move |_| {
-            let _ = rf_win::shell::properties(&p);
+        let paths = self.paths.clone();
+        rf_win::sta::run(move |hwnd| {
+            // Several items: Windows' one dialog for all of them, through their shared menu's Properties, as File Explorer opens it.
+            // WHY (issue 1137): the link opened only the first item's properties, so the Details tab's "(multiple values)" and
+            // "Remove properties and personal information" could not be used on a selection.
+            if paths.len() > 1 {
+                match rf_win::ctxmenu::invoke_verb(hwnd, &rf_win::ctxmenu::ShellTarget::Items(paths.clone()), "properties", (0, 0)) {
+                    Ok(()) => return,
+                    Err(e) => log::warn!("Windows properties of {} items: {e:#}; the first one's instead", paths.len()),
+                }
+            }
+            let _ = rf_win::shell::properties(&paths[0]);
         });
     }
 
@@ -1268,7 +1322,7 @@ impl PropsView {
                     .border_color(p.border)
                     .child(div().h_full().rounded(px(7.)).bg(used_color).w(relative(frac)))
                     .into_any_element(),
-                div().text_xs().text_color(p.text_secondary).child(format!("{} %{:.0}", t!("Dolu:"), frac * 100.0)).into_any_element(),
+                div().text_xs().text_color(p.text_secondary).child(format!("{} {}", t!("Dolu:"), crate::i18n::pct(frac * 100.0))).into_any_element(),
             ],
         ));
         if d.kind != DriveKind::Network && d.kind != DriveKind::Optical {
@@ -2056,7 +2110,7 @@ fn text_field(p: &Palette, input: &Entity<InputState>) -> AnyElement {
         .bg(p.content_bg)
         .border_1()
         .border_color(p.border)
-        .child(Input::new(input).appearance(false))
+        .child(crate::text_menu::input(input).appearance(false))
         .into_any_element()
 }
 
@@ -2150,6 +2204,10 @@ impl Render for PropsView {
 
         // tabs (they wrap onto a second row when many, as Windows' do)
         let pages = self.pages();
+        if let Some(start) = self.start_page.filter(|s| pages.iter().any(|(pg, _)| pg == s)) {
+            self.page = start;
+            self.start_page = None;
+        }
         if !pages.iter().any(|(pg, _)| *pg == self.page) {
             self.page = Page::General;
         }

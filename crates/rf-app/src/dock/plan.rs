@@ -147,7 +147,35 @@ pub fn joined_left_width(search: Option<Search>, temp: Option<&str>, condition: 
 /// A secondary monitor's left island: the logo and the search (a field, or a button on a narrow monitor), no weather (the weather is
 /// the primary monitor's). Dock units.
 pub fn left_width_secondary(search: rf_win::dock::monitors::Search) -> f32 {
-    left_width_with(shown_search(search), None, None)
+    let shown = shown_search(search);
+    match shown {
+        Some(s) if !secondary_logo(shown) => width_without_logo(s),
+        _ => left_width_with(shown, None, None),
+    }
+}
+
+/// "Start only on the main screen" (`Settings::dock_start_main_only`, issue 907), as the dock process runs it (set from the settings
+/// by the host, like the search's mode).
+static START_MAIN_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_start_main_only(on: bool) {
+    START_MAIN_ONLY.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn start_main_only() -> bool {
+    START_MAIN_ONLY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether a secondary monitor's left island shows the Start button: not with "Start only on the main screen", unless the island
+/// would hold nothing at all then (its search hidden too).
+pub fn secondary_logo(search: Option<rf_win::dock::monitors::Search>) -> bool {
+    !start_main_only() || search.is_none()
+}
+
+/// A secondary left island with its search and no Start button: the padding, the search, the padding.
+fn width_without_logo(search: rf_win::dock::monitors::Search) -> f32 {
+    use rf_win::dock::monitors::Search;
+    SIDE_PAD + if search == Search::Field { SEARCH_W } else { SEARCH_BUTTON } + SIDE_PAD
 }
 
 /// Whether the condition line may be shown on this display: with it, the middle island must still fit, whole, between the left island
@@ -267,7 +295,7 @@ pub fn to_device(r: [f32; 4], scale: f32) -> [f32; 4] {
 
 /// An icon's left edge and side moved onto whole device pixels (dock units in and out; `unit` is device px per dock unit).
 ///
-/// WHY (the user, 2026-11-28: the dock's icons seem to tremble while they grow and shrink): the toolkit rounds a picture's left and
+/// WHY (the dock's icons seemed to tremble while they grow and shrink): the toolkit rounds a picture's left and
 /// right edges to device pixels each on its own, so an icon whose box slides by fractions of a pixel (its neighbour grows) is drawn
 /// one pixel wider in one frame and one narrower in the next, a wobble of 3 % on a small dock's 36 px icon. Here the side is rounded
 /// once and the left edge once, so the toolkit's rounding finds nothing to change and the side only ever follows the size.
@@ -778,6 +806,19 @@ mod tests {
         assert_eq!(icon_sizes_with_small(1.0, 1.0, f32::NAN)[0], 20);
         // a rest picture that is not above it leaves the set alone
         assert_eq!(icon_sizes_with_small(0.3, 1.0, 1.0), icon_sizes(0.3, 1.0));
+    }
+
+    #[test]
+    fn a_secondary_left_island_without_start_is_its_search_alone() {
+        use rf_win::dock::monitors::Search;
+        // (the statics are the process's: this test sets and puts back the switch, and the search's mode is left at its default)
+        set_start_main_only(true);
+        assert!(!secondary_logo(Some(Search::Field)));
+        assert!(secondary_logo(None), "with the search hidden too the button stays: the island is never empty");
+        assert_eq!(width_without_logo(Search::Field), left_width_with(Some(Search::Field), None, None) - LOGO - LOGO_GAP);
+        assert_eq!(width_without_logo(Search::Button), left_width_with(Some(Search::Button), None, None) - LOGO - LOGO_GAP);
+        set_start_main_only(false);
+        assert!(secondary_logo(Some(Search::Field)));
     }
 
     #[test]

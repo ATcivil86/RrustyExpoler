@@ -147,8 +147,11 @@ pub fn quit_all(cx: &mut App) {
     if rf_win::engine_guard::shell_present() {
         crate::dock::control::stop_now();
     }
-    // (sent here and now, not from a thread of its own: this process is about to end)
-    rf_win::single_instance::send_to(&crate::look::ipc::app_name(), &crate::look::ipc::Msg::Quit.encode());
+    // (sent here and now, not from a thread of its own: this process is about to end). Not when DirectLook has work of its own, the
+    // Space key in Explorer and on the desktop (issue 681: after an Exit, Space in Explorer no longer worked until the next sign-in).
+    if !crate::look::config::LookSettings::load().stays_alone() {
+        rf_win::single_instance::send_to(&crate::look::ipc::app_name(), &crate::look::ipc::Msg::Quit.encode());
+    }
     crate::workspace::save_all_sessions(cx);
     let windows = cx.windows();
     if !crate::workspace::any_main_window(cx) {
@@ -159,13 +162,30 @@ pub fn quit_all(cx: &mut App) {
     }
 }
 
-/// An operation ended: notify when it was long and rustyfiles is not in front.
+/// An operation ended: notify when it was long and rustyfiles is not in front, and give a sound when it was long, if so set.
 pub fn op_finished(ops: &Entity<Ops>, id: u64, cx: &mut App) {
-    if !cx.global::<crate::settings::Settings>().notify_long_ops {
+    let (notify, sound) = {
+        let s = cx.global::<crate::settings::Settings>();
+        (s.notify_long_ops, s.sound_long_ops)
+    };
+    if !notify && !sound {
         return;
     }
     let Some((title, phase, took)) = ops.read(cx).summary(id) else { return };
-    if took < NOTIFY_AFTER || rf_win::window::app_in_front() {
+    if took < NOTIFY_AFTER {
+        return;
+    }
+    let toast = notify && !rf_win::window::app_in_front();
+    // a chime as the copy ends, in front or not (discussion 929: "like in TeraCopy"); Windows' own sounds, as the user set them. Not
+    // with the notification, which sounds itself.
+    if sound && !toast {
+        match phase {
+            OpPhase::Done => rf_win::sound::notify(),
+            OpPhase::Failed(_) => rf_win::sound::error(),
+            OpPhase::Cancelled | OpPhase::Running => {}
+        }
+    }
+    if !toast {
         return;
     }
     let (head, body) = match phase {

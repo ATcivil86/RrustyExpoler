@@ -5,7 +5,7 @@
 //! A panel is an ordinary (activatable) pop-up window of the dock process. The islands are never activated (see `island.rs`), a panel
 //! is: it takes the keyboard while it is open and gives it back to the window that had it when it closes.
 
-use super::layout::{Rect, px};
+use super::layout::{DockEdge, Rect, px};
 
 /// The gap between an island's visible glass and the panel above it, logical px.
 pub const GAP: f32 = 8.0;
@@ -63,6 +63,36 @@ pub fn place_centered_start(dock_top: i32, size: (f32, f32), scale: f32, monitor
     let centered_left = monitor.left + (monitor.width() - panel.width()) / 2;
     let left = centered_left.clamp(work.left, (work.right - panel.width()).max(work.left));
     Rect::from_xywh(left, panel.top, panel.width(), panel.height())
+}
+
+/// Places a panel inward from the active dock edge, keeping the panel upright.
+/// In a right-side dock the first and last islands align the panel to their top
+/// and bottom respectively, just as they align left and right on the bottom dock.
+pub fn place_on_edge(glass: Rect, size: (f32, f32), scale: f32, side: Side, work: Rect, edge: DockEdge) -> Rect {
+    match edge {
+        DockEdge::Bottom => place(glass, size, scale, side, work),
+        DockEdge::Right => {
+            let right = (glass.left - px(GAP, scale)).min(work.right).max(work.left + 1);
+            let w = px(size.0, scale).clamp(1, right - work.left);
+            let h = px(size.1, scale).clamp(1, work.height().max(1));
+            let wanted = match side {
+                Side::Left => glass.top,
+                Side::Right => glass.bottom - h,
+            };
+            let top = wanted.clamp(work.top, (work.bottom - h).max(work.top));
+            Rect::from_xywh(right - w, top, w, h)
+        }
+    }
+}
+
+pub fn place_centered_start_on_edge(glass: Rect, size: (f32, f32), scale: f32, monitor: Rect, work: Rect, edge: DockEdge) -> Rect {
+    if edge == DockEdge::Bottom {
+        return place_centered_start(glass.top, size, scale, monitor, work);
+    }
+    let panel = place_on_edge(glass, size, scale, Side::Left, work, edge);
+    let center = monitor.top + (monitor.height() - panel.height()) / 2;
+    let top = center.clamp(work.top, (work.bottom - panel.height()).max(work.top));
+    Rect::from_xywh(panel.left, top, panel.width(), panel.height())
 }
 
 /// What a click on a panel's button does.
@@ -131,8 +161,7 @@ pub const MENU_FRONT_GRACE_MS: u64 = 700;
 ///
 /// A menu closes when its window stops being the active one. That only happens to a window that WAS active. A menu whose window
 /// never got the foreground (another window took it at that very moment) is never deactivated: it stayed on the screen, over
-/// everything, until the program was closed (the user, 2026-11-15, with a picture of the desktop's menu over a terminal: "ekranda
-/// şöyle bir şey açık kapanmıyor"). So an open menu is also watched from outside: it goes when a mouse button goes down outside
+/// everything, until the program was closed. So an open menu is also watched from outside: it goes when a mouse button goes down outside
 /// its windows (`outside`: [`outside_click`] against every window of the menu), or when a window of ANOTHER program has been in
 /// front since it opened or for longer than the grace. `front_is_ours`: the window in front belongs to this process (the menu,
 /// its own window or another of ours: the usual way handles those).
@@ -158,7 +187,7 @@ pub enum HoldStep {
 
 /// The panel's hold for a program's own menu, one look at a time.
 ///
-/// WHY (the user: "sağ alt tepside bir ikona sağ tıklayınca ikon tepsisi kapanıyor"). A right click on an icon in the panel of hidden
+/// WHY: a right click on an icon in the panel of hidden
 /// tray icons asks the program for its menu. The program takes the foreground to show it (a menu needs that), and a panel closes when
 /// it loses the foreground; before that the panel even put itself away at once, like after any click. Either way the tray vanished
 /// under the pointer the moment the menu was asked for. Windows' own panel stays while the menu is up and goes with it.
@@ -169,8 +198,7 @@ pub enum HoldStep {
 /// ends when another window takes the foreground.
 ///
 /// `moved_to_menu`: the foreground has gone from the held window to ANOTHER window, and that window is one a program shows a menu
-/// of its own in ([`is_menu_like`]). WHY (the user, with 0.8.1, where more icons answer a right click: "tray'de bazı ikonlara
-/// tıklayınca tray kapanıyor bazılarında kapanmıyor"). A program takes the foreground with its hidden window and then shows its
+/// of its own in ([`is_menu_like`]). WHY (with 0.8.1, where more icons answer a right click, the tray closed for some icons and not for others). A program takes the foreground with its hidden window and then shows its
 /// menu. A classic menu leaves the foreground where it is, and the panel stayed. A menu the program draws in a window of its own
 /// (not owned by the hidden one, or shown by another process of the program) takes the foreground itself: the held window had
 /// lost it, the hold ended and the panel closed under the menu. The hold now follows such a window; when that window goes, the
@@ -490,6 +518,19 @@ mod tests {
     }
 
     #[test]
+    fn right_edge_panels_open_inward_and_stay_upright() {
+        let work = Rect::new(-1920, 0, -80, 1080);
+        let top = Rect::new(-70, 12, -12, 180);
+        let bottom = Rect::new(-70, 890, -12, 1068);
+        let start = place_on_edge(top, (620.0, 680.0), 1.25, Side::Left, work, DockEdge::Right);
+        let status = place_on_edge(bottom, (360.0, 400.0), 1.25, Side::Right, work, DockEdge::Right);
+        assert_eq!(start, Rect::new(-855, 12, -80, 862));
+        assert_eq!(status, Rect::new(-530, 568, -80, 1068));
+        assert!(work.covers(&start));
+        assert!(work.covers(&status));
+    }
+
+    #[test]
     fn at_150_percent_the_numbers_scale_and_round_once_each() {
         // 2880x1620 at 150 %, taskbar 72 px: the glass is 495x72 at (18, 1548 - 15 - 72)
         let work = Rect::new(0, 0, 2880, 1548);
@@ -514,6 +555,18 @@ mod tests {
             assert_eq!((panel.width(), panel.height()), (px(620.0, scale), px(680.0, scale)));
             assert!(work.covers(&panel), "{panel:?} outside {work:?}");
         }
+    }
+
+    #[test]
+    fn a_centered_start_panel_on_the_right_stays_upright_and_inside_the_work_area() {
+        let monitor = Rect::new(-1920, -120, 0, 1080);
+        let work = Rect::new(-1920, -80, -70, 1050);
+        let glass = Rect::new(-62, 200, -8, 320);
+        let panel = place_centered_start_on_edge(glass, (620.0, 680.0), 1.25, monitor, work, DockEdge::Right);
+        assert_eq!(panel.right, glass.left - px(GAP, 1.25));
+        assert_eq!(panel.top, monitor.top + (monitor.height() - panel.height()) / 2);
+        assert_eq!((panel.width(), panel.height()), (px(620.0, 1.25), px(680.0, 1.25)));
+        assert!(work.covers(&panel));
     }
 
     #[test]

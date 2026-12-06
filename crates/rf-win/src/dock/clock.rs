@@ -2,7 +2,7 @@
 //!
 //! Windows describes a locale's formats as patterns (`HH:mm`, `h:mm tt`, `dd.MM.yyyy`, `M/d/yyyy`). [`format_pattern`] fills one in
 //! for a given moment (pure, tested with the Turkish and the US patterns); [`system_lines`] reads the patterns of the user's locale
-//! and the local time and puts the two together.
+//! and the local time and puts the two together. [`ms_until_next_minute`] says when the lines without seconds can next change.
 
 /// A moment of local time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,6 +120,67 @@ pub fn ms_until_next_tick(t: &ClockTime, show_seconds: bool) -> u32 {
     if show_seconds { 1000 - u32::from(t.millisecond.min(999)) } else { ms_until_next_minute(t) }
 }
 
+/// One of the clocks Windows shows beside its own (Settings › Time & language › Date & time › Additional clocks, at most two): its
+/// name and its time zone. Issue 767: Windows' calendar showed both, the dock's calendar neither.
+#[derive(Clone)]
+pub struct OtherClock {
+    pub name: String,
+    zone: windows::Win32::System::Time::DYNAMIC_TIME_ZONE_INFORMATION,
+}
+
+/// The additional clocks that are switched on (`HKCU\Control Panel\TimeDate\AdditionalClocks\1` and `\2`), in their order. A clock
+/// whose time zone Windows no longer knows is left out. A few registry reads: cheap, but not for every frame.
+pub fn other_clocks() -> Vec<OtherClock> {
+    let Ok(root) = windows_registry::CURRENT_USER.open(r"Control Panel\TimeDate\AdditionalClocks") else { return Vec::new() };
+    ["1", "2"]
+        .iter()
+        .filter_map(|k| {
+            let key = root.open(k).ok()?;
+            if key.get_u32("Enable").ok()? == 0 {
+                return None;
+            }
+            let name = key.get_string("DisplayName").unwrap_or_default();
+            let zone = zone_named(&key.get_string("TzRegKeyName").ok()?)?;
+            Some(OtherClock { name, zone })
+        })
+        .collect()
+}
+
+/// The time zone Windows knows by the key name `key` (`Pacific Standard Time`).
+fn zone_named(key: &str) -> Option<windows::Win32::System::Time::DYNAMIC_TIME_ZONE_INFORMATION> {
+    use windows::Win32::System::Time::{DYNAMIC_TIME_ZONE_INFORMATION, EnumDynamicTimeZoneInformation};
+    for i in 0..1000u32 {
+        let mut z = DYNAMIC_TIME_ZONE_INFORMATION::default();
+        if unsafe { EnumDynamicTimeZoneInformation(i, &mut z) } != 0 {
+            return None;
+        }
+        if crate::wide::from_wide(&z.TimeZoneKeyName).eq_ignore_ascii_case(key) {
+            return Some(z);
+        }
+    }
+    None
+}
+
+impl OtherClock {
+    /// The time on this clock now.
+    pub fn now(&self) -> Option<ClockTime> {
+        use windows::Win32::System::SystemInformation::GetSystemTime;
+        use windows::Win32::System::Time::SystemTimeToTzSpecificLocalTimeEx;
+        let utc = unsafe { GetSystemTime() };
+        let mut s = Default::default();
+        unsafe { SystemTimeToTzSpecificLocalTimeEx(Some(&self.zone), &utc, &mut s) }.ok()?;
+        Some(ClockTime {
+            year: s.wYear,
+            month: s.wMonth as u8,
+            day: s.wDay as u8,
+            hour: s.wHour as u8,
+            minute: s.wMinute as u8,
+            second: s.wSecond as u8,
+            millisecond: s.wMilliseconds,
+        })
+    }
+}
+
 /// The user's local time now.
 pub fn local_time() -> ClockTime {
     use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -165,17 +226,23 @@ pub fn long_date() -> Option<String> {
     (n > 1).then(|| crate::wide::from_wide(&buf)).filter(|s| !s.is_empty())
 }
 
-pub fn dock_formats() -> ClockFormats {
+pub fn dock_formats(force_seconds: bool) -> ClockFormats {
+    use windows::Win32::Globalization::LOCALE_STIMEFORMAT;
     let mut formats = system_formats();
-    let seconds = windows_registry::CURRENT_USER.open(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced")
+    let seconds = force_seconds || windows_registry::CURRENT_USER.open(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced")
         .and_then(|key| key.get_u32("ShowSecondsInSystemClock"))
-        .unwrap_or(0);
-    formats.time = if seconds != 0 { super::calendar::with_seconds(&formats.time) } else { super::calendar::without_seconds(&formats.time) };
+        .unwrap_or(0) != 0;
+    formats.time = if seconds {
+        locale_string(LOCALE_STIMEFORMAT).filter(|pattern| super::calendar::has_seconds(pattern))
+            .unwrap_or_else(|| super::calendar::with_seconds(&formats.time))
+    } else {
+        super::calendar::without_seconds(&formats.time)
+    };
     formats
 }
 
-pub fn system_lines() -> ClockLines {
-    lines(&local_time(), &dock_formats())
+pub fn system_lines(force_seconds: bool) -> ClockLines {
+    lines(&local_time(), &dock_formats(force_seconds))
 }
 
 #[cfg(test)]
@@ -254,8 +321,31 @@ mod tests {
     /// Read-only: the machine's own formats make two non-empty lines.
     #[test]
     fn system_clock_has_two_lines() {
-        let l = system_lines();
-        assert!(!l.time.is_empty() && !l.date.is_empty(), "{l:?}");
-        assert!(l.time.contains(':') || l.time.contains('.'), "{l:?}");
+        for seconds in [false, true] {
+            let l = system_lines(seconds);
+            assert!(!l.time.is_empty() && !l.date.is_empty(), "{l:?}");
+            assert!(l.time.contains(':') || l.time.contains('.'), "{l:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod other_clock_tests {
+    /// A zone every Windows knows is found by its key name, in any case, and gives a time; a made-up one is not found.
+    #[test]
+    fn a_known_zone_is_found_and_tells_the_time() {
+        let z = super::zone_named("utc").expect("UTC is known");
+        let c = super::OtherClock { name: "UTC".into(), zone: z };
+        let t = c.now().expect("a time");
+        assert!(t.year >= 2024 && t.hour < 24 && t.minute < 60);
+        assert!(super::zone_named("No Such Standard Time").is_none());
+    }
+
+    /// Reading the user's list never panics (here: whatever this machine has set).
+    #[test]
+    fn the_users_list_is_read() {
+        for c in super::other_clocks() {
+            assert!(c.now().is_some(), "{}", c.name);
+        }
     }
 }

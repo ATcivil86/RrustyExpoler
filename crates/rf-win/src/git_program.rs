@@ -51,7 +51,7 @@ pub(crate) fn command() -> Command {
         return Command::new(AUTOMATIC);
     }
     let mut c = Command::new(program);
-    // (the variables `git::git_cmd` sets reach a Git inside WSL only when they are named here; without them it may wait for a
+    // (the variables `git::git_base` and `git::git_read` set reach a Git inside WSL only when they are named here; without them it may wait for a
     // password in a console nobody sees)
     c.env("WSLENV", shared_with_wsl(std::env::var("WSLENV").ok().as_deref()));
     c
@@ -60,7 +60,7 @@ pub(crate) fn command() -> Command {
 /// `WSLENV` with the variables of our Git commands added to what it already names.
 fn shared_with_wsl(current: Option<&str>) -> String {
     let mut names: Vec<&str> = current.unwrap_or_default().split(':').filter(|n| !n.is_empty()).collect();
-    for ours in ["GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS"] {
+    for ours in ["GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS", "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL"] {
         if !names.iter().any(|n| n.split('/').next() == Some(ours)) {
             names.push(ours);
         }
@@ -209,12 +209,12 @@ pub(crate) fn check(c: &Command) -> io::Result<()> {
     }
     match refused(c.get_args()) {
         None => Ok(()),
-        Some(arg) => Err(io::Error::new(io::ErrorKind::InvalidInput, format!("bu metin seçilen Git programına güvenle verilemez: {arg}"))),
+        Some(arg) => Err(io::Error::new(io::ErrorKind::InvalidInput, crate::tr::tr("bu metin seçilen Git programına güvenle verilemez: {arg}").replace("{arg}", &arg.to_string()))),
     }
 }
 
 /// The first argument a program that may use a shell is not given.
-fn refused<'a>(args: impl Iterator<Item = &'a OsStr>) -> Option<String> {
+pub(crate) fn refused<'a>(args: impl Iterator<Item = &'a OsStr>) -> Option<String> {
     // wslgit puts what these commands print through a shell too, and takes the word for one wherever it stands among the arguments
     // (a folder or a branch named "remote")
     const PRINT_THROUGH_SHELL: [&str; 3] = ["rev-parse", "remote", "init"];
@@ -238,9 +238,21 @@ fn refused<'a>(args: impl Iterator<Item = &'a OsStr>) -> Option<String> {
     None
 }
 
-/// A text no shell does anything with, inside double quotes or (its spaces and brackets aside) outside them.
+/// A text no shell does anything with, inside double quotes or (its spaces aside) outside them. `%` only in our own `--format=` texts;
+/// brackets only there or in a text that is quoted (it has a space: "Program Files (x86)"); `~` and `#` not at its start, where a shell
+/// takes them for a home folder and a comment, unless it is quoted. A batch file expands `%NAME%` even inside quotes (a private security
+/// report: a folder or branch name out of a repository is an argument too).
 fn is_plain(arg: &str) -> bool {
-    !arg.ends_with('\\') && arg.chars().all(|c| c.is_alphanumeric() || r" -_./\:=,+@%()~#".contains(c))
+    let ours = arg.starts_with("--format=");
+    let quoted = arg.contains(' ');
+    !arg.ends_with('\\')
+        && arg.char_indices().all(|(i, c)| {
+            c.is_alphanumeric()
+                || r" -_./\:=,+@".contains(c)
+                || (ours && "%()".contains(c))
+                || (quoted && "()~#".contains(c))
+                || (i > 0 && "~#".contains(c))
+        })
 }
 
 /// `key=value` after `-c`. Narrower than [`is_plain`]: these switch off the programs a repository's filters name, so nothing may
@@ -270,10 +282,11 @@ mod tests {
 
     #[test]
     fn our_variables_are_shared_with_wsl_once() {
-        assert_eq!(shared_with_wsl(None), "GIT_TERMINAL_PROMPT:GIT_OPTIONAL_LOCKS");
-        assert_eq!(shared_with_wsl(Some("")), "GIT_TERMINAL_PROMPT:GIT_OPTIONAL_LOCKS");
-        assert_eq!(shared_with_wsl(Some("A/p:B")), "A/p:B:GIT_TERMINAL_PROMPT:GIT_OPTIONAL_LOCKS");
-        assert_eq!(shared_with_wsl(Some("GIT_OPTIONAL_LOCKS/u:A")), "GIT_OPTIONAL_LOCKS/u:A:GIT_TERMINAL_PROMPT");
+        const OURS: &str = "GIT_TERMINAL_PROMPT:GIT_OPTIONAL_LOCKS:GIT_NO_LAZY_FETCH:GIT_ALLOW_PROTOCOL";
+        assert_eq!(shared_with_wsl(None), OURS);
+        assert_eq!(shared_with_wsl(Some("")), OURS);
+        assert_eq!(shared_with_wsl(Some("A/p:B")), format!("A/p:B:{OURS}"));
+        assert_eq!(shared_with_wsl(Some("GIT_OPTIONAL_LOCKS/u:A")), "GIT_OPTIONAL_LOCKS/u:A:GIT_TERMINAL_PROMPT:GIT_NO_LAZY_FETCH:GIT_ALLOW_PROTOCOL");
     }
 
     /// The commands `git` runs, as it runs them.

@@ -45,8 +45,12 @@ pub fn walks_its_neighbours(aumid: &str) -> bool {
 }
 
 /// `AppX43hnxtbyyps62jhe9sqpdzxn1790zetc` is a packaged app's file type; `jpegfile` or `IrfanView.jpg` are not. Pure.
+///
+/// Compared as bytes: a ProgID is any text a program registered, and one that begins with letters longer than a byte (issue 1019:
+/// a Chinese program's, "…立…") cut at the fourth byte fell inside a letter, and opening such a file ended rustyfiles.
 pub fn is_packaged_progid(progid: &str) -> bool {
-    progid.len() > 4 && progid[..4].eq_ignore_ascii_case("appx")
+    let b = progid.as_bytes();
+    b.len() > 4 && b[..4].eq_ignore_ascii_case(b"appx")
 }
 
 /// The Windows property a folder's sort column is (for the order the app walks the files in). The columns Windows has no property
@@ -74,6 +78,11 @@ pub const ARG: &str = "--open-with-folder";
 /// made it is gone, Photos lists the folder itself, and all the pictures are there (three of three, from a probe that ended 0.1 s
 /// after the launch). Explorer's own process lets Photos in; ours does not, and opening COM's door for every packaged app in the
 /// whole file manager is a bigger change than this. So a copy of the program is started for the launch and ends after it.
+///
+/// THE PRICE (Discord, 2026-11-30; measured 2026-12-02 with `examples/photos_motw.rs`): a picture with a mark of the web (downloaded)
+/// makes Photos ask "Is this file from a trusted source?" when the process that launched it has already ended (up to ~300 ms after
+/// the launch); alive at 500 ms it does not ask, but then the strip has the one picture again. No wait gives both, and letting
+/// packaged apps call the helper (`CoInitializeSecurity`) does not make the query readable. Open with › Photos does not ask.
 pub fn launch(path: &Path, property: &str, ascending: bool) -> anyhow::Result<()> {
     use std::os::windows::process::CommandExt;
     let exe = std::env::current_exe()?;
@@ -161,6 +170,10 @@ mod tests {
         assert!(!is_packaged_progid("IrfanView.jpg"));
         assert!(!is_packaged_progid("AppX"));
         assert!(!is_packaged_progid(""));
+        // (issue 1019: these ended the program, cut inside a letter)
+        assert!(!is_packaged_progid("嘉立创EDA.eprj2"));
+        assert!(!is_packaged_progid("a立创"));
+        assert!(!is_packaged_progid("立"));
         assert!(walks_its_neighbours("Microsoft.Windows.Photos_8wekyb3d8bbwe!App"));
         assert!(walks_its_neighbours("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"));
         assert!(!walks_its_neighbours("57469Pictureflect.PictureflectPhotoViewer_xxxx!App"), "another app opens through the shell");

@@ -85,11 +85,20 @@ impl Conflict {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Resolve {
     Replace,
     Skip,
     KeepBoth,
+    /// Kept beside the one there under this name ("Copy as…", discussion 1194). A name that is taken as well, or that is not a
+    /// plain name, is numbered from there as KeepBoth numbers: never a replace.
+    As(String),
+}
+
+/// A name that stays in the folder it is given for: not empty, no separator, no drive or stream colon, not "." or "..".
+fn plain_name(name: &str) -> bool {
+    let n = name.trim();
+    !n.is_empty() && n != "." && n != ".." && !n.contains(['\\', '/', ':']) && n == name
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -304,7 +313,7 @@ impl Plan {
     /// Applies the user's answers to the conflicts.
     fn resolve(&mut self, answers: &[Resolve]) {
         let conflicts = std::mem::take(&mut self.conflicts);
-        for ((c, mut job), r) in conflicts.into_iter().zip(answers.iter().copied()) {
+        for ((c, mut job), r) in conflicts.into_iter().zip(answers.iter().cloned()) {
             let r = if r == Resolve::Replace && c.mismatched() { Resolve::KeepBoth } else { r };
             match r {
                 Resolve::Skip => {}
@@ -313,8 +322,16 @@ impl Plan {
                     self.undo.push((job.src.clone(), job.dst.clone()));
                     self.jobs.push(job);
                 }
-                Resolve::KeepBoth => {
-                    let dst = self.free_name(&c.dst, c.src_dir);
+                Resolve::KeepBoth | Resolve::As(_) => {
+                    let wanted = match &r {
+                        Resolve::As(name) if plain_name(name) => Some(c.dst.with_file_name(name)),
+                        _ => None,
+                    };
+                    let dst = match wanted {
+                        Some(w) if !self.taken.contains(&key(&w)) && std::fs::symlink_metadata(&w).is_err() => w,
+                        Some(w) => self.free_name(&w, c.src_dir),
+                        None => self.free_name(&c.dst, c.src_dir),
+                    };
                     if job.op == Op::Rename || !c.src_dir {
                         self.taken.insert(key(&dst));
                         self.undo.push((job.src.clone(), dst.clone()));
@@ -486,13 +503,39 @@ unsafe extern "system" fn on_chunk(msg: *const COPYFILE2_MESSAGE, ctx: *const co
     if ctx.run.cancelled() { COPYFILE2_PROGRESS_CANCEL } else { COPYFILE2_PROGRESS_CONTINUE }
 }
 
+/// A handle on `src` held while it is copied, that lets it be read and written but not deleted, moved or renamed: issue 608, a
+/// source deleted mid-copy (CopyFile2 lets it go) was copied on to the end and only then reported missing. Now deleting it says it is
+/// in use, as Explorer does while it copies a file. It has read access, never used: a handle with attributes access alone keeps no
+/// sharing, so it would hold nothing. `None` when it can't be had, and the copy goes on without it.
+fn hold_source(src: &Path) -> Option<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ_WRITE: u32 = 1 | 2;
+    std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ_WRITE).open(src).ok()
+}
+
+/// Sources at least this big are held while they are copied ([`hold_source`]).
+const HOLD_MIN: u64 = 1 << 20;
+
+/// Whether a file is copied restartably ([`RESTARTABLE_MIN`]): with a journal, big enough, and not onto the network. On an SMB share
+/// Windows writes a restartable copy in 64 KB pieces instead of 1 MB ones, and a 2.5 GB file went at 35 MB/s instead of 100 (issue
+/// 938). A network copy cut off by a crash starts that one file over, as every file under 2 GB does; the journal still skips the
+/// files that were done.
+fn copies_restartably(journal: bool, size: u64, dst: &Path) -> bool {
+    journal && size >= RESTARTABLE_MIN && !crate::drives::is_network_path(dst)
+}
+
 /// `restart`: carry on a restartable copy into an existing partial `dst`.
 fn copy_file(src: &Path, dst: &Path, size: u64, run: &Run, restart: bool) -> windows::core::Result<()> {
+    // (let go when this returns: a move deletes the source after it). Only a file big enough to take a while is held: the second
+    // handle more than doubled the time of each small file (10,000 files of 4 KB to another NVMe: 2.46 s held, 1.03 s not;
+    // robocopy /MT:16 0.97 s), most likely because CopyFile2 then can't take its oplock on the source, and a file copied in well
+    // under a millisecond has no time to be deleted halfway (issue 608 was about big files).
+    let _held = (size >= HOLD_MIN).then(|| hold_source(src)).flatten();
     let (s, d) = (long_path(src), long_path(dst));
     // Buffered, like Explorer: unbuffered writes of big files measured twice as slow
     // (1 GB: 755 ms against Windows' 348 ms; buffered 285 against 265).
     let mut flags = if restart { 0 } else { COPY_FILE_FAIL_IF_EXISTS.0 };
-    if run.restartable && size >= RESTARTABLE_MIN {
+    if copies_restartably(run.restartable, size, dst) {
         flags |= COPY_FILE_RESTARTABLE.0;
     }
     let ctx = FileCtx { run, name: src, sent: Cell::new(0) };
@@ -612,6 +655,7 @@ fn run_job_inner(j: &Job, run: &Run) -> windows::core::Result<()> {
                 let _ = std::fs::remove_file(&tmp);
             }
             copy_or_resume(j, &tmp, run)?;
+            drop_wsl_zone(&tmp);
             move_into_place(&tmp, &j.dst, true).inspect_err(|_| {
                 let _ = std::fs::remove_file(&tmp);
             })
@@ -733,9 +777,36 @@ fn run_jobs(mut p: Plan, tracker: &Tracker, threads: usize, journal: Option<(&Jr
         .into_iter()
         .filter_map(|i| jobs[i].dst.parent().map(|d| (jobs[i].src.clone(), d.to_path_buf())))
         .collect();
+    let done_indices = done.into_inner().unwrap();
+    let done_pairs: HashSet<(&Path, &Path)> = done_indices.iter().map(|&i| (jobs[i].src.as_path(), jobs[i].dst.as_path())).collect();
+    let job_pairs: HashSet<(&Path, &Path)> = jobs.iter().map(|j| (j.src.as_path(), j.dst.as_path())).collect();
+    let undo: Vec<(PathBuf, PathBuf)> = p
+        .undo
+        .into_iter()
+        .filter(|(s, d)| {
+            if job_pairs.contains(&(s.as_path(), d.as_path())) {
+                done_pairs.contains(&(s.as_path(), d.as_path()))
+            } else {
+                !cancelled || done_indices.iter().any(|&i| jobs[i].dst.starts_with(d))
+            }
+        })
+        .collect();
     let mut copied = already;
-    copied.extend(done.into_inner().unwrap().into_iter().filter(|&i| jobs[i].op == Op::Copy).map(|i| (jobs[i].src.clone(), jobs[i].dst.clone())));
-    Outcome { undo: p.undo, failed, whole: p.whole, copied, src_dirs: p.src_dirs, cancelled }
+    copied.extend(done_indices.into_iter().filter(|&i| jobs[i].op == Op::Copy).map(|i| (jobs[i].src.clone(), jobs[i].dst.clone())));
+    Outcome { undo, failed, whole: p.whole, copied, src_dirs: p.src_dirs, cancelled }
+}
+
+/// Tells the shell once about each folder a transfer changed: the sources' folders, then the destination. Once per folder, not per
+/// item: every call costs the shell a look at the folder, about 9 ms in one of 50,000 files, which made the notes of a 2,000-file move
+/// take 18 s.
+fn notify_folders<'a>(parents: impl Iterator<Item = &'a Path>, dest_dir: &Path) {
+    let mut seen: HashSet<&Path> = HashSet::new();
+    for p in parents {
+        if p != dest_dir && seen.insert(p) {
+            crate::shell::notify_updated(p);
+        }
+    }
+    crate::shell::notify_updated(dest_dir);
 }
 
 /// Copies `sources` into `dest_dir` in parallel (conflicts as `tracker.ask` says; without it
@@ -761,7 +832,9 @@ pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: A
     let (here, there): (Vec<PathBuf>, Vec<PathBuf>) = sources.iter().cloned().partition(|s| kind == Transfer::Move && same_volume(s, dest_dir));
     let mut ok = true;
     if !here.is_empty() {
-        let (out, jr) = execute(Transfer::Move, &here, dest_dir, &tracker, 4, true);
+        // one thread: renames into one folder from several threads at once wait on each other in NTFS (2,000 files from a folder
+        // of 50,000 into its subfolder: 42.7 s on 4 threads, 0.59 s on 1, where a plain loop of renames takes 0.61 s)
+        let (out, jr) = execute(Transfer::Move, &here, dest_dir, &tracker, 1, true);
         let r = finish(Transfer::Move, &here, dest_dir, &tracker, out);
         if let Some(j) = jr {
             j.close();
@@ -777,12 +850,7 @@ pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: A
         }
         ok &= r?;
     }
-    for s in sources {
-        if let Some(p) = s.parent() {
-            crate::shell::notify_updated(p);
-        }
-    }
-    crate::shell::notify_updated(dest_dir);
+    notify_folders(sources.iter().filter_map(|s| s.parent()), dest_dir);
     Ok(ok && !tracker.cancel.load(Ordering::Relaxed))
 }
 
@@ -1025,9 +1093,8 @@ pub fn discard(journal: &Path) {
 }
 
 /// Carries an interrupted job on with its original plan: no conflict is asked again. A file is
-/// skipped only when the journal says it finished, or its copy matches the source (size and
-/// time; byte for byte when the job verifies fully: that happens in `finish` for every file,
-/// skipped or not). Anything else at a destination is a partial copy from the cut, and is
+/// skipped only when the journal says it finished (and its copy is checked in `finish` for every
+/// file, skipped or not). Anything else at a destination is a partial copy from the cut, and is
 /// replaced (through a temporary name, as always). Moves delete sources only after the check.
 pub fn resume(journal: &Path, tracker: Arc<Tracker>) -> anyhow::Result<bool> {
     let Some(l) = load(journal) else {
@@ -1077,7 +1144,7 @@ pub fn resume(journal: &Path, tracker: Arc<Tracker>) -> anyhow::Result<bool> {
                     let _ = std::fs::remove_file(&tmp);
                     continue; // a move that already deleted it: its copy checked out then
                 }
-                if dst_there && (finished.contains(&i) || same_meta(&j.src, &j.dst)) {
+                if dst_there && finished.contains(&i) {
                     let _ = std::fs::remove_file(&tmp);
                     already.push((j.src.clone(), j.dst.clone()));
                     continue;
@@ -1095,6 +1162,13 @@ pub fn resume(journal: &Path, tracker: Arc<Tracker>) -> anyhow::Result<bool> {
         index.push(i);
         p.jobs.push(j);
     }
+    if !l.rename && l.info.kind == Transfer::Move {
+        for s in &l.info.sources {
+            if s.is_dir() && !p.whole.contains(s) {
+                walk_dirs(s, &mut p.src_dirs);
+            }
+        }
+    }
     // a clean journal (no torn tail) to go on recording into
     let w = crate::journal::rewrite(journal, &l.records)?;
     let jr = Jr { w: Mutex::new((w, Instant::now())), path: journal.to_path_buf() };
@@ -1105,12 +1179,7 @@ pub fn resume(journal: &Path, tracker: Arc<Tracker>) -> anyhow::Result<bool> {
     let r = finish(kind, &l.info.sources, &l.info.dest, &tracker, out);
     // done, failed or cancelled by the user: either way nothing is left to resume
     jr.close();
-    for s in &l.info.sources {
-        if let Some(p) = s.parent() {
-            crate::shell::notify_updated(p);
-        }
-    }
-    crate::shell::notify_updated(&l.info.dest);
+    notify_folders(l.info.sources.iter().filter_map(|s| s.parent()), &l.info.dest);
     r
 }
 
@@ -1144,7 +1213,8 @@ fn check(pairs: &[(PathBuf, PathBuf)], mode: Verify, tracker: &Tracker) -> Vec<P
     }
     let next = AtomicUsize::new(0);
     let bad = Mutex::new(Vec::new());
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8);
+    // (reading both copies back: as many at once as the copy itself took, a spinning disk one)
+    let threads = pairs.first().map_or(2, |(a, b)| threads_for(std::slice::from_ref(a), b)).min(8);
     std::thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| {
@@ -1184,10 +1254,29 @@ fn same_meta(a: &Path, b: &Path) -> bool {
     }
 }
 
+fn same_readers(fa: &mut impl std::io::Read, fb: &mut impl std::io::Read, ba: &mut [u8], bb: &mut [u8]) -> std::io::Result<bool> {
+    loop {
+        let n = fb.read(bb)?;
+        if n == 0 {
+            return Ok(fa.read(&mut ba[..1])? == 0);
+        }
+        let mut m = 0;
+        while m < n {
+            let k = fa.read(&mut ba[m..n])?;
+            if k == 0 {
+                return Ok(false);
+            }
+            m += k;
+        }
+        if ba[..n] != bb[..n] {
+            return Ok(false);
+        }
+    }
+}
+
 /// Same bytes; the copy is read past the cache (what the disk holds, not what was just
 /// written to memory).
 fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
-    use std::io::Read;
     use std::os::windows::fs::OpenOptionsExt;
     const CHUNK: usize = 1 << 20;
     const FILE_FLAG_NO_BUFFERING: u32 = 0x2000_0000;
@@ -1208,24 +1297,7 @@ fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
     }
     let bb = unsafe { std::slice::from_raw_parts_mut(buf.0, CHUNK) };
     let mut ba = vec![0u8; CHUNK];
-    loop {
-        let n = fb.read(bb)?;
-        let mut m = 0;
-        while m < n {
-            let k = fa.read(&mut ba[m..n])?;
-            if k == 0 {
-                return Ok(false);
-            }
-            m += k;
-        }
-        if ba[..n] != bb[..n] {
-            return Ok(false);
-        }
-        if n < CHUNK {
-            // the copy ended: the source must too
-            return Ok(fa.read(&mut ba[..1])? == 0);
-        }
-    }
+    same_readers(&mut fa, &mut fb, &mut ba, bb)
 }
 
 /// `inner` is `outer` or inside it, comparing like Windows does (case-insensitive, either
@@ -1246,27 +1318,53 @@ fn same_volume(a: &Path, b: &Path) -> bool {
     root(a).is_some() && root(a) == root(b)
 }
 
-/// Parallel copies pay off on SSDs; a spinning disk on either side only seeks more with
-/// many at once, and network shares and USB sticks like a moderate number.
+/// The kinds chosen by hand for drives (Settings › Advanced), by volume key ("E:"): they win over what Windows reports.
+static DISK_OVERRIDES: std::sync::RwLock<Vec<(String, crate::drives::DiskKind)>> = std::sync::RwLock::new(Vec::new());
+
+/// Sets the hand-chosen disk kinds (the app, before each transfer).
+pub fn set_disk_overrides(list: Vec<(String, crate::drives::DiskKind)>) {
+    *DISK_OVERRIDES.write().unwrap_or_else(|e| e.into_inner()) = list;
+}
+
+/// The kind of disk the engine sizes its work for at `p`: the one chosen by hand, or what Windows reports.
+pub fn kind_for(p: &Path) -> crate::drives::DiskKind {
+    let key = volume_key(p);
+    let chosen = DISK_OVERRIDES.read().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| k.eq_ignore_ascii_case(&key)).map(|(_, kind)| *kind);
+    chosen.unwrap_or_else(|| crate::drives::disk_kind(p))
+}
+
+/// How many files at once on a kind of disk, with `cores` processor threads. A spinning disk takes one (two make its head jump
+/// between them); removable media, network shares and unknown disks two; a SATA SSD up to 8; an NVMe SSD up to 16. A DRAM-less NVMe
+/// drive takes as many as one with DRAM: measured with 10,000 small files on one (WD Blue SN5000), 16 at once was fastest (4.1 s,
+/// 8 at once 5.7 s, 4 at once 9.5 s).
+pub fn threads_for_kind(kind: crate::drives::DiskKind, cores: usize) -> usize {
+    use crate::drives::DiskKind::*;
+    match kind {
+        Hdd => 1,
+        UsbStick | Network | Unknown => 2,
+        SataSsd => cores.clamp(4, 8),
+        NvmeSsd | DramlessSsd => cores.clamp(4, 16),
+    }
+}
+
+/// Parallel copies pay off on SSDs. A spinning disk on either side copies ONE file at a time: two at once already make its head
+/// jump between them, and the copy turns from sequential into random reads (issue 679: an HDD and an HDD-backed NAS were much slower
+/// than Explorer). So does a USB disk that does not say what it is (most likely a spinning one in an enclosure). Network shares
+/// (whose disks we can't ask about) and USB sticks take two.
 fn threads_for(sources: &[PathBuf], dest: &Path) -> usize {
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let paths = sources.iter().map(PathBuf::as_path).chain(std::iter::once(dest));
-    let mut slow = false;
-    // once per drive or share (5,000 files selected in one folder asked the same disk 5,000
-    // times, each a volume open and a query, before the first byte)
+    // the fewest any side allows; once per drive or share (5,000 files selected in one folder asked the same disk 5,000 times,
+    // each a volume open and a query, before the first byte)
+    let mut most = cores.clamp(4, 16);
     let mut seen = std::collections::HashSet::new();
     for p in paths {
         if !seen.insert(volume_key(p)) {
             continue;
         }
-        match crate::drives::seek_penalty(p) {
-            Some(true) => return 2,
-            Some(false) => {}
-            None => slow = true,
-        }
-        slow |= crate::drives::is_removable(p);
+        most = most.min(threads_for_kind(kind_for(p), cores));
     }
-    if slow { 4 } else { cores.clamp(4, 16) }
+    most
 }
 
 /// The drive (`C:`) or share (`\\server\share`) a path is on, to ask about each once.
@@ -1292,6 +1390,54 @@ fn local_fs(p: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    /// Issue 938: a big file goes restartably to a local disk only; onto a share (by its name, long form or a mapped letter's kind)
+    /// it is copied plainly, in Windows' 1 MB pieces.
+    #[test]
+    fn only_big_files_to_a_local_disk_are_copied_restartably() {
+        use std::path::Path;
+        let big = super::RESTARTABLE_MIN;
+        let local = std::env::temp_dir().join("big.bin");
+        assert!(super::copies_restartably(true, big, &local));
+        assert!(!super::copies_restartably(true, big - 1, &local), "under 2 GB: plain");
+        assert!(!super::copies_restartably(false, big, &local), "no journal: plain");
+        assert!(!super::copies_restartably(true, big, Path::new(r"\\server\share\big.bin")));
+        assert!(!super::copies_restartably(true, big, Path::new(r"\\?\UNC\server\share\big.bin")));
+    }
+
+    /// Issue 608: while a file is copied it can't be deleted or renamed away, and can still be read and copied.
+    #[test]
+    fn a_file_being_copied_cannot_be_deleted() {
+        let dir = std::env::temp_dir().join(format!("rf-hold-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("a.bin");
+        std::fs::write(&src, vec![7u8; 4096]).unwrap();
+        let held = hold_source(&src).expect("held");
+        assert_eq!(std::fs::remove_file(&src).unwrap_err().raw_os_error(), Some(32), "in use");
+        assert!(std::fs::rename(&src, dir.join("b.bin")).is_err());
+        assert_eq!(std::fs::read(&src).unwrap().len(), 4096);
+        let (s, d) = (long_path(&src), long_path(&dir.join("c.bin")));
+        unsafe { CopyFile2(PCWSTR(s.as_ptr()), PCWSTR(d.as_ptr()), None) }.unwrap();
+        drop(held);
+        std::fs::remove_file(&src).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn each_kind_of_disk_gets_its_number_of_files_at_once() {
+        use crate::drives::DiskKind::*;
+        assert_eq!(super::threads_for_kind(Hdd, 32), 1);
+        assert_eq!(super::threads_for_kind(UsbStick, 32), 2);
+        assert_eq!(super::threads_for_kind(Network, 32), 2);
+        assert_eq!(super::threads_for_kind(SataSsd, 32), 8);
+        assert_eq!(super::threads_for_kind(NvmeSsd, 32), 16);
+        assert_eq!(super::threads_for_kind(DramlessSsd, 2), 4);
+        // a kind chosen by hand wins over what Windows says
+        super::set_disk_overrides(vec![("Q:".into(), Hdd)]);
+        assert_eq!(super::kind_for(std::path::Path::new(r"q:\x\y")), Hdd);
+        super::set_disk_overrides(Vec::new());
+    }
+
     #[test]
     fn volume_keys_group_by_drive_and_share() {
         use super::volume_key;
@@ -1393,8 +1539,32 @@ mod tests {
 
     fn answering(r: Resolve) -> Tracker {
         let mut t = tracker();
-        t.ask = Some(Box::new(move |c| Some(vec![r; c.len()])));
+        t.ask = Some(Box::new(move |c| Some(vec![r.clone(); c.len()])));
         t
+    }
+
+    #[test]
+    fn copy_as_keeps_the_one_there_and_names_the_arriving_one() {
+        let b = base("copyas");
+        let (src, dst) = (b.join("src"), b.join("dst"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(src.join("a.txt"), b"yeni").unwrap();
+        std::fs::write(dst.join("a.txt"), b"eski").unwrap();
+        std::fs::write(dst.join("taken.txt"), b"var").unwrap();
+        let one = || vec![src.join("a.txt")];
+        transfer(Transfer::Copy, &one(), &dst, Arc::new(answering(Resolve::As("b.txt".into())))).unwrap();
+        assert_eq!(std::fs::read(dst.join("b.txt")).unwrap(), b"yeni");
+        assert_eq!(std::fs::read(dst.join("a.txt")).unwrap(), b"eski", "the one there is kept");
+        // a name taken meanwhile: numbered from it, never replaced
+        transfer(Transfer::Copy, &one(), &dst, Arc::new(answering(Resolve::As("taken.txt".into())))).unwrap();
+        assert_eq!(std::fs::read(dst.join("taken.txt")).unwrap(), b"var");
+        assert_eq!(std::fs::read(dst.join("taken (2).txt")).unwrap(), b"yeni");
+        // not a plain name: it cannot leave the folder; numbered as "keep both"
+        transfer(Transfer::Copy, &one(), &dst, Arc::new(answering(Resolve::As(r"..\out.txt".into())))).unwrap();
+        assert!(!b.join("out.txt").exists());
+        assert_eq!(std::fs::read(dst.join("a (2).txt")).unwrap(), b"yeni");
+        let _ = std::fs::remove_dir_all(&b);
     }
 
     fn base(name: &str) -> PathBuf {
@@ -1783,5 +1953,96 @@ mod tests {
         assert!(absorb_no_shell(Ok(true), 3, &mut left).unwrap());
         assert!(!absorb_no_shell(Err(crate::engine_guard::NoShellEngine { op: crate::engine_guard::Op::Copy }.into()), 3, &mut left).unwrap());
         assert_eq!(left, 3);
+    }
+
+    #[test]
+    fn cancelled_replace_does_not_record_untouched_undo() {
+        let base = base("fastcopy-cancel-replace-undo");
+        let (src, dst) = (base.join("kaynak"), base.join("hedef"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(src.join("a.txt"), b"new").unwrap();
+        std::fs::write(dst.join("a.txt"), b"old").unwrap();
+        let mut t = answering(Resolve::Replace);
+        t.cancel.store(true, Ordering::Relaxed);
+        let t = Arc::new(t);
+        let ok = transfer(Transfer::Copy, &[src.join("a.txt")], &dst, t.clone()).unwrap();
+        assert!(!ok);
+        assert!(t.results.lock().unwrap().is_empty(), "cancelled replace must not record untouched undo pairs");
+        assert_eq!(std::fs::read(dst.join("a.txt")).unwrap(), b"old");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn resume_does_not_skip_unrecorded_replace_with_same_meta() {
+        let base = base("fastcopy-resume-replace");
+        let (src, dst) = (base.join("kaynak"), base.join("hedef"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        let src_file = src.join("a.txt");
+        let dst_file = dst.join("a.txt");
+        std::fs::write(&src_file, b"AAAA").unwrap();
+        std::fs::write(&dst_file, b"BBBB").unwrap();
+        let mtime = std::fs::metadata(&src_file).unwrap().modified().unwrap();
+        std::fs::File::options().write(true).open(&dst_file).unwrap().set_modified(mtime).unwrap();
+
+        set_journal_dir(std::env::temp_dir().join("rf-journals-test"));
+        let mut p = plan(std::slice::from_ref(&src_file), &dst, false);
+        let len = p.conflicts.len();
+        p.resolve(&vec![Resolve::Replace; len]);
+        let jr = journal_start(Transfer::Move, false, Verify::Quick, std::slice::from_ref(&src_file), &dst, &p).expect("journal");
+        let journal = jr.path.clone();
+        drop(jr);
+
+        assert!(resume(&journal, Arc::new(tracker())).unwrap());
+        assert_eq!(std::fs::read(&dst_file).unwrap(), b"AAAA", "unrecorded replace with same size+mtime must not be skipped");
+        assert!(!src_file.exists(), "move deletes verified source after replacing");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn resume_cross_volume_move_removes_empty_source_dirs() {
+        let base = base("fastcopy-resume-dirs");
+        let (src, dst) = (base.join("kaynak"), base.join("hedef"));
+        std::fs::create_dir_all(src.join("sub")).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(src.join("sub/f.txt"), b"data").unwrap();
+
+        set_journal_dir(std::env::temp_dir().join("rf-journals-test"));
+        let p = plan(std::slice::from_ref(&src), &dst, false);
+        let jr = journal_start(Transfer::Move, false, Verify::Quick, std::slice::from_ref(&src), &dst, &p).expect("journal");
+        let journal = jr.path.clone();
+        drop(jr);
+
+        assert!(resume(&journal, Arc::new(tracker())).unwrap());
+        assert_eq!(std::fs::read(dst.join("kaynak/sub/f.txt")).unwrap(), b"data");
+        assert!(!src.exists(), "resumed cross-volume move must remove empty source folders");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn same_readers_handles_short_reads() {
+        struct ShortReader<'a> {
+            data: &'a [u8],
+            step: usize,
+        }
+        impl std::io::Read for ShortReader<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                let n = self.data.len().min(buf.len()).min(self.step);
+                buf[..n].copy_from_slice(&self.data[..n]);
+                self.data = &self.data[n..];
+                Ok(n)
+            }
+        }
+        let a: Vec<u8> = (0..100u8).collect();
+        let mut b_diff = a.clone();
+        b_diff[95] ^= 0xFF;
+        let mut ba = [0u8; 64];
+        let mut bb = [0u8; 64];
+
+        assert!(same_readers(&mut ShortReader { data: &a, step: 7 }, &mut ShortReader { data: &a, step: 13 }, &mut ba, &mut bb).unwrap());
+        assert!(!same_readers(&mut ShortReader { data: &a, step: 7 }, &mut ShortReader { data: &b_diff, step: 13 }, &mut ba, &mut bb).unwrap());
+        assert!(!same_readers(&mut ShortReader { data: &a, step: 7 }, &mut ShortReader { data: &a[..99], step: 13 }, &mut ba, &mut bb).unwrap());
+        assert!(!same_readers(&mut ShortReader { data: &a[..99], step: 7 }, &mut ShortReader { data: &a, step: 13 }, &mut ba, &mut bb).unwrap());
     }
 }

@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HMODULE, HWND, WAIT_OBJECT_0};
-use windows::Win32::Storage::FileSystem::{FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile};
-use windows::Win32::System::IO::{GetOverlappedResult, OVERLAPPED};
+use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile};
+use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW, GetModuleHandleExW};
-use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE, PIPE_WAIT};
+use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT};
 use windows::Win32::System::Threading::{CreateEventW, GetCurrentProcessId, ResetEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, ASFW_ANY, DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT,
@@ -86,6 +86,23 @@ fn pump_until(event: HANDLE, timeout: Option<Duration>) -> bool {
     }
 }
 
+/// Takes back an overlapped operation on `pipe` that is still running, and waits until the system is done with `ov` (and with the
+/// buffer it was given). Call it before `ov` or its buffer goes out of scope with the operation unfinished.
+///
+/// WHY (issue 1126, a private review: "on ConnectNamedPipe timeout or WM_QUIT, pick()/io() return without calling CancelIoEx +
+/// GetOverlappedResult(..., true)"). A pending read, write or connect keeps the addresses it was given; returning from the
+/// function that owns them on a timeout or on the app's WM_QUIT left the kernel free to write into a stack that was already reused,
+/// inside the app that asked for the dialog. Cancelled and waited for, nothing is written after the return.
+fn abandon(pipe: HANDLE, ov: &OVERLAPPED) {
+    let mut n = 0u32;
+    // SAFETY: `ov` is the OVERLAPPED of the operation started on `pipe`; both outlive these two calls, and the wait returns only once
+    // the system no longer uses them
+    unsafe {
+        let _ = CancelIoEx(pipe, Some(ov));
+        let _ = GetOverlappedResult(pipe, ov, &mut n, true);
+    }
+}
+
 /// Overlapped read/write of exactly `buf.len()` bytes, pumping messages meanwhile.
 fn io(pipe: HANDLE, event: HANDLE, buf: &mut [u8], write: bool) -> bool {
     let mut done = 0usize;
@@ -104,6 +121,8 @@ fn io(pipe: HANDLE, event: HANDLE, buf: &mut [u8], write: bool) -> bool {
             Ok(()) => {}
             Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
                 if !pump_until(event, None) {
+                    // (the app is quitting, or the wait failed: the read or write still holds `ov` and `buf`, see `abandon`)
+                    abandon(pipe, &ov);
                     return false;
                 }
                 if unsafe { GetOverlappedResult(pipe, &ov, &mut n, false) }.is_err() {
@@ -143,11 +162,41 @@ fn receive_message<T: DeserializeOwned>(pipe: HANDLE, event: HANDLE) -> Option<T
     serde_json::from_slice(&body).ok()
 }
 
+/// 128 bits no other program can guess, for the pipe's name (a private security report: a name of the app's process id and a counter
+/// could be guessed, and another program connected first to hand the app a forged answer).
+fn unguessable() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let half = |salt: u64| {
+        // (each RandomState has keys of its own, drawn from the system's random source)
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(salt);
+        h.write_u128(Instant::now().elapsed().as_nanos());
+        h.finish()
+    };
+    format!("{:016x}{:016x}", half(1), half(2))
+}
+
+/// The image of the process at the other end of `pipe`, when it can be asked.
+fn client_image(pipe: HANDLE) -> Option<PathBuf> {
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+    let mut pid = 0u32;
+    unsafe { GetNamedPipeClientProcessId(pipe, &mut pid) }.ok()?;
+    let h = Handle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?);
+    let mut buf = vec![0u16; 1024];
+    let mut len = buf.len() as u32;
+    unsafe { QueryFullProcessImageNameW(h.0, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len) }.ok()?;
+    Some(PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])))
+}
+
+fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    a.to_string_lossy().trim_start_matches(r"\\?\").eq_ignore_ascii_case(b.to_string_lossy().trim_start_matches(r"\\?\"))
+}
+
 /// Asks rustyfiles. `None`: it couldn't be reached or broke off (the caller shows Windows'
 /// own dialog instead).
-pub fn pick(req: &Request, owner: HWND, mut confirm_offer: impl FnMut(&Response) -> Option<bool>) -> Option<Response> {
+pub fn pick(req: &Request, owner: HWND, mut confirm_offer: impl FnMut(&Response, bool) -> Option<bool>) -> Option<Response> {
     static N: AtomicU32 = AtomicU32::new(0);
-    let name = format!(r"\\.\pipe\rustyfiles-pick-{}-{}", unsafe { GetCurrentProcessId() }, N.fetch_add(1, Ordering::Relaxed));
+    let name = format!(r"\\.\pipe\rustyfiles-pick-{}-{}-{}", unsafe { GetCurrentProcessId() }, N.fetch_add(1, Ordering::Relaxed), unguessable());
     // next to the DLL (a dev build), or where the sidecar file says (the registered copy)
     let dir = own_dir()?;
     let exe = Some(dir.join("rustyfiles.exe"))
@@ -159,7 +208,17 @@ pub fn pick(req: &Request, owner: HWND, mut confirm_offer: impl FnMut(&Response)
     };
     unsafe {
         let pipe = Handle(
-            CreateNamedPipeW(&HSTRING::from(name.as_str()), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT, 1, 64 << 10, 64 << 10, 0, None),
+            // (the first and only instance of the name, and not from another PC)
+            CreateNamedPipeW(
+                &HSTRING::from(name.as_str()),
+                PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                1,
+                64 << 10,
+                64 << 10,
+                0,
+                None,
+            ),
         );
         if pipe.0.is_invalid() {
             return None;
@@ -179,12 +238,23 @@ pub fn pick(req: &Request, owner: HWND, mut confirm_offer: impl FnMut(&Response)
             Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
                 if !pump_until(event.0, Some(CONNECT_TIMEOUT)) {
                     crate::log("pick: rustyfiles didn't connect");
+                    // (the connect still holds `ov` on this stack, see `abandon`)
+                    abandon(pipe.0, &ov);
                     return None;
                 }
             }
             Err(_) => return None,
         }
         let _ = owner;
+        // only rustyfiles itself may answer (a private security report: another program that connected first could hand the app a
+        // forged answer)
+        match client_image(pipe.0) {
+            Some(img) if same_file(&img, &exe) => {}
+            other => {
+                crate::log(&format!("pick: the pipe's other end is not rustyfiles ({:?}); Windows' dialog instead", other));
+                return None;
+            }
+        }
         if !send_message(pipe.0, event.0, req) {
             return None;
         }
@@ -194,7 +264,7 @@ pub fn pick(req: &Request, owner: HWND, mut confirm_offer: impl FnMut(&Response)
             if !response.ok || response.windows {
                 return Some(response);
             }
-            let accepted = confirm_offer(&response)?;
+            let accepted = confirm_offer(&response, reply.requires_confirmation)?;
             if !reply.requires_confirmation {
                 return accepted.then_some(response);
             }

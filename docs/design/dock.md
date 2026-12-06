@@ -20,8 +20,8 @@ it exits.
 
 A dot under an app means it is running; the app in front has a wider dot.
 
-With `dock_center_start` enabled, Start occupies the first cell of the app row on each monitor. Its logo magnifies with the adjacent apps.
-The Start menu opens at the centre of the monitor where you clicked, or the monitor under the pointer when you press the Windows key.
+With `dock_center_start` enabled, Start occupies the first cell of the app row on each monitor that shows Start. Its logo magnifies with the adjacent apps.
+Clicking Start opens the menu on that monitor. The Windows key uses the monitor under the pointer unless Start is restricted to the main monitor.
 Win+1 still activates the first app. Search and weather keep their places on the left when enabled.
 
 **The Start button** (`start_button.rs`). The logo is four squares (8 px, 1.5 px apart, 1.2 px corners) filled with one diagonal gradient, light sky
@@ -467,7 +467,7 @@ while there is a secondary dock or a second monitor in the list); the list of do
   the home dock moves there, as it always did; the old primary monitor gets a secondary dock. A change of a secondary monitor reaches the host
   through `WM_DISPLAYCHANGE` and the 2 s tick of the system window, which looks at every monitor's rectangle, work area and scale only while
   the switch is on (`system::watch_all_monitors`).
-* A secondary dock has Start, search and the app island. Its right island shows the clock and bell by default.
+* A secondary dock has search and the app island. It also shows Start unless `dock_start_main_only` is enabled. Its right island shows the clock and bell by default.
   Enable `dock_secondary_tray` in Settings > Dock to show the notification icons, hidden-icons button and system controls there as well.
   All docks use the same notification icons and saved order. On a monitor too narrow for it (`monitors::content`: the three islands with the middle
   island at the width it wants must fit) things give way in this order: the search field becomes a button as big as the
@@ -928,11 +928,9 @@ When the right island grows into the control centre, the cards use the width of 
 The top tiles share a row. The media controls, volume, brightness and mixer use the space between the same side margins.
 The sliders use their rendered bounds for pointer input at the monitor's scale.
 
-The network and volume glyphs of the right island open our own panel instead of Windows' quick settings. It is the same machinery as
-the Start panel (`panel.rs`: one slot per panel, placed 8 px above the island's visible glass, lined up with its right edge, one panel
-open at a time), about 360 logical px wide and as tall as what it shows, on HyperGlass (`glass_watch::PopupGlass`, a plain fill until
-the engine has drawn) with the liquid controls (`liquid::slider_parts`). The clock and the bell are NOT part of it: they still open
-Windows' notification centre and calendar (Win+N), which is a later piece of work.
+When the Dock's Control Centre is enabled, the network and volume glyphs open it. It shares the Start panel's placement code in `panel.rs`.
+Its preferred width is 360 logical pixels. When the status island expands further, the controls fill the wider glass.
+The clock and bell open the calendar and notification panels selected in Settings.
 
 ```
  [ tile: Network ] [ tile: Bluetooth ]        connectivity tiles, two to a row ("Pil" joins them on a laptop)
@@ -1019,8 +1017,8 @@ setting switched on while the dock runs needs no special case.
 
 ### The clock's panel (a click on the clock)
 
-The clock on the dock follows Windows' **Show seconds in system tray clock** setting. It uses the user's short time format and adds
-seconds when requested. One timer updates the clocks on all monitors and follows the next visible second or minute.
+The Dock clock uses the user's regional time format and shows seconds when either Windows or the Dock setting requests them.
+One timer updates the clocks on all monitors at the next visible second or minute.
 
 * Top: today's long date ("12 Kasım 2026 Perşembe" / "Thursday, November 12, 2026"). Then the month's name with the buttons to the
   month before and after (a click on the name goes back to today), the month grid, the time WITH SECONDS in the user's own time

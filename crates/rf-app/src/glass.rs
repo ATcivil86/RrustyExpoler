@@ -212,7 +212,7 @@ const OVERLAP: Duration = Duration::from_millis(70);
 /// After the selection moved to another entry the lens is on its way there for about this long. If the entry's place changes meanwhile
 /// (a new tab is still growing to its width while the lens slides to it, the tabs beside a closed one are closing up), that is part of
 /// the same glide: the lens is given the new place to go to and keeps sliding. Without this the growing tab counted as "moving", the
-/// lens was taken off in mid-slide and came back with a jump once the tab stood still (the user: opening a tab breaks the animation).
+/// lens was taken off in mid-slide and came back with a jump once the tab stood still (opening a tab broke the animation).
 const GLIDE: Duration = Duration::from_millis(450);
 
 /// Where a slot's row was at its last paint, and when it last moved.
@@ -266,6 +266,12 @@ pub fn lens_phase(hwnd: isize, slot: u8) -> LensPhase {
 }
 
 /// The pill a moving row paints itself: the lens's shape and about its tone, without the glass.
+/// How round a list row is while the glass lens marks the selection: as round as the lens on a row of that height, so the hover
+/// behind another row has the lens's corners (it had the plain 6 px ones beside the lens's 14).
+pub fn row_radius(height: f32) -> Pixels {
+    px((height / 2.0).min(LENS_MAX_RADIUS))
+}
+
 pub fn lens_stand_in(dark: bool, height: f32) -> impl IntoElement {
     let (fill, edge) = if dark { (0.085, 0.20) } else { (0.55, 0.60) };
     div()

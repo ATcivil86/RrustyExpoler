@@ -158,6 +158,14 @@ enum SettingsContent {
                 .card(
                     title: String(localized: "Show thumbnails"), detail: String(localized: "Pictures of the files themselves in the Tiles layout."), icon: "image",
                     control: .toggle(get: { AppSettings.showThumbnails }, set: { AppSettings.showThumbnails = $0 })),
+                .card(
+                    title: String(localized: "Mark videos"), detail: String(localized: "A small play mark on a video's picture in the grid, so it is told from a photo."), icon: "circle-play",
+                    control: .toggle(get: { AppSettings.videoBadge }, set: { AppSettings.videoBadge = $0 })),
+                .card(
+                    title: String(localized: "Name lines in the grid"), detail: String(localized: "How many lines of a long name show under a tile."), icon: "text",
+                    control: .choice(
+                        options: [("2", "2"), ("3", "3"), ("4", "4")],
+                        get: { String(AppSettings.tileNameLines) }, set: { AppSettings.tileNameLines = Int($0) ?? 2 })),
                 .section(String(localized: "Behaviours")),
                 .card(
                     title: String(localized: "Size format"), detail: String(localized: "Binary: 1 KB = 1024 bytes. Decimal: 1 KB = 1000 bytes, as macOS counts."),
@@ -206,6 +214,19 @@ enum SettingsContent {
                 .card(
                     title: String(localized: "Beta versions"), detail: String(localized: "Pre-releases arrive as updates too. A beta installed by hand takes the next betas anyway."), icon: "flask-conical",
                     control: .toggle(get: { AppSettings.betaUpdates }, set: { AppSettings.betaUpdates = $0 })),
+                .section("GitHub"),
+                .card(
+                    title: String(localized: "Star it on GitHub"), detail: String(localized: "If rustyfiles is useful to you, it helps others find it too."), icon: "star",
+                    control: .buttons([(String(localized: "Star"), { NSWorkspace.shared.open(Support.repo) })])),
+                .card(
+                    title: String(localized: "Buy a coffee for the developer"), detail: String(localized: "I build rustyfiles on my own; every bit of support helps me keep going."), icon: "coffee",
+                    control: .buttons([(String(localized: "Buy me a coffee"), { NSWorkspace.shared.open(Support.donate) })])),
+                .card(
+                    title: String(localized: "Report a bug or suggest something"), detail: nil, icon: "message-square",
+                    control: .buttons([(String(localized: "Open"), { NSWorkspace.shared.open(Support.issues) })])),
+                .card(
+                    title: String(localized: "Release notes"), detail: nil, icon: "scroll-text",
+                    control: .buttons([(String(localized: "Open"), { NSWorkspace.shared.open(Support.releases) })])),
                 .section(String(localized: "Community")),
                 .card(
                     title: String(localized: "Links"), detail: nil, icon: "globe",
@@ -214,6 +235,14 @@ enum SettingsContent {
                         (String(localized: "Website"), open("https://rustyfiles.com")),
                         ("Discord", open("https://discord.gg/K2banZ36zJ")),
                     ])),
+                .section(String(localized: "Open source")),
+                .table(
+                    title: String(localized: "Third-party libraries"), detail: nil, icon: "library",
+                    entries: [
+                        ("Velopack", "MIT", nil), ("UniFFI", "MPL-2.0", nil), ("Lucide icons", "ISC", nil),
+                        ("zip, sevenz-rust2, tar, flate2, zstd, bzip2, lzma-rust2", "MIT / Apache-2.0", nil), ("rayon, serde, chrono", "MIT / Apache-2.0", nil),
+                    ],
+                    empty: "", rowActions: [], buttons: []),
             ]
         }
     }
@@ -270,6 +299,19 @@ extension SettingsContent {
                     options: [("home", String(localized: "Home")), ("current", String(localized: "The current folder"))],
                     get: { AppSettings.newTabOpens }, set: { AppSettings.newTabOpens = $0 })),
             .card(
+                title: String(localized: "Dual pane orientation"), detail: nil, icon: "columns-2",
+                control: .choice(
+                    options: [("side", String(localized: "Side by side")), ("stacked", String(localized: "One above the other"))],
+                    get: { AppSettings.dualStacked ? "stacked" : "side" }, set: { AppSettings.dualStacked = $0 == "stacked" })),
+            .card(
+                title: String(localized: "Dual pane: each pane shows its path"), detail: nil, icon: "columns-2",
+                control: .toggle(get: { AppSettings.dualPanePaths }, set: { AppSettings.dualPanePaths = $0 })),
+            .card(
+                title: String(localized: "Closing the last tab"), detail: nil, icon: "square-x",
+                control: .choice(
+                    options: [("window", String(localized: "Closes the window")), ("home", String(localized: "Keeps the window and shows Home"))],
+                    get: { AppSettings.lastTabClose }, set: { AppSettings.lastTabClose = $0 })),
+            .card(
                 title: String(localized: "Always switch to a newly opened tab"), detail: nil, icon: "arrow-right-left",
                 control: .toggle(get: { AppSettings.switchToNewTab }, set: { AppSettings.switchToNewTab = $0 })),
             .card(
@@ -283,6 +325,15 @@ extension SettingsContent {
             .card(
                 title: String(localized: "The folder's path on tabs"), detail: String(localized: "Tabs show the folder's whole path in smaller text instead of its name; what doesn't fit is cut at the end."), icon: "folder-open",
                 control: .toggle(get: { AppSettings.tabPath }, set: { AppSettings.tabPath = $0 })),
+            .card(
+                title: String(localized: "Close buttons on tabs"), detail: String(localized: "Off, the room goes to the tab's name; a tab closes with a middle click or ⌘W"), icon: "square-x",
+                control: .toggle(get: { AppSettings.tabCloseButtons }, set: { AppSettings.tabCloseButtons = $0 })),
+            .card(
+                title: String(localized: "Terminal button on tabs"), detail: String(localized: "A button on each folder tab that opens a terminal in that folder."), icon: "square-terminal",
+                control: .toggle(get: { AppSettings.tabTerminal }, set: { AppSettings.tabTerminal = $0 })),
+            .card(
+                title: String(localized: "Tabs as wide as their names"), detail: String(localized: "When off, all tabs are equally wide. When on, each tab fits its name, from 72 to 220 pixels."), icon: "move-horizontal",
+                control: .toggle(get: { AppSettings.tabsFitNames }, set: { AppSettings.tabsFitNames = $0 })),
             .card(
                 title: String(localized: "Folders opened from other apps open in a new window"),
                 detail: String(localized: "Off: they open as a tab in the front window."), icon: "app-window",
@@ -331,6 +382,11 @@ extension SettingsContent {
                 icon: "move-horizontal",
                 control: .toggle(get: { AppSettings.swipeNavigation }, set: { AppSettings.swipeNavigation = $0 })),
             .card(
+                title: String(localized: "Typing in a folder"), detail: String(localized: "What is typed in the search box filters this folder; Enter searches the subfolders too."), icon: "keyboard",
+                control: .choice(
+                    options: [("select", String(localized: "Selects the item whose name starts with those letters")), ("filter", String(localized: "Filters this folder"))],
+                    get: { AppSettings.typeToFilter ? "filter" : "select" }, set: { AppSettings.typeToFilter = $0 == "filter" })),
+            .card(
                 title: String(localized: "Select the folder you came from when going up"), detail: nil, icon: "corner-left-up",
                 control: .toggle(get: { AppSettings.upSelectsPrevious }, set: { AppSettings.upSelectsPrevious = $0 })),
             .card(
@@ -360,6 +416,9 @@ extension SettingsContent {
                 title: String(localized: "Calculate folder sizes"), detail: String(localized: "The Size column shows each folder’s total, worked out in the background."),
                 icon: "calculator",
                 control: .toggle(get: { AppSettings.autoFolderSizes }, set: { AppSettings.autoFolderSizes = $0 })),
+            .card(
+                title: String(localized: "On network drives too"), detail: String(localized: "Off, folder sizes are calculated on this Mac's drives only, and network shares are left alone"), icon: "network",
+                control: .toggle(get: { AppSettings.folderSizesOnNetwork }, set: { AppSettings.folderSizesOnNetwork = $0 })),
             .card(
                 title: String(localized: "Show the size on disk for folders"), detail: nil, icon: "hard-drive",
                 control: .toggle(get: { AppSettings.folderSizeOnDisk }, set: { AppSettings.folderSizeOnDisk = $0 })),
@@ -450,7 +509,7 @@ final class LiquidSwitch: HoverView {
     override func draw(_ dirtyRect: NSRect) {
         let p = Palette.of(self)
         let track = bounds
-        let off = p.dark ? NSColor(white: 1, alpha: 0.16) : NSColor(white: 0, alpha: 0.16)
+        let off = p.dark ? NSColor(white: 1, alpha: 0.16) : NSColor(white: 0, alpha: 0.20)
         let fill = off.blended(withFraction: progress, of: p.accent) ?? p.accent
         Draw.roundedRect(track, radius: track.height / 2, fill: fill)
         let tw = track.width * 0.58, th = track.height * 0.9
@@ -512,8 +571,15 @@ final class LiquidDropdown: HoverView {
 
     override func draw(_ dirtyRect: NSRect) {
         let p = Palette.of(self)
-        let fill = p.dark ? NSColor(white: 1, alpha: hovered ? 0.15 : 0.10) : NSColor(white: 0, alpha: hovered ? 0.10 : 0.06)
-        Draw.roundedRect(bounds, radius: bounds.height / 2, fill: fill)
+        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let path = NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2)
+        let fill = p.dark ? NSColor(white: 1, alpha: hovered ? 0.15 : 0.10) : (hovered ? p.pressed : NSColor(white: 1, alpha: 0.78))
+        fill.setFill()
+        path.fill()
+        if !p.dark {
+            p.border.setStroke()
+            path.stroke()
+        }
         Draw.text(label, in: NSRect(x: 14, y: 0, width: bounds.width - 14 - 8 - 14 - 14, height: bounds.height), font: Metrics.textSm, color: p.text)
         Draw.icon("chevron-down", in: NSRect(x: bounds.width - 14 - 14, y: 0, width: 14, height: bounds.height), size: 14, color: p.textSecondary)
     }
@@ -571,7 +637,7 @@ final class LiquidSlider: HoverView {
         let (lo, hi) = span
         let x = lo + (hi - lo) * CGFloat(value) / 100
         let track = NSRect(x: lo, y: 10, width: hi - lo, height: 4)
-        Draw.roundedRect(track, radius: 2, fill: p.dark ? NSColor(white: 1, alpha: 0.16) : NSColor(white: 0, alpha: 0.14))
+        Draw.roundedRect(track, radius: 2, fill: p.dark ? NSColor(white: 1, alpha: 0.16) : NSColor(white: 0, alpha: 0.18))
         Draw.roundedRect(NSRect(x: lo, y: 10, width: x - lo, height: 4), radius: 2, fill: p.accent)
         let size = dragging ? thumbHeld : thumbRest
         let thumb = NSRect(x: x - size.width / 2, y: 12 - size.height / 2, width: size.width, height: size.height)
@@ -649,7 +715,8 @@ final class PlainButton: HoverView {
         let p = Palette.of(self)
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
         let path = NSBezierPath(roundedRect: r, xRadius: Metrics.radiusSmall, yRadius: Metrics.radiusSmall)
-        (hovered ? p.pressed : p.hover).setFill()
+        let fill = p.dark ? (hovered ? p.pressed : p.hover) : (hovered ? p.pressed : NSColor(white: 1, alpha: 0.78))
+        fill.setFill()
         path.fill()
         p.border.setStroke()
         path.stroke()
@@ -715,7 +782,7 @@ final class AccentPicker: HoverView {
             default:
                 let selected = value == "" ? current.isEmpty : (!current.isEmpty && !isSwatch)
                 let path = NSBezierPath(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), xRadius: Metrics.radiusSmall, yRadius: Metrics.radiusSmall)
-                p.hover.setFill()
+                (p.dark ? p.hover : NSColor(white: 1, alpha: 0.78)).setFill()
                 path.fill()
                 (selected ? p.accent : p.border).setStroke()
                 path.stroke()
@@ -758,8 +825,10 @@ final class SettingsCardView: FlippedView {
     var detail: String? { didSet { needsDisplay = true; superview?.superview?.superview?.needsLayout = true } }
     let icon: String?
     let control: NSView?
+    private let drawsBackground: Bool
 
-    init(title: String, detail: String?, icon: String?, control: NSView?) {
+    init(title: String, detail: String?, icon: String?, control: NSView?, drawsBackground: Bool = true) {
+        self.drawsBackground = drawsBackground
         self.title = title
         self.detail = detail
         self.icon = icon
@@ -812,16 +881,18 @@ final class SettingsCardView: FlippedView {
 
     override func draw(_ dirtyRect: NSRect) {
         let p = Palette.of(self)
-        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let path = NSBezierPath(roundedRect: r, xRadius: Metrics.radius, yRadius: Metrics.radius)
-        p.hover.setFill()
-        path.fill()
-        if marked {
-            p.accent.withAlphaComponent(0.18).setFill()
+        if drawsBackground {
+            let r = bounds.insetBy(dx: 0.5, dy: 0.5)
+            let path = NSBezierPath(roundedRect: r, xRadius: Metrics.radius, yRadius: Metrics.radius)
+            p.hover.setFill()
             path.fill()
+            if marked {
+                p.accent.withAlphaComponent(0.18).setFill()
+                path.fill()
+            }
+            (marked ? p.accent : p.border).setStroke()
+            path.stroke()
         }
-        (marked ? p.accent : p.border).setStroke()
-        path.stroke()
         if let icon {
             Draw.icon(icon, in: NSRect(x: 16, y: 0, width: 18, height: bounds.height), size: 18, color: p.text)
         }
@@ -887,6 +958,8 @@ final class ValueLabel: FlippedView {
     override func draw(_ dirtyRect: NSRect) {
         Draw.text(text, in: bounds, font: Metrics.textSm, color: Palette.of(self).textSecondary, align: .right)
     }
+
+    override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
 }
 
 // MARK: - the page
@@ -1151,7 +1224,13 @@ final class SettingsView: FlippedView, NSTextFieldDelegate {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        search.textColor = Palette.of(self).text
         needsLayout = true
+        func redraw(_ v: NSView) {
+            v.needsDisplay = true
+            v.subviews.forEach(redraw)
+        }
+        redraw(self)
     }
 }
 
@@ -1175,6 +1254,8 @@ final class SectionHeader: FlippedView {
             title, in: NSRect(x: 0, y: 20, width: bounds.width, height: bounds.height - 24),
             font: secondary ? Metrics.textSm : NSFont.systemFont(ofSize: 14, weight: .semibold), color: secondary ? p.textSecondary : p.text)
     }
+
+    override func viewDidChangeEffectiveAppearance() { needsDisplay = true }
 }
 
 /// The page list: "Settings" (20 semibold), the search box (32, hover fill, border), then the
@@ -1223,11 +1304,13 @@ final class SettingsNavView: HoverView {
             if isSelected && !AppSettings.isGlass {
                 Draw.roundedRect(r, radius: Metrics.radiusSmall, fill: p.selection)
                 Draw.selectionPill(in: r, accent: p.accent)
+            } else if isSelected && !p.dark {
+                Draw.roundedRect(r, radius: 14, fill: p.tabActive.withAlphaComponent(0.60))
             } else if !isSelected && hot == i {
                 Draw.roundedRect(r, radius: Metrics.radiusSmall, fill: p.hover)
             }
             Draw.icon(page.icon, in: NSRect(x: r.minX + 12, y: r.minY, width: 16, height: r.height), size: 16, color: isSelected ? p.accent : p.textSecondary)
-            Draw.text(page.title, in: NSRect(x: r.minX + 12 + 16 + 12, y: r.minY, width: r.width - 52, height: r.height), font: Metrics.textSm, color: p.text)
+            Draw.text(page.title, in: NSRect(x: r.minX + 12 + 16 + 12, y: r.minY, width: r.width - 52, height: r.height), font: isSelected ? Metrics.textSmMedium : Metrics.textSm, color: p.text)
             if page.isExperimental {
                 // the "Experimental" pill: px 6, 1 px border, 10 pt secondary
                 let label = String(localized: "Experimental")
@@ -1393,7 +1476,7 @@ final class SettingsListCard: FlippedView {
 
     init(title: String, detail: String?, icon: String?, entries: [(String, String?, NSColor?)], empty: String,
          rowActions: [(String, (Int) -> Void)], control: NSView?) {
-        head = SettingsCardView(title: title, detail: detail, icon: icon, control: control)
+        head = SettingsCardView(title: title, detail: detail, icon: icon, control: control, drawsBackground: false)
         self.entries = entries
         self.empty = empty
         super.init(frame: .zero)
@@ -1438,8 +1521,17 @@ final class SettingsListCard: FlippedView {
 
     func height(for width: CGFloat) -> CGFloat { head.height(for: width) + CGFloat(rowViews.count) * Self.rowH + 6 }
 
+    private func applyTextColors() {
+        let p = Palette.of(self)
+        for (t, sub, _) in rowViews {
+            t.textColor = entries.isEmpty ? p.textSecondary : p.text
+            sub?.textColor = p.textSecondary
+        }
+    }
+
     override func layout() {
         super.layout()
+        applyTextColors()
         let hh = head.height(for: bounds.width)
         head.frame = NSRect(x: 0, y: 0, width: bounds.width, height: hh)
         var y = hh
@@ -1458,10 +1550,10 @@ final class SettingsListCard: FlippedView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        // one card: the head draws its own box; the list continues it below with dividers
+        // The header and rows share one outline; draw only separators inside it.
         let p = Palette.of(self)
         let hh = head.height(for: bounds.width)
-        let r = NSRect(x: 0.5, y: hh - 8, width: bounds.width - 1, height: bounds.height - hh + 8 - 0.5)
+        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
         let path = NSBezierPath(roundedRect: r, xRadius: Metrics.radius, yRadius: Metrics.radius)
         p.hover.setFill()
         path.fill()
@@ -1476,5 +1568,11 @@ final class SettingsListCard: FlippedView {
             c.setFill()
             NSBezierPath(ovalIn: NSRect(x: 26, y: hh + CGFloat(i) * Self.rowH + (Self.rowH - 12) / 2, width: 12, height: 12)).fill()
         }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyTextColors()
+        needsDisplay = true
     }
 }
