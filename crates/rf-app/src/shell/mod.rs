@@ -19,6 +19,7 @@
 //!   desktop cover, the media-key window and the work-area keeper, and every way the process ends writes `shell host exits: <reason>`.
 //!   docs/design/shell-host.md, "While it runs".
 
+pub mod autoplay;
 pub mod cover;
 pub mod desktop;
 pub mod exits;
