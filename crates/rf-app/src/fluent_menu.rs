@@ -319,7 +319,7 @@ pub fn show_context_original_icons(menu: Menu, pos: Point<Pixels>, window: &mut 
 
 /// Desktop menus match the Dock's glass in Automatic mode, even when their own window has no glass.
 pub fn show_on_glass(menu: Menu, pos: Point<Pixels>, window: &mut Window, cx: &mut App) -> Entity<MenuView> {
-    show_ex(menu, pos, Some(crate::settings::materials_available()), false, false, None, window, cx)
+    show_ex(menu, pos, Some(crate::settings::glass_available()), false, false, None, window, cx)
 }
 
 fn show_ex(
@@ -337,7 +337,7 @@ fn show_ex(
     }
     let material = cx.global::<crate::settings::Settings>().menu_material;
     let auto_liquid = auto_liquid.unwrap_or_else(|| crate::glass::liquid(crate::look::window::hwnd_of(window)));
-    let (liquid, background) = material.resolve(auto_liquid, explorer_context, crate::settings::materials_available());
+    let (liquid, background) = material.resolve(auto_liquid, explorer_context, crate::settings::materials_available(), crate::settings::glass_available());
     let restore = window.focused(cx);
     let main = window.window_handle();
     let view = cx.new(|cx| MenuView {
@@ -793,6 +793,8 @@ impl Render for LevelView {
         };
         surface
             .track_focus(&self.focus)
+            // (a window of its own, opened without the main window's root: the font chosen in Settings is set here, issue 913)
+            .font_family(gpui_kit::component::theme::Theme::global(cx).font_family.clone())
             .text_color(p.text)
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 this.menu.update(cx, |m, cx| m.on_key(ev, window, cx));
@@ -1335,7 +1337,7 @@ impl MenuView {
                         .min_w_0()
                         .h(px(if m.hl_h > 0.0 { m.hl_h } else { m.row_h - 4.0 }))
                         .px_2()
-                        .gap_2()
+                        .map(|d| if crate::settings::compact_menus() { d.gap_2() } else { d.gap_3() })
                         .items_center()
                         .rounded(px(if self.liquid { m.hl_h / 2.0 } else { 4.0 }))
                         .hover(|d| d.bg(p.hover))
@@ -1359,9 +1361,14 @@ impl MenuView {
                             m.hover_row(level, ix, false, cx)
                         }
                     }))
-                    // (lined up with the other rows: their leading columns, empty here)
+                    // (lined up with the other rows: their leading columns, empty here. A row's icon stands at its padding, the leading
+                    // column less 6 px and the gap after it: 12 - 6 + 22 + 12 = 40 px in, compact 8 - 6 + 22 + 8 = 32. Here the row's 4 px,
+                    // this spacer, the 4 px gap and the half's 8 px come before it. The spacer was 16 px also for the ordinary menus, so
+                    // both halves of "Rotate left / right" stood 8 px left of the other icons: issue 1161, after #796.)
                     // (compact menus keep no side column: their side buttons stand at the row's end)
-                    .when((side_col && !crate::settings::compact_menus()) || column, |d| d.child(div().w(px(liquid::TICK_COL - 6.)).flex_shrink_0()))
+                    .when((side_col && !crate::settings::compact_menus()) || column, |d| {
+                        d.child(div().w(px(if crate::settings::compact_menus() { liquid::TICK_COL - 6. } else { liquid::TICK_COL + 2. })).flex_shrink_0())
+                    })
                     .child(l)
                     .child(div().w(px(1.)).h(px(16.)).flex_shrink_0().bg(p.divider))
                     .child(r)

@@ -651,13 +651,13 @@ fn open_window(cx: &mut App) {
         is_minimizable: false,
         // the app's own popup look: on HyperGlass when that is the backdrop (as the quick search), else Windows' acrylic; the popup
         // menus' material when one is chosen (issue 380)
-        window_background: match cx.global::<Settings>().menu_material.for_panel(glassy(cx), false, crate::settings::materials_available()) {
+        window_background: match cx.global::<Settings>().menu_material.for_panel(glassy(cx), false, crate::settings::materials_available(), crate::settings::glass_available()) {
             Some((_, bg, _)) => bg,
             None => crate::theme::popup_material(glassy(cx)),
         },
         ..Default::default()
     };
-    let glass = match cx.global::<Settings>().menu_material.for_panel(glassy(cx), false, crate::settings::materials_available()) {
+    let glass = match cx.global::<Settings>().menu_material.for_panel(glassy(cx), false, crate::settings::materials_available(), crate::settings::glass_available()) {
         Some((liquid, _, _)) => liquid,
         None => glassy(cx),
     };
@@ -671,9 +671,9 @@ fn open_window(cx: &mut App) {
     }
 }
 
-/// HyperGlass is the app's backdrop (and this Windows has the materials it is drawn with).
+/// HyperGlass is the app's backdrop (and this Windows supports HyperGlass).
 fn glassy(cx: &App) -> bool {
-    crate::settings::materials_available() && cx.try_global::<Settings>().is_some_and(|s| s.backdrop_in_use() == crate::settings::BackdropPref::Glass)
+    crate::settings::glass_available() && cx.try_global::<Settings>().is_some_and(|s| s.backdrop_in_use() == crate::settings::BackdropPref::Glass)
 }
 
 struct QuestionView {
@@ -711,7 +711,7 @@ impl Render for QuestionView {
         let (qn, qy, qx) = (q.clone(), q.clone(), q);
         // over glass a wash, or the plain fill until the glass runs (never a see-through window with nothing behind it)
         // (a solid popup material: the window is opaque, so the panel paints its own card)
-        let opaque = cx.global::<Settings>().menu_material.for_panel(false, false, crate::settings::materials_available()).is_some_and(|(_, _, o)| o);
+        let opaque = cx.global::<Settings>().menu_material.for_panel(false, false, crate::settings::materials_available(), crate::settings::glass_available()).is_some_and(|(_, _, o)| o);
         let fill = if opaque { Some(p.card_bg) } else { self.glass.as_ref().map(|g| crate::glass_watch::panel_fill(p.dark, g.fallback())).or_else(|| crate::theme::popup_fill(&p)) };
         let content = v_flex()
             .w_full()
@@ -829,7 +829,12 @@ pub(crate) fn open_settings(cx: &mut App) {
     crate::workspace::show_settings(cx);
 }
 
-fn send(peer: &Peer, paths: Vec<PathBuf>, cx: &mut App) {
+/// The devices seen nearby right now, for the classic menu's second menu (`FolderView::ferry_menu`).
+pub(crate) fn peers(cx: &App) -> Vec<Peer> {
+    cx.try_global::<Ferry>().map(|f| f.peers.clone()).unwrap_or_default()
+}
+
+pub(crate) fn send(peer: &Peer, paths: Vec<PathBuf>, cx: &mut App) {
     let Some(n) = cx.global::<Ferry>().nearby.clone() else { return };
     match n.send(peer.id.clone(), paths.iter().map(|p| p.to_string_lossy().into_owned()).collect()) {
         Ok(transfer) => track(cx, transfer, format!("{}: {}", t!("Ferry ile gönderiliyor"), peer.name), None),

@@ -185,11 +185,6 @@ pub fn show_secret(title: impl Into<SharedString>, message: Option<String>, plac
     show_inner(title, message, Some((String::new(), placeholder)), true, Vec::new(), Vec::new(), buttons, None, window, cx)
 }
 
-/// A dialog with a list of check boxes (a long list scrolls).
-pub fn show_checks(title: impl Into<SharedString>, message: Option<String>, checks: Vec<Check>, buttons: Vec<Button>, window: &mut Window, cx: &mut App) {
-    show_inner(title, message, None, false, Vec::new(), checks, buttons, None, window, cx)
-}
-
 #[allow(clippy::too_many_arguments)]
 fn show_inner(
     title: impl Into<SharedString>,
@@ -208,7 +203,7 @@ fn show_inner(
     // on HyperGlass the dialog is a window of its own on the same glass: a dialog drawn inside the window can
     // only be a plain card over it
     let owner_hwnd = crate::look::window::hwnd_of(window);
-    if crate::settings::materials_available() && crate::glass::shown(owner_hwnd) {
+    if crate::settings::glass_available() && crate::glass::shown(owner_hwnd) {
         show_windowed(parts, restore, owner_hwnd, window, cx);
         return;
     }

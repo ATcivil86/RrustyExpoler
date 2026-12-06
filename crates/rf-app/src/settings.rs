@@ -34,6 +34,18 @@ pub enum IconThemePref {
     Legacy,
 }
 
+/// Which pane goes when dual pane is switched off (discussion 970: "the right column is always closed").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum DualPaneClose {
+    /// The right (or lower) pane, as always.
+    #[default]
+    Right,
+    Left,
+    /// The pane that is not in use: the one with the focus stays.
+    Inactive,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum DefaultView {
@@ -42,6 +54,8 @@ pub enum DefaultView {
     Columns,
     /// The List view (names in columns, filled top to bottom; issue 465).
     List,
+    /// The Cards view (wide tiles with type and size beside the picture; issue 893).
+    Cards,
     /// Picks per folder, like Explorer's folder types: mostly pictures/videos → grid, Pictures
     /// and Videos → grid, Downloads → newest first in date groups, otherwise details.
     #[default]
@@ -208,15 +222,24 @@ pub enum DockAppsWhere {
     /// The pins are on every dock; a running app that is not pinned is only on the dock of the monitor its window is on, and a pinned
     /// app's running mark only there.
     Window,
+    /// The main screen's dock shows every running app, the other screens' docks only the apps whose windows are on them (pins on
+    /// every dock), as Windows' taskbar can do (issue 907).
+    Main,
 }
 
 impl DockAppsWhere {
-    /// The rule `rf_win::dock::monitors` works with.
-    pub fn rule(self) -> rf_win::dock::monitors::AppsWhere {
+    /// The rule `rf_win::dock::monitors` works with, on the main screen's dock (`home`) or another's.
+    pub fn rule_on(self, home: bool) -> rf_win::dock::monitors::AppsWhere {
         match self {
             DockAppsWhere::All => rf_win::dock::monitors::AppsWhere::Everywhere,
-            DockAppsWhere::Window => rf_win::dock::monitors::AppsWhere::WindowMonitor,
+            DockAppsWhere::Main if home => rf_win::dock::monitors::AppsWhere::Everywhere,
+            DockAppsWhere::Window | DockAppsWhere::Main => rf_win::dock::monitors::AppsWhere::WindowMonitor,
         }
+    }
+
+    /// The rule on a screen that is not the main one.
+    pub fn rule(self) -> rf_win::dock::monitors::AppsWhere {
+        self.rule_on(false)
     }
 }
 
@@ -264,16 +287,16 @@ impl MenuMaterial {
     /// For the popups that are not menus (the View flyout, the Status Center: issue 380, they did not follow the setting): what a
     /// popup that would draw `auto_liquid` glass, and an opaque card in the Explorer look (`explorer`), gets with this material.
     /// Automatic keeps each one as it was (`None`); another choice gives (glass, backdrop, opaque card).
-    pub fn for_panel(self, auto_liquid: bool, explorer: bool, materials: bool) -> Option<(bool, WindowBackgroundAppearance, bool)> {
+    pub fn for_panel(self, auto_liquid: bool, explorer: bool, materials: bool, glass: bool) -> Option<(bool, WindowBackgroundAppearance, bool)> {
         if self == Self::Automatic {
             return None;
         }
-        let (liquid, bg) = self.resolve(auto_liquid, explorer, materials);
+        let (liquid, bg) = self.resolve(auto_liquid, explorer, materials, glass);
         Some((liquid, bg, bg == WindowBackgroundAppearance::Opaque))
     }
 
     /// Whether to draw HyperGlass and what backdrop the popup requests before OS fallback.
-    pub fn resolve(self, auto_liquid: bool, auto_opaque: bool, materials: bool) -> (bool, WindowBackgroundAppearance) {
+    pub fn resolve(self, auto_liquid: bool, auto_opaque: bool, materials: bool, glass: bool) -> (bool, WindowBackgroundAppearance) {
         use WindowBackgroundAppearance::{Blurred, MicaAltBackdrop, MicaBackdrop, Opaque, Transparent};
         match self {
             Self::Automatic if auto_opaque => (false, Opaque),
@@ -283,7 +306,7 @@ impl MenuMaterial {
             Self::Mica if materials => (false, MicaBackdrop),
             Self::MicaAlt if materials => (false, MicaAltBackdrop),
             Self::Acrylic if materials => (false, Blurred),
-            Self::Glass if materials => (true, Transparent),
+            Self::Glass if glass => (true, Transparent),
             _ => (false, Opaque),
         }
     }
@@ -488,6 +511,8 @@ pub struct MenuPrefs {
     pub create_shortcut: bool,
     pub pin: bool,
     pub compress: bool,
+    /// "Dönüştür": pictures into another format, next to the originals (the converter).
+    pub convert: bool,
     pub tags: bool,
     /// "Seç": select all, none, invert (Discord, 2026-11-29: "a new context sub menu that gives you options to quickly select/de-select
     /// items without having to rely on keyboard shortcuts").
@@ -496,6 +521,9 @@ pub struct MenuPrefs {
     pub terminal: bool,
     /// Explorer's "Send to" (the SendTo folder's entries and the drives) in the first menu. Issue 117.
     pub send_to: bool,
+    /// "Yazdır" in the first menu for files Windows can print (issue 1125: "a print shop"). Off by default: it is otherwise under
+    /// "Show more options", and most people print from the program.
+    pub print: bool,
     /// Shell extensions under "Show more options" (off = listed at the bottom of the menu).
     pub shell_submenu: bool,
     /// A program that puts the same command into Windows 11's new menu and into the classic one (NanaZip does) is listed once: with
@@ -530,11 +558,13 @@ impl Default for MenuPrefs {
             create_shortcut: true,
             pin: true,
             compress: true,
+            convert: true,
             tags: true,
             select: true,
             shelf: true,
             terminal: true,
             send_to: true,
+            print: false,
             shell_submenu: true,
             prefer_classic_commands: false,
             always_classic: false,
@@ -656,6 +686,10 @@ pub enum RendererPref {
     Cpu,
 }
 
+fn is_true(b: &bool) -> bool {
+    *b
+}
+
 fn is_default_preview_height(h: &f32) -> bool {
     *h == rf_core::previewpane::BOTTOM_DEFAULT_H
 }
@@ -695,13 +729,16 @@ pub struct Settings {
     pub explorer_sidebar_width: Option<f32>,
     /// Sidebar sections the user turned off ("drives", "cloud", "libraries", "network", "tags").
     pub sidebar_hidden: Vec<String>,
-    /// The sidebar's text size, percent of the usual like `text_percent` (87, 93, 100 or 112); 0 = the same as the window's
+    /// The sidebar's text size, percent of the usual like `text_percent` (87, 93, 100, 112 or 125); 0 = the same as the window's
     /// (issue 266: the sidebar denser without the rest of the window changing).
     #[serde(skip_serializing_if = "is_zero_u16")]
     pub sidebar_text_percent: u16,
     /// Thinner sidebar rows (32 → 24, 36 → 28 in the Windows File Explorer look), for more places without scrolling (issue 266).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sidebar_compact: bool,
+    /// The sidebar's rows halfway between the normal and the compact ones (off; discussion 879). `sidebar_compact` wins when both
+    /// are on.
+    pub sidebar_medium: bool,
     /// Folders of the user's own listed in the sidebar's Drives section after the drives (issue 408: a folder a phone is synced to,
     /// a share used every day).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -798,6 +835,8 @@ pub struct Settings {
     pub show_perf_info: bool,
     /// A notification when a long operation finishes while rustyfiles is not in front.
     pub notify_long_ops: bool,
+    /// A sound when a copy, move or other long operation ends (off; discussion 929, "like in TeraCopy"): Windows' own sounds.
+    pub sound_long_ops: bool,
     /// Updates (GitHub Releases) are looked for and downloaded in the background.
     pub auto_update: bool,
     /// Beta versions (GitHub pre-releases) are taken as updates too. Off by default: a copy never moves to a beta by itself. A copy
@@ -825,6 +864,9 @@ pub struct Settings {
     /// case ("firefox.exe") to the folder. Set and cleared with the pin button of the dialog itself; listed in Settings › Advanced.
     /// A user on Discord, 2026-11-21: "per program default ... Say I use firefox ... open default storage location where i set it".
     pub dialog_folders: std::collections::BTreeMap<String, String>,
+    /// The folder each app's Open / Save window was last finished in (its program name in lower case to the folder): the next one
+    /// starts there unless the app names a folder itself or one is pinned (`dialog_folders`). See `picker::start_folders`.
+    pub dialog_last_folders: std::collections::BTreeMap<String, String>,
     /// Programs (lower-case names, "myapp.exe") whose Open / Save windows stay Windows' own (issue 371). Added with the dialog's
     /// own button, removed in Settings › Advanced; mirrored to the file the dialog DLL reads (`rf_dialog::proto::windows_apps_path`).
     pub dialog_windows_apps: Vec<String>,
@@ -875,11 +917,20 @@ pub struct Settings {
     pub sessions_in_this_window: bool,
     /// New tabs start split in two panes.
     pub dual_pane_new_tabs: bool,
+    /// With `dual_pane_new_tabs` on: a file another program asks to be shown in its folder ("Show in folder" in a browser's
+    /// downloads) opens in a single pane, where its selection is easy to see (off). Discussion 1244.
+    pub reveal_single_pane: bool,
+    /// Which pane closes when dual pane is switched off (the right one by default).
+    pub dual_pane_close: DualPaneClose,
     /// Dual pane side by side (true) or stacked (false).
     pub dual_pane_vertical: bool,
     /// In dual pane, each pane shows its own folder's path above it (on): the address bar shows only the active pane's, and to see
     /// where the other one is one had to switch to it (Discussion 732).
     pub dual_pane_paths: bool,
+    /// A dual-pane tab shows both panes' folders in its title, left pane first ("ebooks | Children of Time"), instead of only the
+    /// focused pane's (issue 915). Works together with `tab_shows_path`: then both panes' paths are shown, cut at the end.
+    /// The focused pane's part is highlighted, so the title still tells which pane is active.
+    pub dual_pane_tab_titles: bool,
     /// The share of the tab the first pane takes (the left one, or the upper one when stacked): the divider between the two panes is
     /// dragged (issue 284: "I kept trying to drag the middle divider, but I cannot"). 0.5 is the middle.
     pub dual_pane_split: f32,
@@ -913,6 +964,13 @@ pub struct Settings {
     /// With the Windows File Explorer look, the command bar stands over the list only, as without that look, instead of across the
     /// window over the sidebar too (issue 693).
     pub commandbar_over_list: bool,
+    /// The command bar stays on Home too, greyed out, in every look (the Windows look always keeps it, issue 229): with Home in one
+    /// pane and a folder in the other, focusing one or the other no longer moves both lists up and down (off; discussion 1234).
+    pub commandbar_on_home: bool,
+    /// The search of an Open/Save dialog starts over every indexed drive (the globe as it was last left in a dialog; discussion
+    /// 1231). Not a choice of Settings: where the user left the globe.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub picker_search_everywhere: bool,
     /// The command bar's height in pixels: 0 the look's own (58 with the Windows look, 44 without, 38 in a compact window), or 48,
     /// 44 or 36 (its buttons 28 high then) (issue 693).
     pub command_bar_height: u8,
@@ -926,8 +984,14 @@ pub struct Settings {
     pub alternating_rows: bool,
     /// Lines of a name under a tile in the grid (2 to 4; issue 452: two cut long names short). The row grows by a line each.
     pub tile_name_lines: u8,
+    /// A line with the size under each tile's name in the grid (off; discussion 529: Cards show it, the grid did not). A folder's
+    /// size when it is known (Calculate folder sizes, or measured by hand).
+    pub tile_size_line: bool,
     /// A small play mark on a video's thumbnail in the grid, so that it is told from a picture (issue 452).
     pub video_badge: bool,
+    /// The play mark small, in the bottom-left corner of the video's picture instead of large in its middle (off). Discussion 928:
+    /// the mark in the middle "obscures a significant portion of the thumbnail".
+    pub video_badge_corner: bool,
     pub backdrop: BackdropPref,
     /// "ClearType text" with the Solid material: its windows are opaque, and so are solid menus' windows, so that GPUI draws their
     /// text with ClearType (it does only in an opaque window). Off: Mica under the palette's opaque colour, as Solid always had.
@@ -972,6 +1036,9 @@ pub struct Settings {
     /// Names starting with "." count as hidden when off.
     pub show_dot_files: bool,
     pub show_thumbnails: bool,
+    /// With thumbnails on, the List layout shows them too; off, its small rows keep the file type's icon while Tiles and Cards
+    /// still show pictures (where an icon says more than a 16 px picture).
+    pub list_thumbnails: bool,
     /// Until an item's own picture comes, Windows' icon for its type (a folder's, a file type's, a custom one) instead of ours;
     /// while Windows' icon is on its way, nothing (issue 695).
     pub windows_placeholder_icons: PlaceholderIconsPref,
@@ -1040,6 +1107,9 @@ pub struct Settings {
     /// With binary sizes: KiB, MiB, GiB instead of Explorer's KB, MB, GB (a request on Discord, 2026-11-23).
     pub binary_prefixes: bool,
     pub calculate_folder_sizes: bool,
+    /// The preview pane measures a selected folder's size only when its "Calculate size" button is pressed (off: at once). Discussion
+    /// 1127: selecting a big folder or a network one walked all of it.
+    pub preview_folder_size_on_request: bool,
     /// Folder sizes also on network drives and shares (a discussion of 2026-11-30: off keeps the network quiet while local folders
     /// are measured). Only counts while `calculate_folder_sizes` is on.
     pub folder_sizes_on_network: bool,
@@ -1073,11 +1143,25 @@ pub struct Settings {
     pub status_clear_hours: u32,
     /// The thumbnail cache's limit in MB (the cache is in memory); `None` = the default, 64 MB, and no key in the file.
     pub thumb_cache_mb: Option<u32>,
+    /// Thumbnails are also kept in files of our own under the data folder, so that a folder opened a second time (or after a restart)
+    /// reads them instead of making them again (`rf_win::thumb_disk`). On by default: it changes nothing that can be seen but speed,
+    /// and the files are bounded (`thumb_disk_mb`) and can be cleared from Settings.
+    pub thumb_disk_cache: bool,
+    /// The limit of those files in MB; `None` = the default, 512 MB, and no key in the file.
+    pub thumb_disk_mb: Option<u32>,
     pub show_libraries: bool,
     /// HyperDownload's row stands with the pinned folders, at the top of the sidebar, instead of above the Recycle Bin.
     pub hd_pinned_top: bool,
     /// Each drive in the sidebar says how much of it is used, in numbers ("238 GB / 500 GB"), under its bar. Issue 167.
     pub sidebar_drive_space: bool,
+    /// Each drive in the sidebar has its capacity bar under its name (on; discussion 830 asked for a switch to hide them).
+    pub sidebar_drive_bars: bool,
+    /// With the numbers on: they say the free space of the total ("120 GB boş / 500 GB", as Home's drive cards and File Explorer do)
+    /// instead of the used one (off; discussion 1215).
+    pub sidebar_drive_free: bool,
+    /// Network (mapped) drives are listed in the sidebar's Network section instead of under Drives (off; discussion 1174). Only while
+    /// the Network section is shown: hidden, they stay with the other drives.
+    pub sidebar_network_drives_apart: bool,
     /// A "Klasörler" section in the sidebar: the folder tree (drives and the profile folder as roots). Off by default.
     pub sidebar_tree: bool,
     /// The tree opens the branch to the open folder, marks it and scrolls it into view after every navigation.
@@ -1100,6 +1184,11 @@ pub struct Settings {
     pub quick_extract: QuickExtract,
     /// What a drag without Ctrl or Shift does (issue 466).
     pub plain_drag: PlainDrag,
+    /// Thumbnails of camera JPEGs and RAW files from the preview inside the file (`rf_win::embedded_thumb`) instead of the shell's
+    /// decode of the whole picture. On unless the settings file says `own_thumbnails = false` (no switch in Settings: it is the
+    /// way back to the shell's thumbnails should a camera's files come out wrong).
+    #[serde(skip_serializing_if = "is_true")]
+    pub own_thumbnails: bool,
     /// After extracting an archive into a new folder, that folder opens in a tab.
     pub open_after_extract: bool,
     /// Search through the Windows Search index (contents, AQS) where the folder is indexed.
@@ -1115,6 +1204,10 @@ pub struct Settings {
     /// [`Self::index_hard_drives`]); network drives are indexed only when picked here (issue 736:
     /// a share is walked, and not everyone wants that traffic).
     pub index_drives: Vec<String>,
+    /// The cloud sync folders (OneDrive, Proton Drive, …) the name index covers, as paths.
+    /// Empty: none — a cloud folder is walked only when picked here (issue 885), and an
+    /// unpicked one is left out of its drive's walk like a folder the user excluded.
+    pub index_clouds: Vec<String>,
 
     // ---- Developer tools
     pub ide_button: IdePref,
@@ -1196,6 +1289,19 @@ pub struct Settings {
     /// With auto-hide on: the dock hides only while a window lies where it stands, and comes back up when that window is minimised,
     /// closed or moved away (off: it hides whenever the pointer leaves it). A user on Discord, 2026-11-20.
     pub dock_autohide_windows: bool,
+    /// With auto-hide on: how long the pointer may be away before the dock goes down, in tenths of a second (9 = 0.9 s, as before;
+    /// 0 = at once). Pa.One1 on Discord, 2026-12-05: "remove the 1 sec wait after moving cursor away from the taskbar".
+    pub dock_autohide_delay: u8,
+    /// With auto-hide on: the dock slides down over the screen's edge and back up instead of vanishing and appearing at once (off).
+    /// Pa.One1 on Discord, 2026-12-05: "Transitions (slide down) in autohide".
+    pub dock_autohide_slide: bool,
+    /// With a dock on every monitor: the Start button is on the main screen's dock only, and Start (its button, the Windows key, the
+    /// corner, a search) always opens there (off; issue 907, as Windows' taskbar can be set).
+    pub dock_start_main_only: bool,
+    /// A published calendar's address (iCal: Google Calendar's "secret address in iCal format", Outlook's or Apple's published link):
+    /// its events are shown in the Dock's calendar, read-only (empty: none, and nothing is fetched). A secret: never logged.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub dock_calendar_url: String,
     /// The dock's islands on a solid fill instead of the glass (off; issue 113).
     pub dock_opaque: bool,
     /// The glass's tone follows what is behind it (on): light glass with dark text over a bright page. Off: the theme alone decides,
@@ -1208,6 +1314,9 @@ pub struct Settings {
     pub dock_show_desktop: bool,
     /// The Dock's clock shows the seconds, and is then drawn again every second (off by default).
     pub dock_clock_seconds: bool,
+    /// The battery button shows the percentage under its symbol, and both take a colour when it runs low or charges (off). A user
+    /// on Discord, 2026-12-05: "I forget to charge my laptop because the icon remains white and with no battery level".
+    pub dock_battery_level: bool,
     /// The app's name under each icon of the middle island (off). Issue 137: "would really like to see app names under the icon".
     pub dock_labels: bool,
     /// Pinned apps that are not running stand in the left island, as launchers; the middle one holds the running apps (off). Issue 137:
@@ -1217,6 +1326,9 @@ pub struct Settings {
     pub dock_hide_places: bool,
     /// A line between the pinned apps and the running ones that are not pinned (off; the same request).
     pub dock_running_divider: bool,
+    /// The badges programs put on their taskbar buttons (a chat's unread count) are shown on their icons in the dock (off; issue 705).
+    /// They come through the tray host (`rf_win::dock::badges`), so only while it runs.
+    pub dock_app_badges: bool,
     /// The dock's springs swing a little past their target and back (off): the icons' growth as the pointer comes in, an icon's
     /// slide into its new place.
     pub dock_lively: bool,
@@ -1379,6 +1491,7 @@ impl Default for Settings {
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             sidebar_text_percent: 0,
             sidebar_compact: false,
+            sidebar_medium: false,
             explorer_sidebar_width: None,
             sidebar_hidden: Vec::new(),
             drive_places: Vec::new(),
@@ -1415,6 +1528,7 @@ impl Default for Settings {
             run_in_background: false,
             show_perf_info: false,
             notify_long_ops: true,
+            sound_long_ops: false,
             auto_update: true,
             beta_updates: false,
             first_start_ms: 0,
@@ -1427,6 +1541,7 @@ impl Default for Settings {
             show_extensions: true,
             keybindings: Default::default(),
             dialog_folders: Default::default(),
+            dialog_last_folders: Default::default(),
             dialog_windows_apps: Vec::new(),
             window: None,
             window_display: None,
@@ -1449,8 +1564,11 @@ impl Default for Settings {
             launch_in_new_window: false,
             sessions_in_this_window: false,
             dual_pane_new_tabs: false,
+            reveal_single_pane: false,
+            dual_pane_close: DualPaneClose::Right,
             dual_pane_vertical: true,
             dual_pane_paths: true,
+            dual_pane_tab_titles: false,
             dual_pane_split: 0.5,
             menu: MenuPrefs::default(),
             smooth_scroll: true,
@@ -1465,11 +1583,15 @@ impl Default for Settings {
             explorer_metrics: false,
             compact_menus: false,
             commandbar_over_list: false,
+            commandbar_on_home: false,
+            picker_search_everywhere: false,
             command_bar_height: 0,
             compact_items: false,
             alternating_rows: false,
             tile_name_lines: 2,
+            tile_size_line: false,
             video_badge: true,
+            video_badge_corner: false,
             props_size: None,
             app_icon: None,
             backdrop: BackdropPref::Mica,
@@ -1497,6 +1619,7 @@ impl Default for Settings {
             show_system_files: false,
             show_dot_files: true,
             show_thumbnails: true,
+            list_thumbnails: true,
             windows_placeholder_icons: PlaceholderIconsPref::Off,
             windows_preview_icons: None,
             bookmarks_bar: false,
@@ -1530,6 +1653,7 @@ impl Default for Settings {
             decimal_sizes: false,
             binary_prefixes: false,
             calculate_folder_sizes: false,
+            preview_folder_size_on_request: false,
             folder_sizes_on_network: true,
             folder_sizes_everything: false,
             folder_size_on_disk: false,
@@ -1542,9 +1666,14 @@ impl Default for Settings {
             status_clear_hours: 0,
             transfer_progress: TransferProgress::StatusBar,
             thumb_cache_mb: None,
+            thumb_disk_cache: true,
+            thumb_disk_mb: None,
             show_libraries: false,
             hd_pinned_top: false,
             sidebar_drive_space: false,
+            sidebar_drive_bars: true,
+            sidebar_drive_free: false,
+            sidebar_network_drives_apart: false,
             sidebar_tree: false,
             sidebar_tree_follow: true,
             address_commands: true,
@@ -1553,6 +1682,7 @@ impl Default for Settings {
             quick_compress: QuickCompress::Zip,
             quick_extract: QuickExtract::Named,
             plain_drag: PlainDrag::Auto,
+            own_thumbnails: true,
             archives_open_in: ArchiveOpen::Here,
             open_after_extract: false,
             search_index: true,
@@ -1560,6 +1690,7 @@ impl Default for Settings {
             index_excluded: Vec::new(),
             index_hard_drives: false,
             index_drives: Vec::new(),
+            index_clouds: Vec::new(),
             ide_button: IdePref::GitRepos,
             ide_path: String::new(),
             terminal_path: String::new(),
@@ -1590,15 +1721,21 @@ impl Default for Settings {
             dock_side_tall: false,
             dock_autohide: false,
             dock_autohide_windows: false,
+            dock_autohide_delay: 9,
+            dock_autohide_slide: false,
+            dock_start_main_only: false,
+            dock_calendar_url: String::new(),
             dock_opaque: false,
             dock_adaptive_tone: true,
             dock_performance: false,
             dock_show_desktop: false,
             dock_clock_seconds: false,
+            dock_battery_level: false,
             dock_labels: false,
             dock_pins_left: false,
             dock_hide_places: false,
             dock_running_divider: false,
+            dock_app_badges: false,
             dock_lively: false,
             dock_lock_icons: false,
             dock_corner_radius: 24,
@@ -1759,6 +1896,20 @@ pub fn materials_available() -> bool {
     *V.get_or_init(|| std::env::var_os("RUSTYFILES_NO_BACKDROP").is_none() && rf_win::osver::system_backdrops())
 }
 
+/// Whether rustyfiles's own HyperGlass (D3D11 + DirectComposition) may attach to the dock and glass popups.
+/// Unlike Windows's Mica and Acrylic (`materials_available`, Windows 11 22H2+), HyperGlass does not use
+/// `DWMWA_SYSTEMBACKDROP_TYPE` and runs on Windows 10 via Desktop Duplication (as the main window already
+/// does, issue 78). `RUSTYFILES_NO_BACKDROP=1` still turns it off for testing the plain fallback.
+pub fn glass_available() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| glass_available_for(std::env::var_os("RUSTYFILES_NO_BACKDROP").is_some()))
+}
+
+/// Pure check behind [`glass_available`].
+fn glass_available_for(no_backdrop_env: bool) -> bool {
+    !no_backdrop_env
+}
+
 /// How strongly the app's own washes lie over the glass, 0..=100 (Settings > HyperGlass > Surface wash).
 pub fn hg_surface() -> u8 {
     HG_SURFACE.load(Ordering::Relaxed)
@@ -1786,6 +1937,13 @@ pub fn tile_name_lines() -> u8 {
     TILE_NAME_LINES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// A grid tile has a line with the item's size under its name (`Settings::tile_size_line`).
+pub fn tile_size_line() -> bool {
+    TILE_SIZE_LINE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static TILE_SIZE_LINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 static TILE_NAME_LINES: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
 
 pub fn compact_items() -> bool {
@@ -1798,9 +1956,12 @@ pub fn windows_file_explorer_theme() -> bool {
 
 /// Effective light/dark appearance without needing an `App`. Kept in an atomic: rows ask for it on every frame,
 /// and `ThemePref::System` would otherwise read the registry for every row. Icon packs use it to pick a matching variant.
+/// The light / dark the app shows now. One cell for [`effective_dark`] and [`set_effective_dark`]: each had a `static` of its own, so a
+/// change of Windows' appearance was written where nothing read it and the icon caches stayed on the start's.
+static EFFECTIVE_DARK: OnceLock<std::sync::atomic::AtomicBool> = OnceLock::new();
+
 pub fn effective_dark() -> bool {
-    static DARK: OnceLock<std::sync::atomic::AtomicBool> = OnceLock::new();
-    DARK.get_or_init(|| std::sync::atomic::AtomicBool::new(compute_effective_dark())).load(Ordering::Relaxed)
+    EFFECTIVE_DARK.get_or_init(|| std::sync::atomic::AtomicBool::new(compute_effective_dark())).load(Ordering::Relaxed)
 }
 
 fn compute_effective_dark() -> bool {
@@ -1819,8 +1980,7 @@ pub fn system_appearance_changed(dark: bool) {
 }
 
 fn set_effective_dark(dark: bool) {
-    static DARK: OnceLock<std::sync::atomic::AtomicBool> = OnceLock::new();
-    DARK.get_or_init(|| std::sync::atomic::AtomicBool::new(false)).store(dark, Ordering::Relaxed);
+    EFFECTIVE_DARK.get_or_init(|| std::sync::atomic::AtomicBool::new(dark)).store(dark, Ordering::Relaxed);
 }
 
 /// Read without a `Settings` global, for the shared icon cache.
@@ -2038,9 +2198,10 @@ impl Settings {
     pub(crate) fn apply_side_effects(&self) {
         rf_win::dock::layout::set_radius(self.dock_corner_radius as f32);
         rf_win::dock::preview::set_size(self.dock_preview_size.max(1) as f32 / 100.0);
-        sync_name_index(self.name_index, &self.index_excluded, self.index_hard_drives, &self.index_drives);
+        sync_name_index(self.name_index, &self.index_excluded, self.index_hard_drives, &self.index_drives, &self.index_clouds);
         crate::i18n::set(self.language);
         crate::aliases::set(self.folder_aliases.clone());
+        crate::quick_search::set_include_hidden(self.show_hidden);
         rf_win::openrules::set(self.open_rules.clone());
         rf_win::shell::set_terminal(&self.terminal_path);
         rf_win::git_program::set(&self.git_path);
@@ -2050,6 +2211,11 @@ impl Settings {
         crate::background::sync_tray(self.run_in_background);
         crate::background::sync_explorer_catch(self.catch_explorer_windows);
         crate::themes::set(&self.theme_folder);
+        rf_win::thumb_disk::configure(
+            local_data_dir().map(|d| d.join("thumbcache")),
+            self.thumb_disk_cache,
+            rf_core::thumbcache::disk_limit_mb(self.thumb_disk_mb) as u64,
+        );
         crate::quick_search::sync(self);
         // (the system's own short date and time for the "System" style and older dates, issue 59; set once)
         rf_core::format::set_system_format(rf_win::datefmt::short_date_time);
@@ -2082,18 +2248,24 @@ impl Settings {
         COMPACT_WINDOW.store(self.compact_window, Ordering::Relaxed);
         COMPACT_ITEMS.store(self.compact_items, Ordering::Relaxed);
         TILE_NAME_LINES.store(self.tile_name_lines.clamp(2, 4), Ordering::Relaxed);
+        TILE_SIZE_LINE.store(self.tile_size_line, Ordering::Relaxed);
         crate::places::RECENT_ARRIVALS.store(self.recent_arrivals, Ordering::Relaxed);
         rf_win::dnd::set_plain_drag(match self.plain_drag {
             PlainDrag::Auto => 0,
             PlainDrag::Move => 1,
             PlainDrag::Copy => 2,
         });
-        // (Windows' own menus shown by this process: the classic context menu, issue 211)
-        rf_win::menu_theme::set_wanted(match self.theme {
+        rf_win::embedded_thumb::set_enabled(self.own_thumbnails);
+        let wanted_dark = match self.theme {
             ThemePref::System => None,
             ThemePref::Light => Some(false),
             ThemePref::Dark | ThemePref::Black => Some(true),
-        });
+        };
+        // (Windows' own menus shown by this process: the classic context menu, issue 211)
+        rf_win::menu_theme::set_wanted(wanted_dark);
+        // every GPUI window's frame and material from its first frame: a light app on a dark Windows opened its menus black and kept
+        // them dark-tinted
+        gpui_windows::set_frame_dark(wanted_dark);
         THEME.store(
             match self.theme {
                 ThemePref::System => 0,
@@ -2138,6 +2310,15 @@ impl Settings {
 
 /// What this process last knew the settings file to hold (see [`Settings::save`]); `None` before the first `load`.
 static BASELINE: crate::settings_merge::BaselineCell = parking_lot::Mutex::new(None);
+
+/// Windows switched between light and dark. With the system's theme the toolkit's widgets (the tooltips' card, menus, inputs) must
+/// follow as our palette does: their colours were set once, by [`apply_component_theme`] at start, and a hover tooltip kept the
+/// old background under the new text (issue 954).
+pub fn follow_system_appearance(cx: &mut App) {
+    if matches!(cx.global::<Settings>().theme, ThemePref::System) {
+        apply_component_theme(cx);
+    }
+}
 
 /// Keeps gpui-component widgets (inputs, menus) in the same light/dark mode as our palette.
 pub fn apply_component_theme(cx: &mut App) {
@@ -2427,15 +2608,17 @@ mod lenient_tests {
         use super::MenuMaterial::{Automatic, Glass, Mica, Solid};
         use super::WindowBackgroundAppearance::{Blurred, MicaBackdrop, Opaque, Transparent};
 
-        assert_eq!(Automatic.resolve(false, false, true), (false, Blurred));
-        assert_eq!(Automatic.resolve(true, false, true), (true, Transparent));
-        assert_eq!(Automatic.resolve(true, true, true), (false, Opaque));
-        assert_eq!(Automatic.resolve(false, true, false), (false, Opaque));
-        assert_eq!(Automatic.resolve(false, false, false), (false, Blurred));
-        assert_eq!(Mica.resolve(true, true, true), (false, MicaBackdrop));
-        assert_eq!(Solid.resolve(true, false, true), (false, Opaque));
-        assert_eq!(Glass.resolve(false, true, true), (true, Transparent));
-        assert_eq!(Glass.resolve(true, false, false), (false, Opaque));
+        assert_eq!(Automatic.resolve(false, false, true, true), (false, Blurred));
+        assert_eq!(Automatic.resolve(true, false, true, true), (true, Transparent));
+        assert_eq!(Automatic.resolve(true, true, true, true), (false, Opaque));
+        assert_eq!(Automatic.resolve(false, true, false, true), (false, Opaque));
+        assert_eq!(Automatic.resolve(false, false, false, true), (false, Blurred));
+        assert_eq!(Mica.resolve(true, true, true, true), (false, MicaBackdrop));
+        assert_eq!(Mica.resolve(true, true, false, true), (false, Opaque));
+        assert_eq!(Solid.resolve(true, false, true, true), (false, Opaque));
+        assert_eq!(Glass.resolve(false, true, true, true), (true, Transparent));
+        assert_eq!(Glass.resolve(false, true, false, true), (true, Transparent));
+        assert_eq!(Glass.resolve(true, false, false, false), (false, Opaque));
     }
 
     #[test]
@@ -2609,7 +2792,7 @@ theme = \"dark\"
 
 /// Starts or stops the name index when the setting changes. The first start waits a few seconds
 /// so it never competes with opening the window.
-fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool, drives: &[String]) {
+fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool, drives: &[String], clouds: &[String]) {
     use std::sync::atomic::{AtomicU8, Ordering};
     // DirectLook reads these settings too: the index is rustyfiles' (a second indexer would walk
     // every drive again and write the same index files)
@@ -2621,15 +2804,34 @@ fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool, drives: &[S
     static EXCLUDED: parking_lot::Mutex<Option<Vec<String>>> = parking_lot::Mutex::new(None);
     static HARD_DRIVES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     static DRIVES: parking_lot::Mutex<Option<Vec<String>>> = parking_lot::Mutex::new(None);
+    static CLOUDS: parking_lot::Mutex<Option<Vec<String>>> = parking_lot::Mutex::new(None);
     let list_changed = {
         let mut e = EXCLUDED.lock();
-        let changed = e.as_deref() != Some(excluded);
-        if changed {
+        let excluded_changed = e.as_deref() != Some(excluded);
+        let mut c = CLOUDS.lock();
+        let clouds_changed = c.as_deref() != Some(clouds);
+        if clouds_changed {
+            *c = Some(clouds.to_vec());
+        }
+        // the cloud folders not picked for the index are left out of their drive's walk like
+        // folders the user excluded (the walk does enter cloud folders, issue 885); the skip
+        // list is rebuilt only when one of its two sources changed
+        if excluded_changed || clouds_changed {
+            let picked: Vec<String> = clouds.iter().map(|s| s.trim_end_matches('\\').to_lowercase()).collect();
+            let mut skip: Vec<std::path::PathBuf> = excluded.iter().map(std::path::PathBuf::from).collect();
+            for r in rf_win::syncroots::list() {
+                let p = r.path.to_string_lossy().trim_end_matches('\\').to_lowercase();
+                if !picked.iter().any(|k| *k == p) {
+                    skip.push(r.path.clone());
+                }
+            }
+            rf_win::nameindex::set_excluded(&skip);
+        }
+        if excluded_changed {
             *e = Some(excluded.to_vec());
-            rf_win::nameindex::set_excluded(&excluded.iter().map(std::path::PathBuf::from).collect::<Vec<_>>());
         }
         // (hard drives in or out: another set of roots, started anew like a changed list)
-        let mut changed = HARD_DRIVES.swap(hard_drives, Ordering::Relaxed) != hard_drives || changed;
+        let mut changed = HARD_DRIVES.swap(hard_drives, Ordering::Relaxed) != hard_drives || excluded_changed || clouds_changed;
         let mut d = DRIVES.lock();
         if d.as_deref() != Some(drives) {
             *d = Some(drives.to_vec());
@@ -2650,6 +2852,7 @@ fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool, drives: &[S
     }
     let delay = if was == 0 { 5 } else { 0 };
     let drives = drives.to_vec();
+    let clouds = clouds.to_vec();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(delay));
         // extra instances (tests, the speed test's) leave it to the main one
@@ -2667,9 +2870,13 @@ fn sync_name_index(on: bool, excluded: &[String], hard_drives: bool, drives: &[S
         let roots = match std::env::var("RUSTYFILES_INDEX_ROOTS") {
             Ok(v) => v.split(';').filter(|s| !s.is_empty()).map(std::path::PathBuf::from).collect(),
             // the drives picked one by one (empty: the automatic set — every local fixed
-            // NTFS/ReFS drive, plus hard drives per the setting; network drives only when picked)
-            Err(_) if drives.is_empty() => rf_win::indexer::local_roots(HARD_DRIVES.load(Ordering::Relaxed)),
-            Err(_) => rf_win::indexer::roots_for_letters(&drives),
+            // NTFS/ReFS drive, plus hard drives per the setting; network drives only when
+            // picked) and the cloud folders picked on top (issue 885)
+            Err(_) => {
+                let mut roots = if drives.is_empty() { rf_win::indexer::local_roots(HARD_DRIVES.load(Ordering::Relaxed)) } else { rf_win::indexer::roots_for_letters(&drives) };
+                roots.extend(clouds.iter().map(std::path::PathBuf::from));
+                roots
+            }
         };
         rf_win::indexer::start(roots, dir);
     });
@@ -2814,5 +3021,11 @@ dock_own_notifications = 3
         let parsed = Settings::parse_lenient(&text).unwrap();
         assert!(!parsed.ctrl_number_tabs);
         assert!(!parsed.ctrl_9_last_tab);
+    }
+
+    #[test]
+    fn glass_availability_only_depends_on_the_no_backdrop_override() {
+        assert!(super::glass_available_for(false));
+        assert!(!super::glass_available_for(true));
     }
 }

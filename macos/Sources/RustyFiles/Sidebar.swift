@@ -93,6 +93,24 @@ final class SidebarView: FlippedView {
 
     var onSelect: ((Item) -> Void)?
     var onEject: ((URL) -> Void)?
+
+    private static let ejectStateChanged = Notification.Name("rfSidebarEjectStateChanged")
+    private static var ejecting: Set<String> = []
+
+    static func isEjecting(_ volume: URL) -> Bool { ejecting.contains(volume.standardizedFileURL.path) }
+
+    static func beginEject(_ volume: URL) -> Bool {
+        guard ejecting.insert(volume.standardizedFileURL.path).inserted else { return false }
+        NotificationCenter.default.post(name: ejectStateChanged, object: nil)
+        return true
+    }
+
+    static func endEject(_ volume: URL) {
+        ejecting.remove(volume.standardizedFileURL.path)
+        NotificationCenter.default.post(name: ejectStateChanged, object: nil)
+    }
+
+    @objc private func refreshEjectIndicators() { list.refreshEjectIndicators() }
     var onOpenInNewTab: ((URL) -> Void)?
     var onOpenInNewWindow: ((URL) -> Void)?
     var onDiskUsage: ((URL) -> Void)?
@@ -156,12 +174,13 @@ final class SidebarView: FlippedView {
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
             center.addObserver(self, selector: #selector(volumesChanged), name: name, object: nil)
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshEjectIndicators), name: Self.ejectStateChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(volumesChanged), name: .rfPinsChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged(_:)), name: .rfSettingsChanged, object: nil)
     }
 
     @objc private func settingsChanged(_ note: Notification) {
-        if ["sidebarHidden", "sidebarTree", "tagList", "hiddenPlaces", "sidebarDriveSpace"].contains(AppSettings.changedKey(note)) { reload() }
+        if ["sidebarHidden", "sidebarTree", "tagList", "hiddenPlaces", "sidebarDriveSpace", "compactSidebar", "sidebarTextPercent"].contains(AppSettings.changedKey(note)) { reload() }
     }
 
     @available(*, unavailable)
@@ -208,7 +227,10 @@ final class SidebarView: FlippedView {
             }
         }
         let keys: [URLResourceKey] = [.volumeLocalizedNameKey, .volumeIsLocalKey, .volumeTotalCapacityKey, .volumeAvailableCapacityKey]
-        let volumes = fm.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: [.skipHiddenVolumes]) ?? []
+        // no .skipHiddenVolumes: macOS hides browsable volumes from that list, e.g. virtiofs
+        // shared folders (issue 1023) - filter on volumeIsBrowsable ourselves instead
+        let volumes = (fm.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: []) ?? [])
+            .filter { (try? $0.resourceValues(forKeys: [.volumeIsBrowsableKey]))?.volumeIsBrowsable ?? false }
         if !volumes.isEmpty, AppSettings.showsSection(.drives) {
             items.append(Item(kind: .header, title: String(localized: "Drives"), icon: "", url: nil))
             for v in volumes where !AppSettings.hidesPlace(v) {
@@ -293,15 +315,57 @@ final class SidebarListView: HoverView {
     weak var owner: SidebarView?
     /// The item a drag is over (drawn as a drop target).
     private var dropIndex: Int? { didSet { if dropIndex != oldValue { needsDisplay = true } } }
-    var items: [SidebarView.Item] = [] { didSet { needsDisplay = true } }
+    var items: [SidebarView.Item] = [] { didSet { refreshEjectIndicators() } }
+    private final class EjectIndicator: NSProgressIndicator {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    private var ejectIndicators: [String: EjectIndicator] = [:]
+
+    func refreshEjectIndicators() {
+        needsDisplay = true
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let rows = rects()
+        var active: Set<String> = []
+        for (i, item) in items.enumerated() {
+            guard item.ejectable, let url = item.url, SidebarView.isEjecting(url) else { continue }
+            let path = url.standardizedFileURL.path
+            active.insert(path)
+            let spinner = ejectIndicators[path] ?? EjectIndicator(frame: .zero)
+            spinner.frame = ejectRect(i, row: rows[i])
+            if ejectIndicators[path] == nil {
+                spinner.style = .spinning
+                spinner.controlSize = .small
+                spinner.isIndeterminate = true
+                spinner.setAccessibilityLabel(String(localized: "Ejecting…"))
+                addSubview(spinner)
+                spinner.startAnimation(nil)
+                ejectIndicators[path] = spinner
+            }
+        }
+        for path in Set(ejectIndicators.keys).subtracting(active) {
+            ejectIndicators.removeValue(forKey: path)?.removeFromSuperview()
+        }
+    }
     /// The list in the scroll view has a lens under its selected item; the bottom one draws
     /// the Fluent selection (fill and pill) itself.
     var hasLens = true
 
+    /// The places' names, at Settings › Appearance › Sidebar text size.
+    static var itemFont: NSFont {
+        let pct = AppSettings.sidebarTextPercent
+        return pct == 100 ? Metrics.textSm : NSFontManager.shared.convert(Metrics.textSm, toSize: (Metrics.textSm.pointSize * CGFloat(pct) / 100).rounded())
+    }
+
     private func rects() -> [NSRect] {
         var y: CGFloat = 4
         return items.map { item in
-            var h: CGFloat = item.kind == .header ? 12 + 16 + 4 : 32
+            let compact = AppSettings.compactSidebar
+            var h: CGFloat = item.kind == .header ? (compact ? 6 : 12) + 16 + 4 : (compact ? 24 : 32)
             // a drive's bar, and its numbers under it (Settings › Show drive space in numbers)
             if item.used != nil { h = AppSettings.sidebarDriveSpace ? 54 : 38 }
             let r = NSRect(x: 8, y: y, width: bounds.width - 16, height: h)
@@ -441,7 +505,7 @@ final class SidebarListView: HoverView {
                     continue
                 }
                 // px_2, pt_3, pb_1, text_xs semibold, tertiary
-                Draw.text(item.title, in: NSRect(x: r.minX + 8, y: r.minY + 12, width: r.width - 16, height: 16), font: Metrics.textXsSemibold, color: p.textTertiary)
+                Draw.text(item.title, in: NSRect(x: r.minX + 8, y: r.minY + (AppSettings.compactSidebar ? 6 : 12), width: r.width - 16, height: 16), font: Metrics.textXsSemibold, color: p.textTertiary)
                 continue
             }
             // a pin being moved: a line where it will go (after the target moving down, before it moving up)
@@ -485,21 +549,21 @@ final class SidebarListView: HoverView {
                     Draw.icon(item.expanded ? "chevron-down" : "chevron-right", in: NSRect(x: x, y: r.minY, width: 12, height: r.height), size: 12, color: p.textTertiary)
                 }
                 Draw.icon(item.icon, in: NSRect(x: x + 14, y: r.minY, width: 16, height: r.height), size: 16, color: p.accent)
-                Draw.text(item.title, in: NSRect(x: x + 14 + 16 + 8, y: r.minY, width: max(r.maxX - (x + 38) - 4, 0), height: r.height), font: Metrics.textSm, color: p.text)
+                Draw.text(item.title, in: NSRect(x: x + 14 + 16 + 8, y: r.minY, width: max(r.maxX - (x + 38) - 4, 0), height: r.height), font: Self.itemFont, color: p.text)
                 continue
             } else {
                 Draw.icon(item.icon, in: NSRect(x: r.minX + 8, y: r.minY, width: 16, height: r.height), size: 16, color: iconColor)
             }
             // (an ejectable drive's name and bar make room for its eject button)
             let ejectW: CGFloat = item.ejectable ? 22 : 0
-            if item.ejectable {
+            if item.ejectable, let url = item.url, !SidebarView.isEjecting(url) {
                 let hotEject = hoverPoint.map { ejectRect(i).contains($0) } ?? false
                 Draw.icon("eject", in: ejectRect(i), size: 14, color: hotEject ? p.text : p.textTertiary)
             }
             if let used = item.used {
                 // the name, a 2 px bar 5 under it, the numbers 2 under that (workspace.rs sidebar drives)
                 let x = r.minX + 8 + 16 + 8, w = r.width - 40 - ejectW
-                Draw.text(item.title, in: NSRect(x: x, y: r.minY + 6, width: w, height: 20), font: Metrics.textSm, color: p.text)
+                Draw.text(item.title, in: NSRect(x: x, y: r.minY + 6, width: w, height: 20), font: Self.itemFont, color: p.text)
                 let bar = NSRect(x: x, y: r.minY + 6 + 20 + 3, width: w, height: 2)
                 Draw.roundedRect(bar, radius: 1, fill: p.pressed)
                 Draw.roundedRect(NSRect(x: bar.minX, y: bar.minY, width: bar.width * CGFloat(min(max(used, 0), 1)), height: 2), radius: 1, fill: used > 0.9 ? p.danger : p.accent)
@@ -508,13 +572,13 @@ final class SidebarListView: HoverView {
                 }
                 continue
             }
-            Draw.text(item.title, in: NSRect(x: r.minX + 8 + 16 + 8, y: r.minY, width: r.width - 40 - ejectW, height: r.height), font: Metrics.textSm, color: p.text)
+            Draw.text(item.title, in: NSRect(x: r.minX + 8 + 16 + 8, y: r.minY, width: r.width - 40 - ejectW, height: r.height), font: Self.itemFont, color: p.text)
         }
     }
 
     /// Where an ejectable drive's eject button is: at the end of its row, centred on the name.
-    private func ejectRect(_ i: Int) -> NSRect {
-        let r = rects()[i]
+    private func ejectRect(_ i: Int, row: NSRect? = nil) -> NSRect {
+        let r = row ?? rects()[i]
         let midY = items[i].used != nil ? r.minY + 6 + 10 : r.midY
         return NSRect(x: r.maxX - 8 - 16, y: midY - 8, width: 16, height: 16)
     }
@@ -592,7 +656,8 @@ final class SidebarListView: HoverView {
         if item.kind == .drive {
             if item.ejectable {
                 b.separator()
-                b.add(String(localized: "Eject"), "eject") { owner.onEject?(url) }
+                let busy = SidebarView.isEjecting(url)
+                b.add(busy ? String(localized: "Ejecting…") : String(localized: "Eject"), "eject", enabled: !busy) { owner.onEject?(url) }
             }
         }
         return b.done()
@@ -634,11 +699,15 @@ enum Pins {
 /// The gap between the two panes of a dual pane: dragged, it moves the split (workspace.rs,
 /// Windows issue 284); a double click puts it back in the middle.
 final class PaneDivider: FlippedView {
-    /// The pointer's x in the superview's coordinates while dragging; nil: back to the middle.
+    /// The pointer's x (y when `stacked`) in the superview's coordinates while dragging; nil: back to the middle.
     var onDrag: ((CGFloat?) -> Void)?
+    /// The panes are one above the other: the divider runs across and moves up and down.
+    var stacked = false {
+        didSet { if stacked != oldValue { window?.invalidateCursorRects(for: self) } }
+    }
 
     override var mouseDownCanMoveWindow: Bool { false }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: stacked ? .resizeUpDown : .resizeLeftRight) }
 
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 { onDrag?(nil) }
@@ -646,7 +715,8 @@ final class PaneDivider: FlippedView {
 
     override func mouseDragged(with event: NSEvent) {
         guard let sv = superview else { return }
-        onDrag?(sv.convert(event.locationInWindow, from: nil).x)
+        let p = sv.convert(event.locationInWindow, from: nil)
+        onDrag?(stacked ? p.y : p.x)
     }
 }
 
@@ -667,4 +737,28 @@ final class SidebarResizeHandle: FlippedView {
     }
 
     override func mouseUp(with event: NSEvent) { start = nil }
+}
+
+/// Dual pane: the pane's own folder above it (Windows' dual_pane_paths, discussion 732). The
+/// address bar shows only the active pane's; this says where the other one is. A click on it
+/// makes that pane the active one.
+@MainActor
+final class PanePathStrip: FlippedView {
+    var text = "" { didSet { if text != oldValue { needsDisplay = true; toolTip = text } } }
+    var active = false { didSet { if active != oldValue { needsDisplay = true } } }
+    var onClick: (() -> Void)?
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func mouseDown(with event: NSEvent) { onClick?() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let p = Palette.of(self)
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingHead
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: Metrics.textXs, .foregroundColor: active ? p.text : p.textSecondary, .paragraphStyle: style,
+        ]
+        let h = (text as NSString).size(withAttributes: attrs).height
+        (text as NSString).draw(in: NSRect(x: 12, y: (bounds.height - h) / 2, width: bounds.width - 24, height: h), withAttributes: attrs)
+    }
 }

@@ -123,8 +123,8 @@ const FIRST_FRAME_ROWS: usize = 40;
 pub enum TreeEvent {
     /// A click, Enter: show this folder in the active pane. The focus stays in the tree.
     Navigate(PathBuf),
-    /// Ctrl+click, middle click: open it in a new tab.
-    OpenTab(PathBuf),
+    /// Ctrl+click, middle click: open it in a new tab (Shift held: the other way round from the setting, this once).
+    OpenTab(PathBuf, bool),
     /// Right click: the same menu a sidebar folder gets (Shift held: Windows' own menu, as on the sidebar's rows).
     Menu(PathBuf),
     /// The menu key, Shift+F10: the sidebar's folder menu next to the row (the point), never Windows' classic menu.
@@ -236,12 +236,29 @@ impl Holder {
     }
 }
 
-/// The folders of a folder, on a worker thread.
+/// How many of a folder's folders are looked into for folders of their own (`DirItem::leaf`); the rest keep their arrow.
+const LEAF_PROBES: usize = 512;
+
+/// The folders of a folder, on a worker thread. Each one on a local disk is looked into, up to [`LEAF_PROBES`], so that one with no
+/// folder inside shows no arrow (discussion 1232). Not looked into: a network folder (a look per folder costs a round trip), a cloud
+/// placeholder (looking may fetch it), a link or a junction (it leads elsewhere).
 fn list_folders(path: &Path) -> Result<Vec<DirItem>, ListFailure> {
     let mut out = Vec::new();
+    let mut leaves = Vec::new();
+    let probe = !rf_win::drives::is_network_path(path);
     let r = rf_win::list_dir(path, 4096, &|| false, &mut |batch| {
-        out.extend(batch.iter().filter(|e| e.is_dir()).map(dir_item));
+        for e in batch.iter().filter(|e| e.is_dir()) {
+            leaves.push(probe && !e.is_symlink() && !e.is_cloud_placeholder());
+            out.push(dir_item(e));
+        }
     });
+    let mut probed = 0;
+    for (item, may) in out.iter_mut().zip(leaves) {
+        if may && probed < LEAF_PROBES {
+            probed += 1;
+            item.leaf = rf_win::has_subfolder(&path.join(&item.name)) == Some(false);
+        }
+    }
     match r {
         Ok(_) => Ok(out),
         Err(ListError::NotFound) => Err(ListFailure::NotFound),
@@ -270,6 +287,7 @@ fn dir_item(e: &rf_core::Entry) -> DirItem {
         hidden: e.is_hidden(),
         system: e.is_system(),
         own_icon: rf_win::thumbs::folder_has_own_icon(e.attrs),
+        leaf: false,
     }
 }
 
@@ -506,7 +524,7 @@ impl SidebarTree {
         let Some(path) = self.model.path_of(id).map(Path::to_path_buf) else { return };
         if ctrl {
             self.model.set_cursor(id);
-            cx.emit(TreeEvent::OpenTab(path));
+            cx.emit(TreeEvent::OpenTab(path, false));
         } else {
             self.select(id, path, cx);
         }
@@ -531,6 +549,21 @@ impl SidebarTree {
     /// Closes every open folder of the tree (issue 790).
     pub fn collapse_all(&mut self, cx: &mut Context<Self>) {
         if self.model.collapse_all(self.now()) {
+            self.after_change(cx);
+        }
+    }
+
+    /// Closes the tree's open folders on drive `letter` before it is ejected; their watchers go with them (issue 1212).
+    pub fn release_drive(&mut self, letter: char, cx: &mut Context<Self>) {
+        if self.model.collapse_drive(letter, self.now()) {
+            self.after_change(cx);
+        }
+    }
+
+    /// Lets go of the open folders at or under `paths`, which are about to be deleted, moved or renamed (issue 1236; see
+    /// `NavTree::collapse_under`).
+    pub fn release_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        if self.model.collapse_under(paths, self.now()) {
             self.after_change(cx);
         }
     }
@@ -953,9 +986,9 @@ impl SidebarTree {
             )
             .on_mouse_down(
                 MouseButton::Middle,
-                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                     if let Some(path) = this.model.path_of(id).map(Path::to_path_buf) {
-                        cx.emit(TreeEvent::OpenTab(path));
+                        cx.emit(TreeEvent::OpenTab(path, ev.modifiers.shift));
                     }
                 }),
             )
@@ -1108,11 +1141,7 @@ impl Workspace {
                 self.active_tab().clone().update(cx, |v, cx| v.navigate(Location::Path(path.clone()), cx));
                 self.search.update(cx, |s, cx| s.set_value("", window, cx));
             }
-            TreeEvent::OpenTab(path) => {
-                let keep = self.active;
-                self.open_tab(Location::Path(path.clone()), window, cx);
-                self.activate(keep, window, cx);
-            }
+            TreeEvent::OpenTab(path, shift) => self.open_tab_as_set(Location::Path(path.clone()), *shift, window, cx),
             TreeEvent::Menu(path) => self.sidebar_menu(path.clone(), window, cx),
             // from the keyboard: not the physical Shift key's classic menu, and next to the row, not at the mouse
             TreeEvent::KeyMenu(path, at) => self.sidebar_menu_at(path.clone(), false, *at, window, cx),

@@ -77,10 +77,14 @@ struct StatusPress {
     target: Option<usize>,
 }
 
-/// How often the pointer is looked at while one of the island's own buttons is held (the tray strip's rate).
-/// The right island's symbols (network, volume, the bell…), logical px.
+/// The right island's symbols (network, volume, the bell…), dock units: sized to sit within the 20-unit separator
+/// height and balance with the 16-unit tray icons, language label, and two-line clock inside the 32-unit button.
 const STATUS_GLYPH: f32 = 18.0;
+const BELL_DOT_TOP: f32 = 7.0;
+const BELL_DOT_RIGHT: f32 = 8.0;
+const BELL_DOT_SIZE: f32 = 8.0;
 
+/// How often the pointer is looked at while one of the island's own buttons is held (the tray strip's rate).
 const STATUS_POLL: Duration = Duration::from_millis(16);
 
 /// How often the removable drives are looked at (off the UI thread: a few system calls).
@@ -217,6 +221,13 @@ impl RightIsland {
     /// The drives were read (by this island's own look every few seconds): kept where the panel reads them too, and when they
     /// changed the island's width and picture follow.
     fn set_drives(&mut self, drives: Vec<(char, String)>, cx: &mut Context<Self>) {
+        // a drive that came after the first read (not one that was there when the dock started): AutoPlay, when we are the shell
+        if self.drives_read {
+            let before: Vec<char> = super::eject_view::drives(cx).iter().map(|(l, _)| *l).collect();
+            for (letter, _) in drives.iter().filter(|(l, _)| !before.contains(l)) {
+                crate::shell::autoplay::arrived(*letter);
+            }
+        }
         let changed = super::eject_view::set_drives(drives, cx);
         if changed || !self.drives_read {
             self.drives_read = true;
@@ -552,6 +563,40 @@ fn icon_button(id: &'static str, icon: L, pal: Palette, k: f32) -> impl IntoElem
         .child(Icon::new(icon).size(px(STATUS_GLYPH * k)).text_color(pal.text().hsla()))
 }
 
+/// The battery button: its symbol alone, or (`dock_battery_level`) a smaller symbol over the percentage, both coloured when the
+/// battery charges or runs low (see `cc_model::battery_tone`). The same 32 px square either way, so the island keeps its width.
+fn battery_button(cx: &App, pal: Palette, k: f32) -> gpui::AnyElement {
+    let icon = super::sysstate::battery_icon(cx);
+    let level = cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_battery_level);
+    let snap = cx.try_global::<super::sysstate::SysState>().map(|s| s.battery);
+    let Some(snap) = snap.filter(|_| level) else { return icon_button("dock-battery", icon, pal, k).into_any_element() };
+    let color: gpui::Hsla = match super::cc_model::battery_tone(&snap) {
+        super::cc_model::BatteryTone::Plain => pal.text().hsla(),
+        super::cc_model::BatteryTone::Charging => gpui::rgb(0x3fb950).into(),
+        super::cc_model::BatteryTone::Low => gpui::rgb(0xf0a030).into(),
+        super::cc_model::BatteryTone::Critical => gpui::rgb(0xf0504a).into(),
+    };
+    let (hover, pressed) = (pal.hover_fill().hsla(), pal.press_plate().hsla());
+    let mut b = div()
+        .id("dock-battery")
+        .size(px(plan::BUTTON * k))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .rounded(px(8. * k))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .active(move |s| s.bg(pressed))
+        .child(Icon::new(icon).size(px(14. * k)).text_color(color));
+    if let Some(p) = snap.percent {
+        b = b.child(
+            div().text_size(px(9. * k)).line_height(px(10. * k)).font_weight(gpui::FontWeight::SEMIBOLD).text_color(color).child(SharedString::from(format!("{p}%"))),
+        );
+    }
+    b.into_any_element()
+}
+
 /// The input language as the island reads it. `RUSTYFILES_DOCK_LANG=ENG` stands in for a second keyboard layout on a PC that has one,
 /// so that the button can be looked at there (a developer's switch: a click still asks the window in front, which then has nothing
 /// to switch to).
@@ -682,7 +727,7 @@ fn bell_button(pal: Palette, dot: Option<Hsla>, k: f32, on_click: impl Fn(&mut A
         .hover(move |s| s.bg(hover))
         .active(move |s| s.bg(pressed))
         .child(Icon::new(L::Bell).size(px(STATUS_GLYPH * k)).text_color(pal.text().hsla()))
-        .when_some(dot, |d, color| d.child(div().absolute().top(px(7. * k)).right(px(8. * k)).size(px(8. * k)).rounded_full().bg(color)))
+        .when_some(dot, |d, color| d.child(div().absolute().top(px(BELL_DOT_TOP * k)).right(px(BELL_DOT_RIGHT * k)).size(px(BELL_DOT_SIZE * k)).rounded_full().bg(color)))
         .on_click(move |_, _, cx| on_click(cx))
 }
 
@@ -813,7 +858,7 @@ impl Render for RightIsland {
                     Status::Language => lang_button(&self.lang.code, pal, k),
                     Status::Network => icon_button("dock-network", network_icon, pal, k).into_any_element(),
                     Status::Volume => icon_button("dock-volume", volume_icon, pal, k).into_any_element(),
-                    Status::Battery => icon_button("dock-battery", super::sysstate::battery_icon(cx), pal, k).into_any_element(),
+                    Status::Battery => battery_button(cx, pal, k),
                 };
                 row = row.child(
                     div()
@@ -946,5 +991,23 @@ mod tests {
         assert_eq!(super::classify_home_hit(5, 2, true, &buttons, true), Some(Spot::Clock));
         assert_eq!(super::classify_home_hit(6, 2, true, &buttons, true), Some(Spot::Bell));
         assert_eq!(super::classify_home_hit(7, 2, true, &buttons, true), Some(Spot::Glass), "show desktop strip");
+    }
+
+    #[test]
+    fn status_glyphs_fit_within_buttons_and_separator_height() {
+        use super::{BELL_DOT_RIGHT, BELL_DOT_SIZE, BELL_DOT_TOP, STATUS_GLYPH, plan};
+        use rf_win::dock::tray_strip as ts;
+
+        assert!(STATUS_GLYPH >= ts::ICON);
+        assert!(STATUS_GLYPH <= plan::RIGHT_SEP_HEIGHT, "status icons should not exceed the separator height");
+        assert!(STATUS_GLYPH <= plan::BUTTON - 8.0, "status icons keep breathing room inside the 32-unit button");
+
+        // The bell badge stays anchored to the upper-right corner of the centered glyph across dock scales.
+        let glyph_left = (plan::BUTTON - STATUS_GLYPH) / 2.0;
+        let glyph_right = glyph_left + STATUS_GLYPH;
+        let dot_right = plan::BUTTON - BELL_DOT_RIGHT;
+        let dot_left = dot_right - BELL_DOT_SIZE;
+        assert!(dot_left >= glyph_left && dot_right <= glyph_right + 1.0);
+        assert!(BELL_DOT_TOP >= glyph_left - 1.0 && BELL_DOT_TOP + BELL_DOT_SIZE <= glyph_right);
     }
 }
