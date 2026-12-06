@@ -85,6 +85,9 @@ fn experimental_pill(p: &Palette) -> Div {
 struct Ui {
     /// Where Settings stands: a category, and a sub-page in it or its list of cards (`settings_nav`).
     at: Place,
+    /// The query a search result was picked for: its page is shown with the query kept in the box (D1268); Back, or a change of
+    /// the query, shows the results again.
+    result_for: Option<String>,
     open: HashSet<&'static str>,
     /// The search box above the pages (made at the first draw: it needs a window).
     search: Option<Entity<gpui_kit::component::input::InputState>>,
@@ -110,7 +113,7 @@ pub(crate) fn nav_is_strip(pane_w: f32) -> bool {
 
 fn ui(cx: &mut App) -> &mut Ui {
     if !cx.has_global::<Ui>() {
-        cx.set_global(Ui { at: Place::sub(Sub::GeneralLanguage), open: HashSet::new(), search: None, hg_focus: Vec::new(), pane_w: 0.0 });
+        cx.set_global(Ui { at: Place::sub(Sub::GeneralLanguage), result_for: None, open: HashSet::new(), search: None, hg_focus: Vec::new(), pane_w: 0.0 });
     }
     cx.global_mut::<Ui>()
 }
@@ -454,9 +457,23 @@ pub fn open_place(place: Place, cx: &mut App) {
     ui(cx).at = place;
 }
 
-/// Back in Settings (the tab's Back, Alt+Left, the mouse's back button): one level up, from a sub-page to its category's cards.
-/// False at the top: the tab's own Back goes on.
+/// Whether Settings shows a page (else the search's results): no query, or a result picked for this very query.
+fn shows_page(query: &str, result_for: Option<&str>) -> bool {
+    query.is_empty() || result_for == Some(query)
+}
+
+/// Back in Settings (the tab's Back, Alt+Left, the mouse's back button): from a page opened from the search back to its results;
+/// else one level up, from a sub-page to its category's cards. False at the top: the tab's own Back goes on.
 pub fn go_up(cx: &mut App) -> bool {
+    if ui(cx).result_for.take().is_some() {
+        // (the results from their top, not where the page was scrolled to)
+        PAGE_SCROLL.with(|s| {
+            if let Some(scroll) = s.borrow().as_ref() {
+                scroll.set_offset(Point::default());
+            }
+        });
+        return true;
+    }
     match nav::up(ui(cx).at) {
         Some(place) => {
             open_place(place, cx);
@@ -1055,6 +1072,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                     let search = search.clone();
                     move |_, window, cx| {
                         open_place(Place::cat(cat), cx);
+                        ui(cx).result_for = None;
                         // (a page picked by hand ends the search)
                         search.update(cx, |s, cx| s.set_value("", window, cx));
                         window.refresh();
@@ -1063,12 +1081,13 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
         );
     }
     // (Ferry's page on screen shows this PC to everyone while it is: `ferry::page_seen`)
-    if query.is_empty() && page == Some(Page::Ferry) {
+    let page_shown = shows_page(&query, ui(cx).result_for.as_deref());
+    if page_shown && page == Some(Page::Ferry) {
         crate::ferry::page_seen(window.window_handle(), cx);
     }
     let cat_name = nav::CATS.iter().find(|c| c.0 == at.cat).map(|c| crate::i18n::t(c.2)).unwrap_or_default();
     let mut path: Option<AnyElement> = None;
-    let (title, body): (String, Vec<AnyElement>) = if query.is_empty() {
+    let (title, body): (String, Vec<AnyElement>) = if page_shown {
         match at.sub {
             // a category: the cards of its sub-pages
             None => (cat_name.to_string(), nav::subs(at.cat).into_iter().enumerate().map(|(i, info)| sub_card(p, i, info)).collect()),
@@ -1090,9 +1109,8 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
             rows.push(div().py_4().text_sm().text_color(p.text_secondary).child(t!("Eşleşen ayar yok")).into_any_element());
         }
         for (i, f) in found.into_iter().enumerate() {
-            let (sub, key, target) = (f.sub, f.expander, f.title.clone());
+            let (sub, key, target, query_now) = (f.sub, f.expander, f.title.clone(), query.clone());
             let page_label = path_text(sub);
-            let search = search.clone();
             rows.push(
                 shell(p)
                     .id(("set-found", i))
@@ -1114,7 +1132,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                                 });
                             })
                             .detach();
-                        search.update(cx, |s, cx| s.set_value("", window, cx));
+                        ui(cx).result_for = Some(query_now.clone());
                         window.refresh();
                     })
                     .child(
@@ -5981,6 +5999,16 @@ mod placement_tests {
         let sub = &before[mark..];
         let s = sub.find("Sub::")? + 5;
         Some(sub[s..].chars().take_while(|c| c.is_alphanumeric()).collect())
+    }
+
+    /// D1268: a result picked from the search opens its page with the query kept; typing again, or Back, shows the results.
+    #[test]
+    fn a_picked_result_shows_its_page_until_the_query_changes() {
+        use super::shows_page;
+        assert!(shows_page("", None), "no search: the page");
+        assert!(!shows_page("arşiv", None), "a search: the results");
+        assert!(shows_page("arşiv", Some("arşiv")), "a result picked for this query: its page");
+        assert!(!shows_page("arşivler", Some("arşiv")), "the query changed since: the results again");
     }
 
     /// The subs named in a function's marks (`part_at`, `note_as`), from its source.
