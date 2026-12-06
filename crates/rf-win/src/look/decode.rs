@@ -170,6 +170,19 @@ fn with_image_crate_oriented(
     Ok(Decoded { source: DecodedSource::Image, frames: vec![(to_bgra(resize(img.into_rgba8(), max_side)), 0)], orientation, exif, width, height })
 }
 
+/// An SVG file's picture for a thumbnail, at most `size` on its long side (resvg, the reader the preview uses). `None` for a file
+/// that is too big or does not read. Issue 1001: Windows has no thumbnail provider for SVG of its own, so the list showed a
+/// generic icon for every SVG, while the preview drew it.
+pub fn svg_thumbnail(path: &Path, size: u32) -> Option<Bgra> {
+    // (a drawing of several megabytes is a map or a plot: left to the shell's icon rather than parsed for a thumbnail)
+    if std::fs::metadata(path).ok()?.len() > 8 << 20 {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let decoded = std::panic::catch_unwind(|| svg(&bytes, size.max(16))).ok()?.ok()?;
+    decoded.frames.into_iter().next().map(|(frame, _)| frame)
+}
+
 fn svg(bytes: &[u8], max_side: u32) -> anyhow::Result<Decoded> {
     use resvg::{tiny_skia, usvg};
     let mut opt = usvg::Options::default();
@@ -466,8 +479,25 @@ pub fn decode_full(path: &Path, max_side: u32) -> anyhow::Result<Decoded> {
     decode_full_with_orientation(path, max_side, None, Some(crate::thumbs::Kind::Thumbnail))
 }
 
+/// The picture of `path` at its own size, for the converter: the same decoders as [`decode_full`], but never the shell's thumbnail
+/// or icon in its place. A file nothing here can decode is an error: written out as a small thumbnail it would look like a
+/// conversion that worked.
+pub fn decode_whole(path: &Path) -> anyhow::Result<Decoded> {
+    decode_full_with_orientation(path, u32::MAX, None, None)
+}
+
 pub fn decode_picture(path: &Path, max_side: u32) -> anyhow::Result<Decoded> {
     decode_full_with_orientation(path, max_side, None, Some(crate::thumbs::Kind::ThumbnailOnly))
+}
+
+/// A camera RAW file's whole picture for the converter: through Windows' RAW codec only, turned as the camera says. An error, not the
+/// small preview inside the file (`decode_whole` falls back to that one for viewing), when the codec cannot read it.
+pub fn decode_raw_whole(path: &Path) -> anyhow::Result<Decoded> {
+    let orientation = raw_container_orientation(path).unwrap_or(1);
+    wic(path, u32::MAX).and_then(|d| orient_raw_wic(d, orientation, None)).map_err(|e| {
+        log::warn!("convert: RAW codec: {}: {e:#}", path.display());
+        anyhow::anyhow!(crate::tr::tr("Bu RAW dosyasının tam resmi okunamadı: Windows'un \"Ham Görüntü Uzantısı\" gerekli (Microsoft Store)"))
+    })
 }
 
 pub fn decode_raw_detail(path: &Path, max_side: u32, preview_orientation: u8, preview_size: (u32, u32)) -> anyhow::Result<Decoded> {
@@ -566,10 +596,30 @@ fn decode_full_with_orientation(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_raw_file_the_codec_cannot_read_is_an_error_never_its_preview() {
+        let dir = std::env::temp_dir().join(format!("rf-raw-whole-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("broken.arw");
+        // a JPEG's start and then nothing: what the viewer's fallback would make a picture of
+        std::fs::write(&fake, [0xFF, 0xD8, 0xFF, 0xE0, 0, 16, b'J', b'F', b'I', b'F', 0, 1]).unwrap();
+        assert!(super::decode_raw_whole(&fake).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::*;
 
     fn data(name: &str) -> std::path::PathBuf {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name)
+    }
+
+    /// Issue 1001: an SVG gets a thumbnail of its own, fitted into the size asked for.
+    #[test]
+    fn an_svg_gets_a_thumbnail_of_its_size() {
+        let b = svg_thumbnail(&data("look/a.svg"), 96).expect("a thumbnail");
+        assert!(b.width.max(b.height) <= 96 && b.width.max(b.height) >= 48, "{}x{}", b.width, b.height);
+        assert!(b.data.chunks_exact(4).any(|p| p[3] > 0), "something is drawn");
+        assert!(svg_thumbnail(&data("look/a.png"), 96).is_none(), "a picture that is no SVG gives none");
     }
 
     #[test]

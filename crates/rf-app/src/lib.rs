@@ -1,7 +1,10 @@
 //! rustyfiles ve DirectLook'un ortak kodu; iki program da bu kütüphaneyi kullanır.
 
 mod actions;
+mod admin_helper;
+mod torrent_choice;
 mod state_api;
+mod convert_cli;
 mod aliases;
 mod app_icon;
 mod background;
@@ -52,6 +55,8 @@ mod logfile;
 mod layouts;
 pub mod look;
 mod image_cache;
+pub mod video_thumb;
+mod video_thumb_helper;
 mod installer;
 mod open_rules_page;
 mod ops;
@@ -684,9 +689,19 @@ pub fn main() {
     if std::env::args().nth(1).as_deref() == Some(rf_win::neighbours::ARG) {
         std::process::exit(rf_win::neighbours::helper_main());
     }
+    // `--thumb-helper`: the process that decodes video thumbnails for the file manager, nothing else (see video_thumb): no window, no
+    // settings, no logging; it talks on stdin and stdout and ends with them
+    if video_thumb_helper::is_arg(std::env::args().nth(1).as_deref()) {
+        std::process::exit(video_thumb_helper::run());
+    }
     // `--state`: the running rustyfiles' open folders and selection as JSON, when the user has allowed it (issue 690; see state_api)
     if std::env::args().nth(1).as_deref() == Some("--state") {
         std::process::exit(state_api::cli_main());
+    }
+    // `convert <files...> --to <format>`: the converter from a terminal or a script, no window (see convert_cli)
+    if std::env::args().nth(1).as_deref() == Some(convert_cli::ARG) {
+        let rest: Vec<String> = std::env::args().skip(2).collect();
+        std::process::exit(convert_cli::run(&rest));
     }
     // `--shell-probe`: what the shell host finds, windowless and read-only, before anything else is done (see shell::probe)
     if std::env::args().nth(1).as_deref() == Some(shell::probe::ARG) {
@@ -695,7 +710,7 @@ pub fn main() {
     // Velopack (installer / updater): first, it may run an install hook and exit
     installer::startup();
     // the id Velopack gives the Start menu / taskbar shortcuts: a pin survives updates
-    rf_win::window::set_app_id(installer::APP_ID);
+    rf_win::window::set_app_id(installer::window_app_id());
     install_panic_log();
     rf_win::shell::suppress_critical_error_dialogs();
     // before any shell icon/thumbnail work: see keep_gdiplus_alive (loader-lock deadlock)
@@ -879,7 +894,10 @@ pub fn main() {
     // the dialog DLL started (a test build too) must not re-point the user's registrations.
     // The dock is a side process that only reads: it neither re-points the registrations nor cleans the main app's temp copies.
     // (nor from the switcher preview, a try-out of one window: it re-points nothing in the registry, config directory or not)
-    let registers = pick.is_none() && !dock && !switcher_preview && std::env::var_os("RUSTYFILES_CONFIG_DIR").is_none();
+    // (nor from a portable copy while the installed one is there: those registrations are the installed copy's, discussion 1208)
+    let portable_beside_installed = rf_win::portable::data_dir().is_some()
+        && std::env::var_os("LOCALAPPDATA").is_some_and(|d| std::path::Path::new(&d).join(r"rustyfiles\current\rustyfiles.exe").is_file());
+    let registers = pick.is_none() && !dock && !switcher_preview && std::env::var_os("RUSTYFILES_CONFIG_DIR").is_none() && !portable_beside_installed;
     std::thread::spawn(move || {
         // copies opened/copied out of archives days ago, and drops from archivers a transfer never finished with
         if !dock {
@@ -911,7 +929,9 @@ pub fn main() {
         DEFAULT_FM.store(
             rf_win::default_fm::is_enabled(rf_win::default_fm::CLASSES),
             std::sync::atomic::Ordering::Relaxed,
-        )
+        );
+        // the switch for the jobs that need administrator rights shows whether the helper's task is there
+        crate::admin_helper::refresh_state();
     });
 
     // more folders on the command line (`rustyfiles.exe "C:\My Pictures" "D:\My Videos"`): each one a tab of the same window, after the
@@ -948,7 +968,8 @@ pub fn main() {
 
     // Single instance: a second launch opens its folder as a tab in the running window.
     let message = match &start {
-        _ if open_look_settings => look::ipc::ToApp::OpenSettings.encode(),
+        // (the page goes along: forwarded as DirectLook's own "open my settings", the Dock's "Dock settings" opened DirectLook's page)
+        _ if open_look_settings => format!("{}{}", settings_view::OPEN_PAGE_PREFIX, settings_arg.as_deref().unwrap_or_default()),
         _ if pick.is_some() => format!("{}{}", picker::PICK_PREFIX, pick.as_deref().unwrap_or_default()),
         _ if new_window => rf_win::jumplist::NEW_WINDOW_ARG.to_string(),
         _ if downloads_window => downloads_view::LAUNCH_ARG.to_string(),
@@ -1050,7 +1071,14 @@ pub fn main() {
         ui_stall::start(cx);
         // (always on and cheap: a line in the log when the window stops answering for a second or more, issue 748)
         rf_win::ui_watch::start(if dock { "dock" } else { "file manager" });
-        cx.set_global(settings::Settings::load());
+        cx.set_global({
+            let mut s = settings::Settings::load();
+            // (the shell's own dock runs with the Dock's switch on: issue 1085)
+            if dock {
+                dock::parts::hold_on_as_shell(&mut s);
+            }
+            s
+        });
         start_mark("settings loaded");
         // (an update may have written the shortcuts again: the chosen icon goes back on them)
         if !dock {
@@ -1080,21 +1108,7 @@ pub fn main() {
         cx.on_keyboard_layout_change(actions::rebind).detach();
         keymap_editor::init(cx);
         if let Some(page) = &settings_arg {
-            settings_view::open_page(
-                match page.as_str() {
-                    "speed" => settings_view::Page::Speed,
-                    "general" => settings_view::Page::General,
-                    "appearance" => settings_view::Page::Appearance,
-                    "dock" => settings_view::Page::Dock,
-                    "filetypes" => settings_view::Page::FileTypes,
-                    "hypersearch" => settings_view::Page::Search,
-                    "advanced" => settings_view::Page::Advanced,
-                    "addons" => settings_view::Page::Addons,
-                    "about" => settings_view::Page::About,
-                    _ => settings_view::Page::Look,
-                },
-                cx,
-            );
+            settings_view::open_page(settings_view::page_from_arg(page), cx);
         }
         // copies and moves keep a crash-safe journal there (see rf_win::fastcopy)
         if let Some(d) = settings::app_dir() {
@@ -1170,6 +1184,10 @@ pub fn main() {
         // updates from GitHub Releases (installed copies only)
         installer::set_beta_updates(cx.global::<settings::Settings>().beta_updates);
         installer::spawn_checks(cx, |cx| cx.refresh_windows());
+        // HyperDownload's browser registration, when an older rustyfiles wrote it without an extension id this one knows
+        if std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_none() && !bar_preview {
+            let _ = std::thread::Builder::new().name("hd-host".into()).spawn(hyperdownload::refresh_host_if_stale);
+        }
         // DirectLook ayrı süreç: önceden başlatılır ki ilk Boşluk beklemesin (testlerde değil)
         if cx.global::<settings::Settings>().directlook_enabled && std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_none() && !bar_preview {
             look::ipc::send(look::ipc::Msg::Wake, true);

@@ -165,11 +165,16 @@ pub fn may_eject(drive_type: u32, external: bool) -> bool {
 /// Fails when files are still open on the drive.
 pub fn eject(drive_letter: char) -> anyhow::Result<()> {
     let letter = drive_letter.to_ascii_uppercase();
-    anyhow::ensure!(letter.is_ascii_uppercase(), "Geçersiz sürücü harfi");
+    anyhow::ensure!(letter.is_ascii_uppercase(), crate::tr::tr("Geçersiz sürücü harfi"));
     let root = format!("{letter}:\\");
     let rw = wide(&root);
     let t = unsafe { GetDriveTypeW(PCWSTR(rw.as_ptr())) };
-    anyhow::ensure!(may_eject(t, t == 3 && crate::drives::external_bus(letter)), "{letter}: sürücüsü çıkarılabilir değil");
+    anyhow::ensure!(may_eject(t, t == 3 && crate::drives::external_bus(letter)), crate::tr::tr("{letter}: sürücüsü çıkarılabilir değil").replace("{letter}", &letter.to_string()));
+    // an external hard disk or SSD: asked of the device manager, which says who refuses; the shell's verb below answered for such
+    // a disk with a box of its own and nothing a program can read (see `device_eject`)
+    if t == 3 {
+        return crate::device_eject::eject(letter);
+    }
 
     ensure_com();
     unsafe {
@@ -184,6 +189,9 @@ pub fn eject(drive_letter: char) -> anyhow::Result<()> {
             cm.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL).ok()?;
             let info = CMINVOKECOMMANDINFO {
                 cbSize: std::mem::size_of::<CMINVOKECOMMANDINFO>() as u32,
+                // (no window of the shell's own: a refused eject put up Windows' "An error occurred while ejecting" box, with a
+                // name of garbage letters on an external disk, behind or beside our own "in use" message: issue 622, 2026-12-05)
+                fMask: 0x0000_0400, // CMIC_MASK_FLAG_NO_UI
                 lpVerb: PCSTR(s!("eject").as_ptr()),
                 nShow: SW_SHOWNORMAL.0,
                 ..Default::default()
