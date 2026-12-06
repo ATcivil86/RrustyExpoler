@@ -5819,12 +5819,18 @@ impl Workspace {
     }
 
     fn render_statusbar(&mut self, p: &Palette, strip_bar_w: Option<f32>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let in_folder = {
+            let loc = self.active_tab().read(cx).location();
+            loc.path().is_some() || matches!(loc, Location::Tag(_) | Location::Library { .. })
+        };
+        let dur_enabled = cx.global::<crate::settings::Settings>().statusbar_media_duration;
+        self.active_tab().update(cx, |tab, cx| tab.sync_selection_duration(in_folder && dur_enabled, cx));
         let tab = self.active_tab().read(cx);
         let count = tab.item_count();
         let (sel, sel_size, has_dir) = tab.selection_summary();
+        let sel_dur = if dur_enabled { tab.selection_duration() } else { None };
         let loading = tab.loading;
         let ms = tab.load_ms;
-        let in_folder = tab.location().path().is_some() || matches!(tab.location(), Location::Tag(_) | Location::Library { .. });
         let git = tab.git.clone();
         // Settings → Developer tools → "Open in editor" button
         let ide_button = {
@@ -5854,14 +5860,12 @@ impl Workspace {
         };
         let mut left = h_flex().gap_3();
         let mut busy = false;
+        let mut has_dur = false;
         if in_folder {
             left = left.child(crate::i18n::items(count));
             if sel > 0 {
-                let s = if has_dir || sel_size == 0 {
-                    crate::i18n::items_selected(sel)
-                } else {
-                    format!("{} · {}", crate::i18n::items_selected(sel), format::size(sel_size))
-                };
+                let (s, dur_shown) = format_selection_status(sel, sel_size, has_dir, sel_dur);
+                has_dur = dur_shown;
                 left = left.child(div().text_color(p.text).child(s));
             }
             if loading {
@@ -5881,6 +5885,7 @@ impl Workspace {
             let held = rf_core::transfer::BarContents {
                 items: in_folder,
                 selected: in_folder && sel > 0,
+                duration: in_folder && sel > 0 && has_dur,
                 busy,
                 git: git.is_some(),
                 ide: ide_button.is_some(),
@@ -5970,6 +5975,43 @@ impl Workspace {
                     .children(ms.filter(|_| in_folder && perf).map(|ms| format!("{ms} ms")))
                     .children(perf.then(|| render_backend_badge(p))),
             )
+    }
+}
+
+/// Formats the status bar's selection summary (`"50 items selected · 4.20 GB · Total duration 1:24:15"`),
+/// returning `(text, has_duration)`. Media duration still displays when folders are mixed into
+/// the selection (even though byte size is omitted while `has_dir` is true).
+fn format_selection_status(
+    sel: usize,
+    sel_size: u64,
+    has_dir: bool,
+    sel_dur: Option<crate::folder_view::SelectionDuration>,
+) -> (String, bool) {
+    let mut s = crate::i18n::items_selected(sel);
+    if !has_dir && sel_size > 0 {
+        s.push_str(" · ");
+        s.push_str(&format::size(sel_size));
+    }
+    let dur_text = sel_dur.and_then(|d| {
+        let secs = format::duration_secs_from_100ns(d.total_100ns)?;
+        let label = if d.counted == 1 && d.total_media == 1 { t!("Süre") } else { t!("Toplam süre") };
+        let mut out = format!("{label} {}", format::duration(secs));
+        if d.loading {
+            out.push('…');
+            if d.total_media > 1 {
+                out.push_str(&format!(" ({}/{})", d.counted.min(d.total_media), d.total_media));
+            }
+        } else if d.counted < d.total_media {
+            out.push_str(&format!(" ({}/{})", d.counted, d.total_media));
+        }
+        Some(out)
+    });
+    if let Some(d) = dur_text {
+        s.push_str(" · ");
+        s.push_str(&d);
+        (s, true)
+    } else {
+        (s, false)
     }
 }
 
@@ -7795,7 +7837,9 @@ impl Render for Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{breadcrumbs, parse_location, tab_hints};
+    use super::{breadcrumbs, format_selection_status, parse_location, tab_hints};
+    use crate::folder_view::SelectionDuration;
+    use crate::t;
     use crate::workspace::tab_terminal_dir;
     use rf_core::Location;
     use std::path::{Path, PathBuf};
@@ -7845,6 +7889,104 @@ mod tests {
         assert_eq!(tab_terminal_dir(&Location::Path(dir.clone())), Some(dir));
         assert!(tab_terminal_dir(&Location::Path(PathBuf::from(r"C:\Downloads\photos.zip\2024"))).is_none());
         assert!(tab_terminal_dir(&Location::Path(PathBuf::from("ftp://example.com/pub"))).is_none());
+    }
+
+    #[test]
+    fn selection_status_formats_size_and_media_duration() {
+        // Single clip: "<item> · <size> · <Duration> 3:25"
+        let single_3m25s = (3 * 60 + 25) * 10_000_000u64;
+        let (single, single_dur) = format_selection_status(
+            1,
+            44_354_764,
+            false,
+            Some(SelectionDuration { total_100ns: single_3m25s, counted: 1, total_media: 1, loading: false }),
+        );
+        assert!(single_dur);
+        let single_parts: Vec<&str> = single.split(" · ").collect();
+        assert_eq!(single_parts.len(), 3, "expected count, size, and single duration: {single}");
+        assert!(single_parts[0].contains('1'), "expected item count in {single}");
+        assert!(!single_parts[1].is_empty(), "expected non-empty size in {single}");
+        assert_eq!(single_parts[2], format!("{} 3:25", t!("Süre")));
+
+        // 50 clips with size + total duration: "<items> · <size> · <Total duration> 1:24:15"
+        let total_1h24m15s = (3600 + 24 * 60 + 15) * 10_000_000u64;
+        let (text, has_dur) = format_selection_status(
+            50,
+            4_509_715_660,
+            false,
+            Some(SelectionDuration { total_100ns: total_1h24m15s, counted: 50, total_media: 50, loading: false }),
+        );
+        assert!(has_dur);
+        let parts: Vec<&str> = text.split(" · ").collect();
+        assert_eq!(parts.len(), 3, "expected count, size, and duration: {text}");
+        assert!(parts[0].contains("50"), "expected item count in {text}");
+        assert!(!parts[1].is_empty(), "expected non-empty size in {text}");
+        assert_eq!(parts[2], format!("{} 1:24:15", t!("Toplam süre")));
+
+        // Partial count (unreadable/missing durations once finished): appends "(48/50)"
+        let (partial, partial_dur) = format_selection_status(
+            50,
+            4_509_715_660,
+            false,
+            Some(SelectionDuration { total_100ns: total_1h24m15s, counted: 48, total_media: 50, loading: false }),
+        );
+        assert!(partial_dur);
+        let partial_parts: Vec<&str> = partial.split(" · ").collect();
+        assert_eq!(partial_parts.len(), 3, "expected count, size, and partial duration: {partial}");
+        assert_eq!(partial_parts[2], format!("{} 1:24:15 (48/50)", t!("Toplam süre")));
+
+        // Mixed selection with folder: size omitted, total duration still shown
+        let (mixed, mixed_dur) = format_selection_status(
+            50,
+            4_509_715_660,
+            true,
+            Some(SelectionDuration { total_100ns: total_1h24m15s, counted: 49, total_media: 49, loading: false }),
+        );
+        assert!(mixed_dur);
+        let mixed_parts: Vec<&str> = mixed.split(" · ").collect();
+        assert_eq!(mixed_parts.len(), 2, "expected size omitted when has_dir is true: {mixed}");
+        assert!(mixed_parts[0].contains("50"), "expected item count in {mixed}");
+        assert_eq!(mixed_parts[1], format!("{} 1:24:15", t!("Toplam süre")));
+
+        // Loading state appends "…" plus live "(counted/total)" progress for multi-clip selections
+        let (loading_text, loading_dur) = format_selection_status(
+            3,
+            10 * 1024 * 1024,
+            false,
+            Some(SelectionDuration { total_100ns: 45 * 10_000_000, counted: 1, total_media: 3, loading: true }),
+        );
+        assert!(loading_dur);
+        let loading_parts: Vec<&str> = loading_text.split(" · ").collect();
+        assert_eq!(loading_parts.len(), 3, "expected count, size, and loading duration: {loading_text}");
+        assert_eq!(loading_parts[2], format!("{} 0:45… (1/3)", t!("Toplam süre")));
+
+        // Single-clip loading state appends "…" without redundant "(1/1)"
+        let (single_loading, single_loading_dur) = format_selection_status(
+            1,
+            10 * 1024 * 1024,
+            false,
+            Some(SelectionDuration { total_100ns: 45 * 10_000_000, counted: 1, total_media: 1, loading: true }),
+        );
+        assert!(single_loading_dur);
+        let single_loading_parts: Vec<&str> = single_loading.split(" · ").collect();
+        assert_eq!(single_loading_parts[2], format!("{} 0:45…", t!("Süre")));
+
+        // Non-media / disabled (`None`): no duration shown
+        let (plain, plain_dur) = format_selection_status(4, 2048, false, None);
+        assert!(!plain_dur);
+        let plain_parts: Vec<&str> = plain.split(" · ").collect();
+        assert_eq!(plain_parts.len(), 2, "expected count and size only: {plain}");
+        assert!(plain_parts[0].contains('4'), "expected item count in {plain}");
+
+        // Zero duration (`total_100ns == 0`): duration omitted even if loading
+        let (zero, zero_dur) = format_selection_status(
+            2,
+            0,
+            true,
+            Some(SelectionDuration { total_100ns: 0, counted: 0, total_media: 1, loading: true }),
+        );
+        assert!(!zero_dur);
+        assert!(!zero.contains(" · "), "expected count only when no size and zero duration: {zero}");
     }
 }
 

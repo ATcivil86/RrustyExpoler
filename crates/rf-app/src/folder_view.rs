@@ -30,6 +30,9 @@ use crate::theme::{self, Palette};
 mod auto_cols;
 /// Columns for any Windows property (the "Diğer sütunlar…" columns).
 pub(crate) mod prop_cols;
+/// Combined duration of selected media files for the status bar.
+mod sel_duration;
+pub(crate) use sel_duration::SelectionDuration;
 /// Sorting by tag, by path and by sync state.
 pub(crate) mod sort_ext;
 
@@ -842,6 +845,8 @@ pub struct FolderView {
     pub(crate) selected: HashSet<u32>,
     /// Columns for Windows properties: nothing is allocated or started until one is chosen.
     props: prop_cols::PropState,
+    /// Combined duration of selected media files for the status bar.
+    sel_dur: sel_duration::SelDurationState,
     /// Ranks for a sort by tag or path (see `sort_ext`); empty and idle for every other key.
     sortx: sort_ext::SortxState,
     cursor: Option<usize>,
@@ -1174,6 +1179,7 @@ impl FolderView {
             },
             selected: HashSet::new(),
             props: prop_cols::PropState::default(),
+            sel_dur: sel_duration::SelDurationState::default(),
             sortx: Default::default(),
             cursor: None,
             anchor: None,
@@ -2205,6 +2211,7 @@ impl FolderView {
             self.hover_detail_target = None;
             self.hover_detail_serial += 1;
             self.props_reset();
+            self.sel_duration_reset();
             self.sortx_reset();
             self.folder_sizes.clear();
             self.size_queue.clear();
