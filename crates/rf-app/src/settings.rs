@@ -546,6 +546,8 @@ pub struct MenuPrefs {
     pub refresh: bool,
     /// Show the "Show hidden items" item in the context menu.
     pub show_hidden: bool,
+    /// The user's custom order for the context menu items (issue 285). Empty means the built-in order.
+    pub order: Vec<String>,
 }
 
 impl Default for MenuPrefs {
@@ -574,6 +576,7 @@ impl Default for MenuPrefs {
             properties: true,
             refresh: true,
             show_hidden: true,
+            order: Vec::new(),
         }
     }
 }
@@ -2554,6 +2557,13 @@ show_hidden = true").unwrap();
         assert!(prefs.refresh, "Refresh should be visible by default");
         assert!(prefs.show_hidden, "Show hidden items should be visible by default");
         assert!(!prefs.open_in_background_tab, "Open in new tab in background is off by default: \"Open in new tab\" stays a side button");
+    }
+
+    #[test]
+    fn menu_prefs_order_defaults_to_empty() {
+        use crate::settings::MenuPrefs;
+        let prefs = MenuPrefs::default();
+        assert!(prefs.order.is_empty(), "The order should be empty by default to preserve the built-in order");
     }
 }
 
