@@ -37,6 +37,8 @@ mod sel_duration;
 pub(crate) use sel_duration::SelectionDuration;
 /// Sorting by tag, by path and by sync state.
 pub(crate) mod sort_ext;
+/// The marks of a compared split tab ("Panelleri karşılaştır").
+pub(crate) mod compare;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewMode {
@@ -247,6 +249,8 @@ struct GridCellCtx {
     renamed: Option<(Arc<str>, Arc<str>)>,
     /// The fill of a hovered tile: with Settings → "Alternating row colors" it depends on the tile's line (see `list_line`).
     hover: Hsla,
+    /// The marks of a compared split tab (Shift+F2).
+    compare_marks: Option<std::rc::Rc<rf_core::panecompare::Marks>>,
 }
 
 /// The shaded box behind every other line of the List with Settings → "Alternating row colors", as high as the tiles of the line.
@@ -872,6 +876,8 @@ pub struct FolderView {
     pub history: History,
     /// Set by the workspace while this view is one of two panes.
     pub(crate) dual: bool,
+    /// Set by the workspace while the two panes of this view's tab are compared (Shift+F2).
+    pub(crate) compare: Option<compare::CompareLink>,
     /// Set by the workspace: this is the pane that owns the settings page's glass lens (the focused pane, when it shows Settings). The
     /// other pane of a split tab that shows Settings too keeps the flat selection fill, so two panes never fight over one lens slot.
     pub(crate) lens_owner: bool,
@@ -1246,6 +1252,7 @@ impl FolderView {
         let mut this = Self {
             history: History::new(location),
             dual: false,
+            compare: None,
             lens_owner: false,
             library_save: None,
             places,
@@ -1695,6 +1702,7 @@ impl FolderView {
         let show_ext = cx.global::<crate::settings::Settings>().show_extensions;
         let alternating = cx.global::<crate::settings::Settings>().alternating_rows;
         let p = Palette::for_window(window);
+        let compare_marks = self.compare_marks(cx);
         let mut out = Vec::with_capacity(range.len());
         for vi in range {
             let Some(&ei) = self.visible.get(vi) else { break };
@@ -1786,6 +1794,7 @@ impl FolderView {
                         overlay,
                     ), self.part_frac(ei))))
                     .child(name_el)
+                    .children(compare_marks.as_ref().and_then(|m| self.compare_mark_of(m, ei)).map(|m| compare::badge(m, vi)))
                     .when(is_dir, |d| d.child(Icon::new(L::ChevronRight).size(px(12.)).text_color(p.text_tertiary)))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -4321,6 +4330,7 @@ impl FolderView {
             show_ext,
             renamed: self.renamed.clone(),
             hover: Palette::for_window(window).hover,
+            compare_marks: self.compare_marks(cx),
         };
         // Settings → "Alternating row colors": every other line across all the columns, under them, from the left padding to the
         // last column's end or the view's right edge
@@ -4565,6 +4575,7 @@ impl FolderView {
             show_ext: cx.global::<crate::settings::Settings>().show_extensions,
             renamed: self.renamed.clone(),
             hover: p.hover,
+            compare_marks: self.compare_marks(cx),
         };
         for u in range {
             if u >= layout.total {
@@ -4631,7 +4642,8 @@ impl FolderView {
         let mut out = Vec::with_capacity(range.len());
         let units = self.grid_grouped().then(|| self.grid_units_now());
         let (_, slice_h) = self.grid_slices();
-        let mut g = GridCellCtx { hover_select, p, tile_w, row_h, thumb_px, style, visual_px, show_ext, renamed, hover: p.hover };
+        let compare_marks = self.compare_marks(cx);
+        let mut g = GridCellCtx { hover_select, p, tile_w, row_h, thumb_px, style, visual_px, show_ext, renamed, hover: p.hover, compare_marks };
         // the row of tiles (by its first tile) that the lines above have drawn already
         let mut drawn = None;
         for row in range {
@@ -5102,6 +5114,8 @@ impl FolderView {
         let e = &self.entries[ei as usize];
         let selected = self.selected.contains(&ei);
         let is_cursor = self.cursor == Some(vi);
+        // the mark of a compared split tab (Shift+F2): in the top right corner, as the checkbox is in the top left one
+        let compare_mark = g.compare_marks.as_ref().and_then(|m| self.compare_mark_of(m, ei)).map(|m| compare::badge(m, vi));
         let cell = base
             .id(("cell", vi))
             // the same reading as a Details row (see `render_rows`): the name, then what the file is, its size and date
@@ -5114,6 +5128,7 @@ impl FolderView {
             .w(tile_w)
             .h(row_h - px(4.))
             .when_some(corner_check, |d, c| d.relative().child(div().absolute().top(px(5.)).left(px(5.)).child(c)))
+            .when_some(compare_mark, |d, m| d.relative().child(div().absolute().top(px(5.)).right(px(5.)).child(m)))
             .rounded(theme::RADIUS)
             // tiles: quiet fill + a thin accent outline (a pill would read as a crop)
             // (while it is renamed the text box's frame is the only one: two frames, one inside the other, discussion 610)
@@ -7386,6 +7401,8 @@ impl FolderView {
         let (col_tags, col_git, col_sync) = (vis.tags, vis.git, vis.sync);
         // columns for Windows properties: None (and nothing else below runs) when the user has added none
         let prop_ctx = self.props_row_ctx(cx);
+        // the marks of a compared split tab (Shift+F2)
+        let compare_marks = self.compare_marks(cx);
         let mut shown: Option<(usize, usize)> = None;
         let mut out = Vec::with_capacity(range.len());
         for r in range {
@@ -7722,6 +7739,7 @@ impl FolderView {
                         .children((e.attrs & rf_core::attrs::ENCRYPTED != 0).then(|| Icon::new(L::Lock).size(px(12.)).flex_shrink_0().text_color(p.text_secondary)))
                         .children(tag_dots)
                         .children(git_badge)
+                        .children(compare_marks.as_ref().and_then(|m| self.compare_mark_of(m, ei)).map(|m| compare::badge(m, vi)))
                         // (not while the rename box is there: it took half the column with the box, which then showed only part
                         // of the name and scrolled it, issue 449)
                         .when(!renaming_row, |d| d.child(div().flex_1()))
