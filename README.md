@@ -40,6 +40,11 @@
   <sub>Made by one person. If rustyfiles becomes your everyday file manager, please consider supporting it.</sub>
 </p>
 
+<p align="center">
+  <a href="https://trendshift.io/repositories/346358?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-346358"><img alt="rustyfiles on Trendshift: repository of the day" src="https://trendshift.io/api/badge/trendshift/repositories/346358/daily" width="250" height="55"></a>
+  <a href="https://trendshift.io/repositories/346358?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-346358"><img alt="rustyfiles on Trendshift: Rust repository of the day" src="https://trendshift.io/api/badge/trendshift/repositories/346358/daily?language=Rust" width="250" height="55"></a>
+</p>
+
 <table>
   <tr>
     <td width="33%" valign="top">
@@ -368,6 +373,8 @@ desktop, HyperSearch and DirectLook stay on Windows for now, and HyperDownload's
 its own release. Apple silicon and Intel Macs with macOS 26 (Tahoe). It updates itself like the Windows app.
 
 ## Install
+
+> **Only download rustyfiles from this repository's Releases, [rustyfiles.com](https://rustyfiles.com), winget or Scoop.** rustyfiles.org and other look-alike sites are not ours: rustyfiles.org serves a copy with a hidden cryptocurrency miner ([#1204](https://github.com/gelenmedya/rustyfiles/issues/1204)).
 
 **Windows.** [Download rustyfiles-win-Setup.exe](https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-win-Setup.exe)
 (about 50 MB) and open it. If Windows says "Windows protected your PC", click **More info**, then

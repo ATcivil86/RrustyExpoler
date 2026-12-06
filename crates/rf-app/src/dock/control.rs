@@ -31,6 +31,8 @@ pub enum Command {
     /// A test run only (a dock started with `RUSTYFILES_TOASTS_FAKE`, whose notifications are made up): open or close the bell's
     /// panel. The bell itself follows the real pointer and buttons, so a script cannot press it.
     ToggleNotifications,
+    /// A test run only (as `ToggleNotifications`): open or close the clock's panel, which follows the real pointer too.
+    ToggleCalendar,
     /// "ping", the hello of a second `--dock` launch, or anything unknown: nothing to do.
     Nothing,
 }
@@ -40,6 +42,7 @@ pub fn parse_command(line: &str) -> Command {
         "stop" => Command::Stop,
         "reload" => Command::Reload,
         "notifications" if rf_win::toasts::fake_from_env().is_some() => Command::ToggleNotifications,
+        "calendar" if rf_win::toasts::fake_from_env().is_some() => Command::ToggleCalendar,
         other => rf_win::dock::size_live::parse_message(other).map_or(Command::Nothing, Command::Size),
     }
 }
@@ -146,6 +149,8 @@ pub struct Keys {
     pub show_desktop: bool,
     /// The clock's seconds: the right island's clock changes its text and its pace.
     pub clock_seconds: bool,
+    /// The battery's percentage and colour: the right island is drawn again.
+    pub battery_level: bool,
     pub labels: bool,
     pub pins_left: bool,
     /// The previews and the menu of the middle island's icons: read from the file when they are asked for.
@@ -196,6 +201,7 @@ impl Keys {
             tray_two_rows: s.dock_tray_two_rows,
             show_desktop: s.dock_show_desktop,
             clock_seconds: s.dock_clock_seconds,
+            battery_level: s.dock_battery_level,
             labels: s.dock_labels,
             pins_left: s.dock_pins_left,
             hover_previews: s.dock_hover_previews,
@@ -253,8 +259,9 @@ pub fn sync_process(s: &Settings) {
     }
     let _one_at_a_time = BUSY.lock().unwrap_or_else(|p| p.into_inner());
     let mut running = is_running();
-    if !running && !s.dock_enabled {
-        // switched off while the process this rustyfiles started is still coming up: wait for its pipe, then stop it
+    if !running {
+        // A process this rustyfiles started is still coming up and has no pipe yet. Switched off meanwhile: wait for its pipe, then
+        // stop it. Still wanted (the start at sign-in starts the dock first, `start_early`): wait too, or a second dock is started.
         let started = TOLD.lock().unwrap_or_else(|p| p.into_inner()).started;
         if may_still_be_starting(started, Instant::now()) {
             running = wait_until_running(started);
@@ -340,6 +347,55 @@ pub fn stop_now() -> bool {
     rf_win::single_instance::send_to(APP, "stop")
 }
 
+/// The start at sign-in, before the app prepares anything of its own: the dock is started first, when the setting is on and none
+/// runs. Until 1.0.10 the dock was started where the app's own start-up was done (`start_if_wanted`), after its window system and
+/// its graphics device: in the log of a sign-in (2026-12-03) the app's first line was at 16:23:41.9 and the dock's at 16:23:43.6,
+/// with Explorer up since 16:23:38 and the bottom of the screen empty all that time. Costs the read of the settings file, one look
+/// for the dock's pipe and one process start; blocks for none of them longer than a moment. Returns whether a dock was started here.
+pub fn start_early(s: &Settings) -> bool {
+    if !s.dock_enabled || crate::background::side_process() || disabled_by_environment() {
+        return false;
+    }
+    if shell_owns_the_dock(shell_switch_on(), rf_win::shell_switch::explorer_is_shell()) {
+        log::info!("dock: rustyfiles is this session's shell: its guard starts the dock, not the sign-in start");
+        return false;
+    }
+    let _one_at_a_time = BUSY.lock().unwrap_or_else(|p| p.into_inner());
+    if is_running() {
+        return false;
+    }
+    match start_process() {
+        Ok(()) => {
+            let mut told = TOLD.lock().unwrap_or_else(|p| p.into_inner());
+            told.started = Some(Instant::now());
+            told.keys = Some(Keys::of(s));
+            true
+        }
+        Err(e) => {
+            log::warn!("dock: cannot start at sign-in: {e}");
+            false
+        }
+    }
+}
+
+/// Whether the Winlogon Shell value names this installation's guard (rustyfiles as the Windows shell).
+fn shell_switch_on() -> bool {
+    std::env::current_exe().ok().and_then(|e| rf_win::shell_switch::guard_next_to(&e)).is_some_and(|g| rf_win::shell_switch::is_on(&g))
+}
+
+/// Whether the shell host started by rustyfiles' guard owns the dock in this session, so that the sign-in start must not start one
+/// too: the shell switch is on and Explorer is not the shell (at sign-in no shell window exists yet, which counts as "not Explorer").
+/// Pure.
+///
+/// WHY (issue 1150: with the shell switch on, "Open rustyfiles when Windows starts" on and the dock on, sign-in fell back to
+/// Explorer). Winlogon starts the guard, which starts the shell host; the Run entry and the logon task start `--background`, whose
+/// `start_early` started a second dock host when the first was not answering on its pipe yet. The two fought over the single
+/// instance, one exited with "clean" and the guard took Explorer back. Switched on in the middle of an Explorer session (it
+/// counts from the next sign-in) the dock is started as before.
+fn shell_owns_the_dock(switch_on: bool, explorer_is_shell: bool) -> bool {
+    switch_on && !explorer_is_shell
+}
+
 /// At the start of the main rustyfiles: starts the dock when the setting is on (off the UI thread).
 pub fn start_if_wanted(s: &Settings) {
     if !s.dock_enabled || crate::background::side_process() || disabled_by_environment() {
@@ -352,6 +408,14 @@ pub fn start_if_wanted(s: &Settings) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Issue 1150: in a session whose shell is rustyfiles the sign-in start leaves the dock to the guard.
+    #[test]
+    fn the_sign_in_start_leaves_the_dock_to_the_shell_guard() {
+        assert!(shell_owns_the_dock(true, false), "shell mode: the guard's host owns the dock");
+        assert!(!shell_owns_the_dock(true, true), "switched on during an Explorer session: started as before");
+        assert!(!shell_owns_the_dock(false, false) && !shell_owns_the_dock(false, true), "no shell mode: as before");
+    }
 
     #[test]
     fn messages_are_understood_and_unknown_ones_are_harmless() {
@@ -391,8 +455,43 @@ mod tests {
     }
 
     fn keys(reserve: bool, city: &str) -> Keys {
-        Keys { reserve, position: crate::settings::DockPosition::Bottom, city: city.into(), weather_location: false, look: [52, 50, 67, 62], magnify: crate::settings::DockMagnify::Full, animations: crate::settings::AnimPref::System, own_start: true, own_control_centre: true, own_calendar: true, own_notifications: true, status: Default::default(), side_tall: false, tray_compact: false, tray_two_rows: false, show_desktop: false, clock_seconds: false, labels: false, pins_left: false, hover_previews: true, app_menu: true, thin_when_maximized: true, compact_when_thin: false, start_recommended: true, start_grow: true, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, middle_shape: (false, false, String::new()), shell: [false; 5], corner_radius: 24, preview_size: 100 }
+    Keys {
+        reserve,
+        position: crate::settings::DockPosition::Bottom,
+        city: city.into(),
+        weather_location: false,
+        look: [52, 50, 67, 62],
+        magnify: crate::settings::DockMagnify::Full,
+        animations: crate::settings::AnimPref::System,
+        own_start: true,
+        own_control_centre: true,
+        own_calendar: true,
+        own_notifications: true,
+        status: Default::default(),
+        side_tall: false,
+        tray_compact: false,
+        tray_two_rows: false,
+        show_desktop: false,
+        clock_seconds: false,
+        battery_level: false,
+        labels: false,
+        pins_left: false,
+        hover_previews: true,
+        app_menu: true,
+        thin_when_maximized: true,
+        compact_when_thin: false,
+        start_recommended: true,
+        start_grow: true,
+        size: Default::default(),
+        all_monitors: true,
+        apps_where: crate::settings::DockAppsWhere::All,
+        middle_shape: (false, false, String::new()),
+        shell: [false; 5],
+        corner_radius: 24,
+        preview_size: 100,
     }
+}
+
 
     #[test]
     fn the_dock_reads_the_file_again_only_when_a_setting_it_acts_on_changed() {

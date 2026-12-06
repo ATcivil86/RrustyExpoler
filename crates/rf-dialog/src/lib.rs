@@ -139,11 +139,20 @@ mod com {
         }
     }
 
+    /// The picked paths as an item array, each item made as [`item_for`] makes one: a real item of the file system.
+    ///
+    /// WHY (issue 1107: Free Download Manager, a Qt 6 app, took no folder from rustyfiles' picker: "dialog.log: GetResults -> ok",
+    /// and the path box kept the old folder). The array was made of bare ID lists (`SHSimpleIDListFromPath`), which carry no
+    /// attributes: Qt's dialog code asks each item whether it is a file system item (SFGAO_FILESYSTEM) before it reads its path, got
+    /// no, and read nothing. Windows' own dialog gives real items, as `GetResult` here already did (print drivers check the same).
     fn items_for(paths: &[String]) -> Result<IShellItemArray> {
         let mut pidls: Vec<*mut ITEMIDLIST> = Vec::new();
         for p in paths {
-            let wide: Vec<u16> = p.encode_utf16().chain(std::iter::once(0)).collect();
-            let pidl = unsafe { SHSimpleIDListFromPath(PCWSTR(wide.as_ptr())) };
+            // (the item's own ID list; a bare one only where the item cannot be made)
+            let pidl = item_for(p).ok().and_then(|i| unsafe { SHGetIDListFromObject(&i) }.ok()).unwrap_or_else(|| {
+                let wide: Vec<u16> = p.encode_utf16().chain(std::iter::once(0)).collect();
+                unsafe { SHSimpleIDListFromPath(PCWSTR(wide.as_ptr())) }
+            });
             if !pidl.is_null() {
                 pidls.push(pidl);
             }
@@ -198,6 +207,35 @@ mod com {
         save: bool,
         real: IFileDialog,
         st: RefCell<State>,
+    }
+
+    impl Dialog {
+        /// The paths picked, copied out: the state's borrow is over before a Shell call made with them.
+        ///
+        /// WHY (issue 1126, a private review: "GetResult, GetResults, GetSelectedItems, GetFolder, and GetCurrentSelection hold
+        /// self.st.borrow() across Shell/COM item_for/items_for calls"). A borrow taken in an `if let` lives through its whole
+        /// block. A Shell call made there can come back into this dialog (a Shell extension, the app's own event sink), and a
+        /// `borrow_mut` then panics, inside the app that asked for the dialog.
+        fn picked(&self) -> Option<Vec<String>> {
+            self.st.borrow().result.clone()
+        }
+
+        fn first_picked(&self) -> Option<String> {
+            self.st.borrow().result.as_ref().and_then(|r| r.first().cloned())
+        }
+    }
+
+    /// Windows' dialog is told to forget the relays this wrapper gave it before the wrapper goes (issue 1126: a relay holds the
+    /// wrapper's address without a count, see `Relay`; Windows' dialog could outlive the wrapper while a caller still holds it and
+    /// call a relay that points at freed memory). Each app sink still advised is unadvised here.
+    impl Drop for Dialog {
+        fn drop(&mut self) {
+            let cookies: Vec<u32> = self.st.get_mut().sinks.drain(..).map(|(c, _)| c).collect();
+            for c in cookies {
+                // SAFETY: `real` is alive until this struct is gone, and the cookie came from its own Advise
+                let _ = unsafe { self.real.Unadvise(c) };
+            }
+        }
     }
 
     /// The interfaces a [`Dialog`] has a table for, with the number of entries in each.
@@ -290,6 +328,7 @@ mod com {
                     (None, st.file_name.clone())
                 }
             };
+            let folder_from_app = st.folder.is_some() || file_dir.is_some();
             let folder = st
                 .folder
                 .clone()
@@ -310,6 +349,7 @@ mod com {
                 owner: owner.0 as isize,
                 app: exe_name(),
                 folder_label: String::new(),
+                folder_from_app: Some(folder_from_app),
             }
         }
     }
@@ -447,6 +487,23 @@ mod com {
             // sinks answer E_NOTIMPL, which windows-rs would report as an error.
             let me: IFileDialog = self.to_interface::<IFileOpenDialog>().cast()?;
             let sinks: Vec<IFileDialogEvents> = self.st.borrow().sinks.iter().map(|(_, s)| s.clone()).collect();
+            // The folder the pick was made in is told first, as Windows' dialog tells every folder it goes to (OnFolderChanging).
+            // WHY (issue 1107, Free Download Manager: "the path in FDM still doesn't update" after 1.1.2; the reporter found it in Qt's
+            // source): Qt 6's dialog keeps its `currentFolder` only from OnFolderChanging, and FDM reads that, not the selection, so
+            // the old folder stayed. A folder picker's folder is the one picked; a file's is the folder it is in. What the app answers
+            // does not matter here: the pick is made.
+            let picked_in = {
+                let st = self.st.borrow();
+                let first = st.result.as_ref().and_then(|r| r.first().cloned()).unwrap_or_default();
+                if req.mode == Mode::Folder { Some(first) } else { std::path::Path::new(&first).parent().map(|d| d.to_string_lossy().into_owned()) }
+            };
+            if let Some(dir) = picked_in.filter(|d| !d.is_empty())
+                && let Ok(item) = item_for(&dir)
+            {
+                for s in &sinks {
+                    let _ = unsafe { (Interface::vtable(s).OnFolderChanging)(Interface::as_raw(s), Interface::as_raw(&me), Interface::as_raw(&item)) };
+                }
+            }
             for s in sinks {
                 let ok = || unsafe { (Interface::vtable(&s).OnFileOk)(Interface::as_raw(&s), Interface::as_raw(&me)) };
                 let mut hr = ok();
@@ -574,7 +631,7 @@ mod com {
         }
         fn GetFolder(&self) -> Result<IShellItem> {
             trace("GetFolder");
-            if let Some(first) = self.st.borrow().result.as_ref().and_then(|r| r.first().cloned()) {
+            if let Some(first) = self.first_picked() {
                 crate::log("GetFolder");
                 if let Some(dir) = std::path::Path::new(&first).parent() {
                     return item_for(&dir.to_string_lossy());
@@ -585,10 +642,11 @@ mod com {
         fn GetCurrentSelection(&self) -> Result<IShellItem> {
             trace("GetCurrentSelection");
             // (while the app is asked what it does with a selection: that selection)
-            if let Some(p) = self.st.borrow().probe.clone() {
+            let probe = self.st.borrow().probe.clone();
+            if let Some(p) = probe {
                 return item_for(&p);
             }
-            if let Some(first) = self.st.borrow().result.as_ref().and_then(|r| r.first().cloned()) {
+            if let Some(first) = self.first_picked() {
                 return item_for(&first);
             }
             unsafe { self.real.GetCurrentSelection() }
@@ -625,7 +683,7 @@ mod com {
         }
         fn GetResult(&self) -> Result<IShellItem> {
             trace("GetResult");
-            if let Some(first) = self.st.borrow().result.as_ref().and_then(|r| r.first().cloned()) {
+            if let Some(first) = self.first_picked() {
                 let r = item_for(&first);
                 // whether the app gets a file system item (what print drivers check)
                 let fs = r.as_ref().ok().and_then(|i| unsafe { i.GetAttributes(windows::Win32::System::SystemServices::SFGAO_FILESYSTEM) }.ok()).is_some_and(|a| a.0 & windows::Win32::System::SystemServices::SFGAO_FILESYSTEM.0 != 0);
@@ -667,8 +725,8 @@ mod com {
     impl IFileOpenDialog_Impl for Dialog_Impl {
         fn GetResults(&self) -> Result<IShellItemArray> {
             trace("GetResults");
-            if let Some(r) = self.st.borrow().result.as_ref() {
-                let a = items_for(r);
+            if let Some(r) = self.picked() {
+                let a = items_for(&r);
                 crate::log(&format!("GetResults -> {}", if a.is_ok() { "ok" } else { "FAILED" }));
                 return a;
             }
@@ -676,8 +734,8 @@ mod com {
         }
         fn GetSelectedItems(&self) -> Result<IShellItemArray> {
             trace("GetSelectedItems");
-            if let Some(r) = self.st.borrow().result.as_ref() {
-                return items_for(r);
+            if let Some(r) = self.picked() {
+                return items_for(&r);
             }
             unsafe { self.real.cast::<IFileOpenDialog>()?.GetSelectedItems() }
         }
@@ -935,6 +993,34 @@ mod com {
             }
         }
 
+        /// Issue 1107: the items of a pick are real file system items, a folder as a folder and a file being saved too, as Qt's
+        /// dialog code asks before it reads their paths.
+        #[test]
+        fn picked_items_are_file_system_items() {
+            use windows::Win32::System::SystemServices::{SFGAO_FILESYSTEM, SFGAO_FOLDER};
+            // (the temp folder by its long name: on a machine whose profile folder has a short alias, as GitHub's runners do
+            // (`RUNNER~1`), the shell item gives the path back long; as in issue 186)
+            let temp = std::env::temp_dir();
+            let temp = temp.canonicalize().map(|p| std::path::PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or(temp);
+            let dir = temp.join(format!("rf-dialog-items-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let not_yet = dir.join("new file.txt");
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+                let paths = vec![dir.to_string_lossy().into_owned(), not_yet.to_string_lossy().into_owned()];
+                let arr = items_for(&paths).unwrap();
+                assert_eq!(arr.GetCount().unwrap(), 2);
+                let folder = arr.GetItemAt(0).unwrap();
+                let attrs = folder.GetAttributes(SFGAO_FILESYSTEM | SFGAO_FOLDER).unwrap();
+                assert!(attrs.contains(SFGAO_FILESYSTEM) && attrs.contains(SFGAO_FOLDER), "{attrs:?}");
+                assert_eq!(item_path(&folder).map(std::path::PathBuf::from), Some(dir.clone()));
+                let file = arr.GetItemAt(1).unwrap();
+                assert!(file.GetAttributes(SFGAO_FILESYSTEM).unwrap().contains(SFGAO_FILESYSTEM));
+                assert_eq!(item_path(&file).map(std::path::PathBuf::from), Some(not_yet));
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
         /// Issue 977: the shell's own processes are left to Windows' dialog, whatever the case of the name; other apps are not.
         #[test]
         fn the_shell_gets_windows_own_class() {
@@ -1104,6 +1190,72 @@ mod com {
             let _ = unsafe { dialog.cast::<IOleWindow>().unwrap().GetWindow() };
         }
 
+        /// A Qt 6 app's sink: it keeps the folder only from OnFolderChanging, and reads it in OnFileOk (issue 1107).
+        #[implement(IFileDialogEvents)]
+        struct QtLike {
+            folder: std::rc::Rc<RefCell<Option<String>>>,
+            at_ok: std::rc::Rc<RefCell<Option<String>>>,
+        }
+
+        #[allow(non_snake_case)]
+        impl IFileDialogEvents_Impl for QtLike_Impl {
+            fn OnFileOk(&self, _: Ref<IFileDialog>) -> Result<()> {
+                *self.at_ok.borrow_mut() = self.folder.borrow().clone();
+                Ok(())
+            }
+            fn OnFolderChanging(&self, _: Ref<IFileDialog>, folder: Ref<IShellItem>) -> Result<()> {
+                let path = unsafe { folder.ok()?.GetDisplayName(SIGDN_FILESYSPATH)?.to_string()? };
+                *self.folder.borrow_mut() = Some(path);
+                Ok(())
+            }
+            fn OnFolderChange(&self, _: Ref<IFileDialog>) -> Result<()> {
+                Ok(())
+            }
+            fn OnSelectionChange(&self, _: Ref<IFileDialog>) -> Result<()> {
+                Ok(())
+            }
+            fn OnShareViolation(&self, _: Ref<IFileDialog>, _: Ref<IShellItem>) -> Result<FDE_SHAREVIOLATION_RESPONSE> {
+                Ok(FDESVR_DEFAULT)
+            }
+            fn OnTypeChange(&self, _: Ref<IFileDialog>) -> Result<()> {
+                Ok(())
+            }
+            fn OnOverwrite(&self, _: Ref<IFileDialog>, _: Ref<IShellItem>) -> Result<FDE_OVERWRITE_RESPONSE> {
+                Ok(FDEOR_DEFAULT)
+            }
+        }
+
+        /// Issue 1107: a folder picked in rustyfiles reaches a Qt 6 app (Free Download Manager), which knows the folder only from
+        /// OnFolderChanging; a file picked tells the folder it is in.
+        #[test]
+        fn a_qt_app_is_told_the_folder_of_the_pick_before_on_file_ok() {
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            }
+            // (the temp folder by its long name, as in the WPF test above)
+            let temp = std::env::temp_dir();
+            let temp = temp.canonicalize().map(|p| std::path::PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or(temp);
+            let dir = temp.join(format!("rf-dialog-qt-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let dir_s = dir.to_string_lossy().into_owned();
+            for folder_picker in [true, false] {
+                let dialog: IFileOpenDialog = Dialog::new(false).unwrap().into();
+                let (folder, at_ok) = (std::rc::Rc::new(RefCell::new(None)), std::rc::Rc::new(RefCell::new(None)));
+                let sink: IFileDialogEvents = QtLike { folder: folder.clone(), at_ok: at_ok.clone() }.into();
+                unsafe {
+                    dialog.Advise(&sink).unwrap();
+                    if folder_picker {
+                        dialog.SetOptions(FOS_PICKFOLDERS).unwrap();
+                    }
+                }
+                let picked = if folder_picker { dir_s.clone() } else { dir.join("a file.txt").to_string_lossy().into_owned() };
+                CANNED.with(|c| *c.borrow_mut() = Some(crate::proto::Response { ok: true, paths: vec![picked], filter_index: 1, windows: false }));
+                unsafe { dialog.Show(None).unwrap() };
+                assert_eq!(at_ok.borrow().as_deref(), Some(dir_s.as_str()), "folder picker: {folder_picker}");
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
         #[test]
         fn request_extracts_folder_from_absolute_file_name() {
             unsafe {
@@ -1124,7 +1276,12 @@ mod com {
     ///   without it.
     /// * SLDWORKS.exe: SolidWorks' "Save as PDF" failed with the wrapper in between, although Windows' dialog itself was shown (it adds
     ///   its own controls) (issue 163: "Corrupts the ability of my CAD software from being able to save a drawing as a pdf").
-    const UNTOUCHED: [&str; 2] = ["PickerHost.exe", "SLDWORKS.exe"];
+    /// * WindowsTerminal.exe: Terminal crashed a few seconds after its icon picker opened rustyfiles' window (issue 1162: Windows 11
+    ///   24H2 26100.9711, Terminal 1.25; "Application Error" in Windows.UI.Xaml.dll, exception 0xC000027B, a stowed exception of
+    ///   XAML's, while our window was up and the app's thread waited in Show). The same calls made by a plain program here pick and
+    ///   return normally, so it is something of Terminal's XAML while its UI thread pumps inside our Show. Until that is found, Terminal
+    ///   keeps Windows' dialog.
+    const UNTOUCHED: [&str; 3] = ["PickerHost.exe", "SLDWORKS.exe", "WindowsTerminal.exe"];
 
     /// Modules other programs put into every app that hook Windows' dialog object: where one is loaded, the app gets Windows' own
     /// class straight from comdlg32.dll (not even our factory), so the object it hooks is the one it expects.
