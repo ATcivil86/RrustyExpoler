@@ -18,6 +18,7 @@ use crate::settings::{
     self, AnimPref, BackdropPref, ClickPref, DatePref, DefaultView, DeletePref, IconThemePref, IdePref, PlaceholderIconsPref, RendererPref, Settings, StartupPref,
     ThemePref,
 };
+use crate::settings_nav::{self as nav, Cat, Place, Sub};
 use crate::t;
 use crate::look::config::LookSettings;
 use crate::theme::{self, Palette};
@@ -82,7 +83,8 @@ fn experimental_pill(p: &Palette) -> Div {
 
 /// Which page is shown and which expanders are open (kept while the app runs).
 struct Ui {
-    page: Page,
+    /// Where Settings stands: a category, and a sub-page in it or its list of cards (`settings_nav`).
+    at: Place,
     open: HashSet<&'static str>,
     /// The search box above the pages (made at the first draw: it needs a window).
     search: Option<Entity<gpui_kit::component::input::InputState>>,
@@ -108,7 +110,7 @@ pub(crate) fn nav_is_strip(pane_w: f32) -> bool {
 
 fn ui(cx: &mut App) -> &mut Ui {
     if !cx.has_global::<Ui>() {
-        cx.set_global(Ui { page: Page::General, open: HashSet::new(), search: None, hg_focus: Vec::new(), pane_w: 0.0 });
+        cx.set_global(Ui { at: Place::sub(Sub::GeneralLanguage), open: HashSet::new(), search: None, hg_focus: Vec::new(), pane_w: 0.0 });
     }
     cx.global_mut::<Ui>()
 }
@@ -118,7 +120,7 @@ fn ui(cx: &mut App) -> &mut Ui {
 struct Found {
     title: String,
     desc: Option<String>,
-    page: Page,
+    sub: Sub,
     /// The expander it is inside (opened when the result is picked).
     expander: Option<&'static str>,
 }
@@ -126,7 +128,7 @@ struct Found {
 thread_local! {
     /// Some while the pages are being built to list their settings (see [`collect`]).
     static COLLECT: std::cell::RefCell<Option<Vec<Found>>> = const { std::cell::RefCell::new(None) };
-    static COLLECT_AT: std::cell::Cell<(Page, Option<&'static str>)> = const { std::cell::Cell::new((Page::General, None)) };
+    static COLLECT_AT: std::cell::Cell<(Sub, Option<&'static str>)> = const { std::cell::Cell::new((Sub::GeneralLanguage, None)) };
 }
 
 thread_local! {
@@ -248,8 +250,8 @@ fn collecting() -> bool {
 fn note_setting(title: &str, desc: Option<&str>) {
     COLLECT.with(|c| {
         if let Some(list) = c.borrow_mut().as_mut() {
-            let (page, expander) = COLLECT_AT.with(|a| a.get());
-            list.push(Found { title: title.to_string(), desc: desc.map(str::to_string), page, expander });
+            let (sub, expander) = COLLECT_AT.with(|a| a.get());
+            list.push(Found { title: title.to_string(), desc: desc.map(str::to_string), sub, expander });
         }
     });
 }
@@ -267,18 +269,33 @@ fn matching(all: Vec<Found>, query: &str) -> Vec<Found> {
             !words.is_empty() && words.iter().all(|w| text.contains(w.as_str()))
         })
         // (a setting drawn twice on a page is one result)
-        .filter(|f| seen.insert((f.title.clone(), f.page as u8)))
+        .filter(|f| seen.insert((f.title.clone(), f.sub)))
         .collect()
 }
 
 /// Every setting of every page: the pages are built once with the builders noting their texts.
 fn collect(p: &Palette, s: &Settings, cx: &mut App) -> Vec<Found> {
     COLLECT.with(|c| *c.borrow_mut() = Some(Vec::new()));
-    for (page, _, _) in PAGES {
-        COLLECT_AT.with(|a| a.set((page, None)));
-        let _ = build_page(page, p, s, cx);
+    for info in nav::SUBS.iter().filter(|i| i.ready) {
+        COLLECT_AT.with(|a| a.set((info.sub, None)));
+        let _ = build_sub(info.sub, p, s, cx);
     }
     COLLECT.with(|c| c.borrow_mut().take()).unwrap_or_default()
+}
+
+/// The old flat page whose content a sub-page shows while the pages are split (`nav::from_old`'s other way).
+fn old_page_of(sub: Sub) -> Option<Page> {
+    PAGES.iter().map(|x| x.0).find(|&pg| nav::from_old(pg).sub == Some(sub))
+}
+
+/// A sub-page's settings.
+fn build_sub(sub: Sub, p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
+    old_page_of(sub).map(|pg| build_page(pg, p, s, cx)).unwrap_or_default()
+}
+
+/// Whether a sub-page is experimental (marked in its title and on its card).
+fn experimental_sub(sub: Sub) -> bool {
+    old_page_of(sub).is_some_and(experimental)
 }
 
 fn build_page(page: Page, p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
@@ -337,7 +354,17 @@ pub fn page_from_arg(name: &str) -> Page {
 }
 
 pub fn open_page(page: Page, cx: &mut App) {
-    if ui(cx).page != page {
+    open_place(nav::from_old(page), cx);
+}
+
+/// Opens a place of Settings. A category with one sub-page opens that sub-page (it has no list of cards).
+pub fn open_place(place: Place, cx: &mut App) {
+    let subs = nav::subs(place.cat);
+    let place = match place.sub {
+        None if subs.len() == 1 => Place::sub(subs[0].sub),
+        _ => place,
+    };
+    if ui(cx).at != place {
         DESC_OPEN.with(|o| o.borrow_mut().clear());
         // Each page starts at its top (issue 335: the page picked next stood where the last one had been scrolled to). A setting
         // picked from the search is scrolled to afterwards, at its first paint.
@@ -347,7 +374,19 @@ pub fn open_page(page: Page, cx: &mut App) {
             }
         });
     }
-    ui(cx).page = page;
+    ui(cx).at = place;
+}
+
+/// Back in Settings (the tab's Back, Alt+Left, the mouse's back button): one level up, from a sub-page to its category's cards.
+/// False at the top: the tab's own Back goes on.
+pub fn go_up(cx: &mut App) -> bool {
+    match nav::up(ui(cx).at) {
+        Some(place) => {
+            open_place(place, cx);
+            true
+        }
+        None => false,
+    }
 }
 
 // ---------------------------------------------------------------- controls
@@ -857,7 +896,8 @@ fn link_row(p: &Palette, id: &'static str, icon: L, title: &str, desc: Option<&s
 /// `lens_owner`: this page owns the window's settings lens (see `FolderView::lens_owner`); only then is the selected entry glass.
 pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, scroll: &ScrollHandle) -> AnyElement {
     use gpui_kit::component::input::InputState;
-    let page = ui(cx).page;
+    let at = ui(cx).at;
+    let page = at.sub.and_then(old_page_of);
     PAGE_SCROLL.with(|h| *h.borrow_mut() = Some(scroll.clone()));
     let s = cx.global::<Settings>().clone();
     let search = match ui(cx).search.clone() {
@@ -896,8 +936,9 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
     // reports the row's place on every paint instead. The page is only built for the active tab; the workspace names the one pane that
     // owns the lens and takes the lens out when no pane does.
     let lens = lens_owner && crate::glass::shown(crate::look::window::hwnd_of(window));
-    for (i, (pg, icon, label)) in PAGES.iter().copied().enumerate() {
-        let on = pg == page;
+    // (a category with no sub-page ready yet is not listed: the pages are moved into their places one by one)
+    for (i, (cat, icon, label)) in nav::CATS.iter().copied().filter(|c| !nav::subs(c.0).is_empty()).enumerate() {
+        let on = cat == at.cat;
         nav = nav.child(
             h_flex()
                 .id(("set-nav", i))
@@ -926,14 +967,13 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                             .min_w_0()
                             .gap_2()
                             .items_center()
-                            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(crate::i18n::t(label)))
-                            .when(experimental(pg), |d| d.child(experimental_pill(p))),
+                            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(crate::i18n::t(label))),
                     )
                 })
                 .on_click({
                     let search = search.clone();
                     move |_, window, cx| {
-                        open_page(pg, cx);
+                        open_place(Place::cat(cat), cx);
                         // (a page picked by hand ends the search)
                         search.update(cx, |s, cx| s.set_value("", window, cx));
                         window.refresh();
@@ -942,11 +982,26 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
         );
     }
     // (Ferry's page on screen shows this PC to everyone while it is: `ferry::page_seen`)
-    if query.is_empty() && page == Page::Ferry {
+    if query.is_empty() && page == Some(Page::Ferry) {
         crate::ferry::page_seen(window.window_handle(), cx);
     }
+    let cat_name = nav::CATS.iter().find(|c| c.0 == at.cat).map(|c| crate::i18n::t(c.2)).unwrap_or_default();
+    let mut path: Option<AnyElement> = None;
     let (title, body): (String, Vec<AnyElement>) = if query.is_empty() {
-        (PAGES.iter().find(|x| x.0 == page).map(|x| page_title(x.0, crate::i18n::t(x.2))).unwrap_or_default(), build_page(page, p, &s, cx))
+        match at.sub {
+            // a category: the cards of its sub-pages
+            None => (cat_name.to_string(), nav::subs(at.cat).into_iter().enumerate().map(|(i, info)| sub_card(p, i, info)).collect()),
+            Some(sub) => {
+                let info = nav::info(sub);
+                // the path on top, when the category has a list to go back to
+                if nav::up(at).is_some() {
+                    path = Some(path_row(p, at.cat, cat_name));
+                }
+                let name = crate::i18n::t(info.name);
+                let title = if experimental_sub(sub) { format!("{name} ({})", t!("deneysel")) } else { name.to_string() };
+                (title, build_sub(sub, p, &s, cx))
+            }
+        }
     } else {
         let found = matching(collect(p, &s, cx), &query);
         let mut rows: Vec<AnyElement> = Vec::new();
@@ -954,8 +1009,8 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
             rows.push(div().py_4().text_sm().text_color(p.text_secondary).child(t!("Eşleşen ayar yok")).into_any_element());
         }
         for (i, f) in found.into_iter().enumerate() {
-            let (pg, key, target) = (f.page, f.expander, f.title.clone());
-            let page_label = PAGES.iter().find(|x| x.0 == pg).map(|x| crate::i18n::t(x.2)).unwrap_or_default();
+            let (sub, key, target) = (f.sub, f.expander, f.title.clone());
+            let page_label = path_text(sub);
             let search = search.clone();
             rows.push(
                 shell(p)
@@ -963,7 +1018,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                     .cursor_pointer()
                     .hover(|s| s.bg(p.pressed))
                     .on_click(move |_, window, cx| {
-                        open_page(pg, cx);
+                        open_place(Place::sub(sub), cx);
                         if let Some(k) = key {
                             ui(cx).open.insert(k);
                         }
@@ -1046,6 +1101,7 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                             .pt_5()
                             .pb_8()
                             .gap_2()
+                            .children(path)
                             .child(div().pb_2().text_xl().font_weight(FontWeight::SEMIBOLD).child(title))
                             .children(body),
                     ),
@@ -1056,6 +1112,55 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
                         .mode(crate::folder_view::scrollbar_mode()),
                 ),
         )
+        .into_any_element()
+}
+
+/// "Dosyalar › Arşivler": where a sub-page is, for a search result.
+fn path_text(sub: Sub) -> String {
+    let info = nav::info(sub);
+    let cat = nav::CATS.iter().find(|c| c.0 == info.cat).map(|c| crate::i18n::t(c.2)).unwrap_or_default();
+    if nav::subs(info.cat).len() > 1 { format!("{cat} › {}", crate::i18n::t(info.name)) } else { cat.to_string() }
+}
+
+/// The path above a sub-page's title: its category's name, a click away from the category's cards.
+fn path_row(p: &Palette, cat: Cat, cat_name: &str) -> AnyElement {
+    h_flex()
+        .id("settings-path")
+        .gap_1()
+        .items_center()
+        .text_sm()
+        .text_color(p.text_secondary)
+        .cursor_pointer()
+        .hover(|s| s.text_color(p.text))
+        .on_click(move |_, window, cx| {
+            open_place(Place::cat(cat), cx);
+            window.refresh();
+        })
+        .child(Icon::new(L::ChevronLeft).size(px(14.)))
+        .child(cat_name.to_string())
+        .into_any_element()
+}
+
+/// A sub-page's card in its category: icon, name, one line on what is in it; a click opens it.
+fn sub_card(p: &Palette, i: usize, info: &'static nav::SubInfo) -> AnyElement {
+    let sub = info.sub;
+    let name = crate::i18n::t(info.name);
+    let title = if experimental_sub(sub) { format!("{name} ({})", t!("deneysel")) } else { name.to_string() };
+    shell(p)
+        .id(("settings-sub", i))
+        .cursor_pointer()
+        .hover(|s| s.bg(p.pressed))
+        .on_click(move |_, window, cx| {
+            open_place(Place::sub(sub), cx);
+            window.refresh();
+        })
+        .child(card_body(
+            p,
+            info.icon,
+            title.into(),
+            Some(crate::i18n::t(info.blurb).into()),
+            Some(Icon::new(L::ChevronRight).size(px(14.)).text_color(p.text_secondary).into_any_element()),
+        ))
         .into_any_element()
 }
 
@@ -5289,18 +5394,19 @@ fn index_exclusions(p: &Palette, s: &Settings) -> AnyElement {
 
 #[cfg(test)]
 mod search_tests {
-    use super::{COLLECT, COLLECT_AT, Found, PAGES, Page, matching};
+    use super::{COLLECT, COLLECT_AT, Found, matching};
+    use crate::settings_nav::{Cat, Sub};
     use crate::settings::Settings;
     use crate::theme::Palette;
 
     #[test]
     fn settings_are_found_by_every_word_of_the_query() {
-        let f = |title: &str, desc: Option<&str>, page: Page| Found { title: title.into(), desc: desc.map(str::to_string), page, expander: None };
+        let f = |title: &str, desc: Option<&str>, sub: Sub| Found { title: title.into(), desc: desc.map(str::to_string), sub, expander: None };
         let all = vec![
-            f("Arşivleri klasör gibi aç", Some("ZIP, 7z ve tar dosyaları"), Page::Files),
-            f("Önizleme paneli", None, Page::Layout),
-            f("Önizleme paneli", None, Page::Layout),
-            f("İlerleme çubuğu", None, Page::Appearance),
+            f("Arşivleri klasör gibi aç", Some("ZIP, 7z ve tar dosyaları"), Sub::FilesArchives),
+            f("Önizleme paneli", None, Sub::FilesPreview),
+            f("Önizleme paneli", None, Sub::FilesPreview),
+            f("İlerleme çubuğu", None, Sub::AppearanceTheme),
         ];
         let titles = |q: &str| matching(all.clone(), q).into_iter().map(|f| f.title).collect::<Vec<_>>();
         assert_eq!(titles("arşiv"), vec!["Arşivleri klasör gibi aç"]);
@@ -5320,7 +5426,7 @@ mod search_tests {
             let entry = Found {
                 title: crate::t!("Kenar çubuğu simge şeridi").into(),
                 desc: Some(crate::t!("Açıkken kenar çubuğu dar bir simge şeridine dönüşür ve üstüne gelince açılır. Kenarını sürükleyerek de değiştirebilirsiniz.").into()),
-                page: Page::Appearance,
+                sub: Sub::AppearanceSidebar,
                 expander: None,
             };
             for q in ["rail", "sidebar", "icon rail"] {
@@ -5333,7 +5439,7 @@ mod search_tests {
     /// Builds the Dock page the way the search does (the builders note their texts) and returns what was noted.
     fn noted_on_the_dock_page(s: &Settings, p: &Palette) -> Vec<Found> {
         COLLECT.with(|c| *c.borrow_mut() = Some(Vec::new()));
-        COLLECT_AT.with(|a| a.set((Page::Dock, None)));
+        COLLECT_AT.with(|a| a.set((Sub::DockGeneral, None)));
         let _ = crate::dock_page::page(p, s, None);
         COLLECT.with(|c| c.borrow_mut().take()).unwrap_or_default()
     }
@@ -5355,8 +5461,7 @@ mod search_tests {
     #[test]
     fn the_dock_page_follows_the_look_page_and_the_search_finds_every_dock_setting_on_it() {
         crate::dock_page::while_turkish(|| {
-            let at = |pg: Page| PAGES.iter().position(|x| x.0 == pg).unwrap();
-            assert_eq!(at(Page::Dock), at(Page::Appearance) + 1, "the Dock page comes right after Görünüm");
+            assert_eq!(crate::settings_nav::cat_of(Sub::DockGeneral), Cat::Shell, "the Dock is in Dock and shell");
             for p in [Palette::light(), Palette::dark()] {
                 // dock off (the dimmed rows) and on (the live ones): the same texts are noted either way
                 for dock_enabled in [false, true] {
@@ -5372,13 +5477,13 @@ mod search_tests {
                     for e in &entries {
                         // searched by its own title, and by a word of its description, it is found and opens the Dock page
                         let hits = matching(noted.clone(), e.title);
-                        assert!(hits.iter().any(|f| f.title == e.title && f.page == Page::Dock), "{} is not found by its title", e.field);
+                        assert!(hits.iter().any(|f| f.title == e.title && f.sub == Sub::DockGeneral), "{} is not found by its title", e.field);
                         if let Some(d) = e.desc {
                             let word = d.split_whitespace().find(|w| w.chars().count() > 6).unwrap_or(d);
                             assert!(matching(noted.clone(), word).iter().any(|f| f.title == e.title), "{} is not found by `{word}`", e.field);
                         }
                     }
-                    assert!(noted.iter().all(|f| f.page == Page::Dock));
+                    assert!(noted.iter().all(|f| f.sub == Sub::DockGeneral));
                 }
             }
         });
@@ -5388,12 +5493,13 @@ mod search_tests {
 #[cfg(test)]
 mod desktop_page_tests {
     use super::{COLLECT, COLLECT_AT, Found, PAGES, Page, experimental, matching, page_title};
+    use crate::settings_nav::{Cat, Sub};
     use crate::settings::Settings;
     use crate::theme::Palette;
 
     fn noted_on_the_desktop_page(s: &Settings, p: &Palette) -> Vec<Found> {
         COLLECT.with(|c| *c.borrow_mut() = Some(Vec::new()));
-        COLLECT_AT.with(|a| a.set((Page::Desktop, None)));
+        COLLECT_AT.with(|a| a.set((Sub::Desktop, None)));
         let _ = crate::desktop_page::page(p, s);
         COLLECT.with(|c| c.borrow_mut().take()).unwrap_or_default()
     }
@@ -5401,8 +5507,7 @@ mod desktop_page_tests {
     #[test]
     fn the_desktop_page_follows_the_dock_page_and_the_search_finds_every_desktop_setting_on_it() {
         crate::dock_page::while_turkish(|| {
-            let at = |pg: Page| PAGES.iter().position(|x| x.0 == pg).unwrap();
-            assert_eq!(at(Page::Desktop), at(Page::Dock) + 1, "the Masaüstü page comes right after Dock");
+            assert_eq!(crate::settings_nav::cat_of(Sub::Desktop), Cat::Shell, "the desktop is in Dock and shell, beside the Dock");
             for p in [Palette::light(), Palette::dark()] {
                 for dock_enabled in [false, true] {
                     let s = Settings { dock_enabled, ..Default::default() };
@@ -5411,7 +5516,7 @@ mod desktop_page_tests {
                     assert_eq!(noted.len(), entries.len(), "one card per entry, none dropped and none twice");
                     for e in &entries {
                         let hits = matching(noted.clone(), e.title);
-                        assert!(hits.iter().any(|f| f.title == e.title && f.page == Page::Desktop), "{} is not found by its title", e.field);
+                        assert!(hits.iter().any(|f| f.title == e.title && f.sub == Sub::Desktop), "{} is not found by its title", e.field);
                     }
                 }
             }

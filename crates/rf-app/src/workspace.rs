@@ -786,7 +786,7 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
     }
     // `rustyfiles --settings=<page>` while rustyfiles runs (the Dock's "Dock settings", its control centre)
     if let Some(page) = msg.strip_prefix(crate::settings_view::OPEN_PAGE_PREFIX) {
-        crate::settings_view::open_page(crate::settings_view::page_from_arg(page.trim()), cx);
+        crate::settings_view::open_place(crate::settings_nav::place_from_arg(page.trim()), cx);
         return show_settings(cx);
     }
     if let Some(file) = msg.strip_prefix(SELECT_HERE_PREFIX) {

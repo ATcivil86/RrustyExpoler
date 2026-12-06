@@ -188,6 +188,12 @@ impl Place {
     }
 }
 
+/// One level up (Back in Settings): a sub-page to its category's list of cards; `None` at the top (a category's list, or the
+/// one sub-page of a category that has no list).
+pub fn up(place: Place) -> Option<Place> {
+    place.sub.filter(|_| subs(place.cat).len() > 1).map(|_| Place::cat(place.cat))
+}
+
 /// The place the old flat page is drawn on while the pages are split (and what a caller that still names a `Page` opens).
 pub fn from_old(page: Page) -> Place {
     Place::sub(match page {
@@ -230,7 +236,8 @@ pub fn place_from_arg(name: &str) -> Place {
         "advanced" => Place::cat(Cat::Advanced),
         "addons" => Place::sub(Sub::Addons),
         "about" => Place::sub(Sub::About),
-        _ => Place::sub(Sub::LookWindow),
+        // a category's own name: its list of cards; anything else is DirectLook's, what the argument was first made for
+        other => CATS.iter().find(|c| arg_of_cat(c.0) == other).map_or(Place::sub(Sub::LookWindow), |c| Place::cat(c.0)),
     }
 }
 
@@ -323,6 +330,15 @@ mod tests {
     }
 
     #[test]
+    fn going_up_from_a_sub_page_lands_on_its_category() {
+        // a category of several sub-pages: from one of them up to the list of cards, and no further
+        assert_eq!(up(Place::sub(Sub::FilesLayout)), Some(Place::cat(Cat::Files)));
+        assert_eq!(up(Place::cat(Cat::Files)), None);
+        // a category of one sub-page has no list of cards: its sub-page is the top
+        assert_eq!(up(Place::sub(Sub::About)), None);
+    }
+
+    #[test]
     fn old_settings_arguments_still_open_the_same_place() {
         // the names `--settings=` took before the categories, and the page each opened then
         for (arg, page) in [
@@ -341,6 +357,9 @@ mod tests {
         assert_eq!(place_from_arg("general"), Place::cat(Cat::General));
         assert_eq!(place_from_arg("appearance"), Place::cat(Cat::Appearance));
         assert_eq!(place_from_arg("advanced"), Place::cat(Cat::Advanced));
+        // a category's own name opens it (its list of cards)
+        assert_eq!(place_from_arg("files"), Place::cat(Cat::Files));
+        assert_eq!(place_from_arg("shell"), Place::cat(Cat::Shell));
         // a sub-page of the old page's category holds what the old page had
         for page in [Page::General, Page::Appearance, Page::Advanced] {
             let old = from_old(page);

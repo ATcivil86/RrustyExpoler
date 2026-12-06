@@ -1349,6 +1349,11 @@ impl FolderView {
     }
 
     pub fn back(&mut self, cx: &mut Context<Self>) {
+        // in Settings a sub-page goes back to its category's cards first (the tab's history has one place for all of Settings)
+        if *self.location() == Location::Settings && crate::settings_view::go_up(cx) {
+            cx.notify();
+            return;
+        }
         let from = self.location().clone();
         self.remember_scroll();
         if self.history.back().is_some() {

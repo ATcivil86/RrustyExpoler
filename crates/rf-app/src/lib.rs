@@ -1109,7 +1109,7 @@ pub fn main() {
         cx.on_keyboard_layout_change(actions::rebind).detach();
         keymap_editor::init(cx);
         if let Some(page) = &settings_arg {
-            settings_view::open_page(settings_view::page_from_arg(page), cx);
+            settings_view::open_place(settings_nav::place_from_arg(page), cx);
         }
         // copies and moves keep a crash-safe journal there (see rf_win::fastcopy)
         if let Some(d) = settings::app_dir() {
