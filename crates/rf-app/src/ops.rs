@@ -1832,8 +1832,8 @@ pub(crate) fn drop_on_program(program: PathBuf, files: Vec<PathBuf>, window: &mu
     let (tx, rx) = futures::channel::oneshot::channel();
     // COM work must not queue behind the shell STA's own modal drag.
     std::thread::spawn(move || {
-        let args = files.iter().map(|p| p.as_os_str().to_owned()).collect();
-        let result = crate::program_launch::launch(program, args, true, None);
+        let args = files.iter().map(|p| crate::program_launch::Arg::Path(p.as_os_str().to_owned())).collect();
+        let result = crate::program_launch::launch(program, args, None);
         let _ = tx.send((files, result));
     });
     cx.spawn(async move |cx| {
