@@ -2739,5 +2739,10 @@
  "ccae2600": "Veličina svake stavke ispod nje; mape kad je poznata",
  "b40390eb": "Vrati posljednju izbrisanu stavku",
  "2ed81140": "Isprazni Koš za smeće",
- "fb33cf15": "Pojavljuje se uz pritisnuti Shift pri desnom kliku ili uz uključeno „Uvijek prikaži sve naredbe u izborniku desnog klika”"
+ "fb33cf15": "Pojavljuje se uz pritisnuti Shift pri desnom kliku ili uz uključeno „Uvijek prikaži sve naredbe u izborniku desnog klika”",
+ "a62108e5": "Pri dnu svakog monitora prikazuju se gumb Start, pretraživanje, aplikacije i sat. Vremenska prognoza ostaje na glavnom monitoru. Na uskim zaslonima polje za pretraživanje postaje gumb, a zvonce se po potrebi skriva.",
+ "359abea7": "Prikaži područje obavijesti na ostalim monitorima",
+ "fca0e321": "Kad je Dock na svim monitorima, na svakom se prikazuju ikone aplikacija u području obavijesti i sistemski gumbi. Skrivene ikone i izbornici otvaraju se na monitoru na kojem kliknete.",
+ "31d52f05": "Smjesti gumb Start i aplikacije na sredinu iste ploče",
+ "7e435719": "Gumb Start prikazuje se prije prve aplikacije u Docku."
 }

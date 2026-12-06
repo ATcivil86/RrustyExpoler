@@ -2739,5 +2739,10 @@
  "ccae2600": "Hvert elements størrelse under det; en mappes, når størrelsen kendes",
  "b40390eb": "Gendan det sidst slettede element",
  "2ed81140": "Tøm papirkurven",
- "fb33cf15": "Vises med Shift holdt nede ved højreklik, eller med \"Vis altid alle kommandoer i højrekliksmenuen\" slået til"
+ "fb33cf15": "Vises med Shift holdt nede ved højreklik, eller med \"Vis altid alle kommandoer i højrekliksmenuen\" slået til",
+ "a62108e5": "Start-knappen, søgefeltet, apps og uret vises nederst på hver skærm. Vejret bliver på hovedskærmen. På smalle skærme bliver søgefeltet til en knap, og klokkeikonet skjules om nødvendigt.",
+ "359abea7": "Vis meddelelsesområdet på andre skærme",
+ "fca0e321": "Når alle skærme har en dock, viser hver dock appenes ikoner i meddelelsesområdet og systemknapperne. Skjulte ikoner og menuer åbnes på den skærm, du klikker på.",
+ "31d52f05": "Centrer Start-knappen og apps i ét panel",
+ "7e435719": "Start-knappen vises før den første app i Dock."
 }

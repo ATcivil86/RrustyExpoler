@@ -2739,5 +2739,10 @@
  "ccae2600": "Rozmiar każdego elementu pod nim; folderu, gdy jest znany",
  "b40390eb": "Przywróć ostatnio usunięty element",
  "2ed81140": "Opróżnij Kosz",
- "fb33cf15": "Pojawia się z wciśniętym Shift przy kliknięciu prawym przyciskiem albo przy włączonym „Zawsze pokazuj wszystkie polecenia w menu kontekstowym”"
+ "fb33cf15": "Pojawia się z wciśniętym Shift przy kliknięciu prawym przyciskiem albo przy włączonym „Zawsze pokazuj wszystkie polecenia w menu kontekstowym”",
+ "a62108e5": "U dołu każdego monitora widać przycisk Start, pole wyszukiwania, aplikacje i zegar. Pogoda pozostaje na monitorze głównym. Na wąskich ekranach pole wyszukiwania zwija się do przycisku, a dzwonek znika, gdy brakuje miejsca.",
+ "359abea7": "Pokaż obszar powiadomień na pozostałych monitorach",
+ "fca0e321": "Gdy Dock jest widoczny na wszystkich monitorach, na każdym z nich pojawiają się ikony aplikacji w obszarze powiadomień i przyciski systemowe. Ukryte ikony i menu otwierają się na monitorze, na którym klikniesz.",
+ "31d52f05": "Wyśrodkuj przycisk Start i aplikacje na jednym panelu",
+ "7e435719": "Przycisk Start pojawia się przed pierwszą aplikacją w Docku."
 }

@@ -100,7 +100,7 @@ pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Args, String> 
             "--test-explorer" => a.test_explorer = Some(PathBuf::from(value("--test-explorer")?)),
             "--state-dir" => a.state_dir = Some(PathBuf::from(value("--state-dir")?)),
             "--host" => a.host = Some(PathBuf::from(value("--host")?)),
-            "--ready-event" => ready = Some(value("--ready-event")?.to_string_lossy().into_owned()),
+            "--ready-event" | "--opacity-ready-event" => ready = Some(value(&s)?.to_string_lossy().into_owned()),
             "--done-event" => done = Some(value("--done-event")?.to_string_lossy().into_owned()),
             "--simulate" => {
                 let v = value("--simulate")?;

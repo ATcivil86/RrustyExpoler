@@ -2739,5 +2739,10 @@
  "ccae2600": "Varje objekts storlek under det; en mapps när storleken är känd",
  "b40390eb": "Återställ det senast borttagna objektet",
  "2ed81140": "Töm papperskorgen",
- "fb33cf15": "Visas med Skift nedtryckt vid högerklick, eller med ”Visa alltid alla kommandon i högerklicksmenyn” på"
+ "fb33cf15": "Visas med Skift nedtryckt vid högerklick, eller med ”Visa alltid alla kommandon i högerklicksmenyn” på",
+ "a62108e5": "Start-knappen, sökfältet, apparna och klockan visas längst ned på varje skärm. Vädret visas fortfarande på huvudskärmen. På smala skärmar blir sökfältet en knapp och aviseringsklockan döljs vid behov.",
+ "359abea7": "Visa meddelandefältet på andra skärmar",
+ "fca0e321": "När Dock visas på alla skärmar syns apparnas systemfältsikoner och systemknapparna på varje skärm. Dolda ikoner och menyer öppnas på den skärm där du klickar.",
+ "31d52f05": "Centrera Start-knappen och apparna på en gemensam panel",
+ "7e435719": "Startknappen visas före den första appen i Dock."
 }

@@ -2739,5 +2739,10 @@
  "ccae2600": "Katra vienuma lielums zem tā; mapei, ja lielums zināms",
  "b40390eb": "Atjaunot pēdējo izdzēsto vienumu",
  "2ed81140": "Iztukšot atkritni",
- "fb33cf15": "Parādās, ja, noklikšķinot ar labo pogu, tiek turēts Shift, vai ja ieslēgts “Konteksta izvēlnē vienmēr rādīt visas komandas”"
+ "fb33cf15": "Parādās, ja, noklikšķinot ar labo pogu, tiek turēts Shift, vai ja ieslēgts “Konteksta izvēlnē vienmēr rādīt visas komandas”",
+ "a62108e5": "Rādīt Sākuma pogu, meklēšanas lauku, lietotnes un pulksteni katra monitora apakšā. Laikapstākļi paliek galvenajā monitorā. Šauros ekrānos meklēšanas lauku aizstāj poga, un, ja trūkst vietas, zvans tiek paslēpts.",
+ "359abea7": "Rādīt paziņojumu apgabalu pārējos monitoros",
+ "fca0e321": "Ja Dock tiek rādīts visos monitoros, katrā no tiem redzamas lietotņu ikonas paziņojumu apgabalā un sistēmas pogas. Slēptās ikonas un izvēlnes atveras tajā monitorā, kurā noklikšķināt.",
+ "31d52f05": "Centrēt Sākuma pogu un lietotnes vienā panelī",
+ "7e435719": "Sākuma poga tiek rādīta pirms pirmās lietotnes Dock joslā."
 }

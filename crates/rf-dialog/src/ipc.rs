@@ -11,14 +11,17 @@ use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FL
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW, GetModuleHandleExW};
 use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT};
-use windows::Win32::System::Threading::{CreateEventW, GetCurrentProcessId};
+use windows::Win32::System::Threading::{CreateEventW, GetCurrentProcessId, ResetEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, ASFW_ANY, DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT,
     TranslateMessage, WM_QUIT,
 };
 use windows::core::{HSTRING, PCWSTR};
 
-use crate::proto::{Request, Response};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use crate::proto::{PickerReply, Request, Response, SelectionCommit, SelectionConfirmation};
 
 /// How long rustyfiles may take to pick up the request (a cold start is well under a second).
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -104,6 +107,7 @@ fn abandon(pipe: HANDLE, ov: &OVERLAPPED) {
 fn io(pipe: HANDLE, event: HANDLE, buf: &mut [u8], write: bool) -> bool {
     let mut done = 0usize;
     while done < buf.len() {
+        let _ = unsafe { ResetEvent(event) };
         let mut ov = OVERLAPPED { hEvent: event, ..Default::default() };
         let mut n = 0u32;
         let r = unsafe {
@@ -133,6 +137,29 @@ fn io(pipe: HANDLE, event: HANDLE, buf: &mut [u8], write: bool) -> bool {
         done += n as usize;
     }
     true
+}
+
+fn send_message<T: Serialize>(pipe: HANDLE, event: HANDLE, message: &T) -> bool {
+    let Ok(mut body) = serde_json::to_vec(message) else { return false };
+    let Ok(length) = u32::try_from(body.len()) else { return false };
+    let mut header = length.to_le_bytes();
+    io(pipe, event, &mut header, true) && io(pipe, event, &mut body, true)
+}
+
+fn receive_message<T: DeserializeOwned>(pipe: HANDLE, event: HANDLE) -> Option<T> {
+    let mut header = [0u8; 4];
+    if !io(pipe, event, &mut header, false) {
+        return None;
+    }
+    let length = u32::from_le_bytes(header) as usize;
+    if length > 16 << 20 {
+        return None;
+    }
+    let mut body = vec![0u8; length];
+    if !io(pipe, event, &mut body, false) {
+        return None;
+    }
+    serde_json::from_slice(&body).ok()
 }
 
 /// 128 bits no other program can guess, for the pipe's name (a private security report: a name of the app's process id and a counter
@@ -167,7 +194,7 @@ fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
 
 /// Asks rustyfiles. `None`: it couldn't be reached or broke off (the caller shows Windows'
 /// own dialog instead).
-pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
+pub fn pick(req: &Request, owner: HWND, mut confirm_offer: impl FnMut(&Response, bool) -> Option<bool>) -> Option<Response> {
     static N: AtomicU32 = AtomicU32::new(0);
     let name = format!(r"\\.\pipe\rustyfiles-pick-{}-{}-{}", unsafe { GetCurrentProcessId() }, N.fetch_add(1, Ordering::Relaxed), unguessable());
     // next to the DLL (a dev build), or where the sidecar file says (the registered copy)
@@ -228,21 +255,31 @@ pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
                 return None;
             }
         }
-        let mut out = Vec::new();
-        crate::proto::write_msg(&mut out, req).ok()?;
-        if !io(pipe.0, event.0, &mut out, true) {
+        if !send_message(pipe.0, event.0, req) {
             return None;
         }
-        let mut len = [0u8; 4];
-        if !io(pipe.0, event.0, &mut len, false) {
-            crate::log("pick: the answer didn't arrive (pipe closed)");
-            return None;
+        loop {
+            let reply: PickerReply = receive_message(pipe.0, event.0)?;
+            let response = reply.response;
+            if !response.ok || response.windows {
+                return Some(response);
+            }
+            let accepted = confirm_offer(&response, reply.requires_confirmation)?;
+            if !reply.requires_confirmation {
+                return accepted.then_some(response);
+            }
+            let confirmation = SelectionConfirmation { accepted };
+            if !send_message(pipe.0, event.0, &confirmation) {
+                return None;
+            }
+            if !accepted {
+                continue;
+            }
+            let commit: SelectionCommit = receive_message(pipe.0, event.0)?;
+            if commit.committed {
+                return Some(response);
+            }
+            return Some(Response { ok: false, paths: Vec::new(), filter_index: response.filter_index, windows: false });
         }
-        let mut body = vec![0u8; u32::from_le_bytes(len).min(16 << 20) as usize];
-        crate::log(&format!("pick: answer of {} bytes", body.len()));
-        if !io(pipe.0, event.0, &mut body, false) {
-            return None;
-        }
-        serde_json::from_slice(&body).ok()
     }
 }

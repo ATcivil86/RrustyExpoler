@@ -2739,5 +2739,10 @@
  "ccae2600": "Minden elem mérete alatta; mappáé, ha ismert",
  "b40390eb": "Az utoljára törölt elem visszaállítása",
  "2ed81140": "A Lomtár ürítése",
- "fb33cf15": "Jobb kattintáskor lenyomott Shifttel jelenik meg, vagy ha be van kapcsolva a „Mindig minden parancs a helyi menüben”"
+ "fb33cf15": "Jobb kattintáskor lenyomott Shifttel jelenik meg, vagy ha be van kapcsolva a „Mindig minden parancs a helyi menüben”",
+ "a62108e5": "Minden monitor alján megjelenik a Start gomb, a keresőmező, az alkalmazások és az óra. Az időjárás a fő monitoron marad. Keskeny képernyőn a keresőmező gombbá zsugorodik, és ha kevés a hely, a csengő eltűnik.",
+ "359abea7": "Az értesítési terület megjelenítése a többi monitoron",
+ "fca0e321": "Ha a Dock minden monitoron látható, mindegyiken megjelennek az alkalmazások tálcaikonjai és a rendszergombok. A rejtett ikonok és a menük azon a monitoron nyílnak meg, amelyiken kattint.",
+ "31d52f05": "A Start gomb és az alkalmazások középre igazítása egy közös panelen",
+ "7e435719": "A Start gomb a Dock első alkalmazása előtt jelenik meg."
 }

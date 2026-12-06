@@ -17,7 +17,7 @@ pub const EXPLORER_PID: u32 = 8800;
 pub const EXPLORER_START: u64 = 133_699_000_000_000_001;
 
 pub fn window(handle: isize, class: &str, rect: [i32; 4]) -> LiveWindow {
-    LiveWindow { handle, class: class.into(), pid: EXPLORER_PID, start: EXPLORER_START, explorer: true, visible: true, rect }
+    LiveWindow { handle, class: class.into(), pid: EXPLORER_PID, start: EXPLORER_START, explorer: true, visible: true, legacy_opacity: None, rect }
 }
 
 /// This machine's shape: a 2560 x 1440 primary monitor with the taskbar on the bottom edge, and a portrait monitor to its left
@@ -35,7 +35,11 @@ pub fn set_visible(d: &Desktop, t: &Target, visible: bool) -> Result<(), String>
     let mut d = d.borrow_mut();
     match d.iter_mut().find(|w| w.handle == t.handle) {
         Some(w) if w.class == t.class && w.pid == t.pid => {
-            w.visible = visible;
+            if visible && t.opacity.is_some() {
+                w.legacy_opacity = None;
+            } else {
+                w.visible = visible;
+            }
             Ok(())
         }
         Some(_) => Err("not the same window any more".into()),
@@ -233,7 +237,7 @@ impl HideWorld for FakeWorld {
             let _ = set_visible(&self.desktop, &t, true);
         }
         let d = self.desktop.borrow();
-        targets.iter().filter(|t| d.iter().any(|w| w.handle == t.handle && !w.visible)).count()
+        targets.iter().filter(|t| d.iter().any(|w| w.handle == t.handle && (w.legacy_opacity.is_some() || (t.opacity.is_none() && !w.visible)))).count()
     }
     fn wait_hidden(&mut self, targets: &[Target]) -> Vec<Target> {
         self.calls.push("wait_hidden".into());

@@ -34,7 +34,7 @@ fn all(sub: &str) -> Vec<PathBuf> {
     v
 }
 
-const WINDOW_CHANGING: &[&str] = &["SetWindowPos", "ShowWindow", "SendMessage", "PostMessage", "SendNotifyMessage", "SetWindowLong", "MoveWindow", "DestroyWindow", "CloseWindow", "EndTask"];
+const WINDOW_CHANGING: &[&str] = &["SetWindowPos", "ShowWindow", "SendMessage", "PostMessage", "SendNotifyMessage", "SetWindowLong", "SetLayeredWindowAttributes", "RemovePropW", "SetPropW", "MoveWindow", "DestroyWindow", "CloseWindow", "EndTask"];
 
 #[test]
 fn only_tbwin_changes_a_window_and_only_once_in_one_place() {
@@ -53,8 +53,10 @@ fn only_tbwin_changes_a_window_and_only_once_in_one_place() {
     }
     let tb = code_of(&root().join("src/win/tbwin.rs"));
     assert_eq!(tb.matches("SetWindowPos(").count(), 1, "one call, in one place");
+    assert_eq!(tb.matches("SetWindowLongW(").count(), 1);
+    assert_eq!(tb.matches("SetLayeredWindowAttributes(").count(), 1);
     assert!(tb.contains("SWP_ASYNCWINDOWPOS") && tb.contains("SWP_NOZORDER") && tb.contains("SWP_NOACTIVATE"));
-    for bad in ["ShowWindow", "SendMessage", "PostMessage", "ABM_", "SHAppBarMessage", "SystemParametersInfo", "Reg", "SetWindowLong", "MoveWindow"] {
+    for bad in ["ShowWindow", "SendMessage", "PostMessage", "ABM_", "SHAppBarMessage", "SystemParametersInfo", "Reg", "SetPropW", "MoveWindow"] {
         assert!(!tb.contains(bad), "tbwin.rs mentions {bad}");
     }
 }

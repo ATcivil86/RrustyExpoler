@@ -16589,5 +16589,35 @@
   "key": "Shift basılıyken sağ tıklayınca gelir, ya da \"Sağ tık menüsünde her zaman tüm komutlar\" açıkken",
   "tr": "Shift basılıyken sağ tıklayınca gelir, ya da \"Sağ tık menüsünde her zaman tüm komutlar\" açıkken",
   "en": "Comes with Shift held while right-clicking, or with \"Always show every command in the right-click menu\" on"
+ },
+ {
+  "id": "a62108e5",
+  "key": "Her ekranın altında Başlat, arama, uygulamalar ve saat görünür. Hava durumu ana ekranda kalır. Dar ekranlarda arama düğmeye dönüşür, gerekirse zil gizlenir.",
+  "tr": "Her ekranın altında Başlat, arama, uygulamalar ve saat görünür. Hava durumu ana ekranda kalır. Dar ekranlarda arama düğmeye dönüşür, gerekirse zil gizlenir.",
+  "en": "Show Start, search, apps and a clock at the bottom of each monitor. Weather stays on the main monitor. On narrow screens, search collapses to a button and the bell hides if needed."
+ },
+ {
+  "id": "359abea7",
+  "key": "Bildirim alanını diğer ekranlarda göster",
+  "tr": "Bildirim alanını diğer ekranlarda göster",
+  "en": "Show the notification area on other monitors"
+ },
+ {
+  "id": "fca0e321",
+  "key": "Dock her ekrandayken uygulama simgeleri ve sistem düğmeleri her ekranda görünür. Gizli simgeler ve menüler tıkladığınız ekranda açılır.",
+  "tr": "Dock her ekrandayken uygulama simgeleri ve sistem düğmeleri her ekranda görünür. Gizli simgeler ve menüler tıkladığınız ekranda açılır.",
+  "en": "When the Dock is on every monitor, show app tray icons and system buttons on each one. Hidden icons and menus open on the monitor you click."
+ },
+ {
+  "id": "31d52f05",
+  "key": "Başlat düğmesini ve uygulamaları ortala",
+  "tr": "Başlat düğmesini ve uygulamaları ortala",
+  "en": "Center Start and apps on one panel"
+ },
+ {
+  "id": "7e435719",
+  "key": "Başlat düğmesi Dock'taki ilk uygulamadan önce görünür.",
+  "tr": "Başlat düğmesi Dock'taki ilk uygulamadan önce görünür.",
+  "en": "The Start button appears before the first app in the Dock."
  }
 ]

@@ -2739,5 +2739,10 @@
  "ccae2600": "Dimensiunea fiecărui element sub el; a unui folder când este cunoscută",
  "b40390eb": "Restaurează ultimul element șters",
  "2ed81140": "Golește Coșul de reciclare",
- "fb33cf15": "Apare cu Shift apăsat la clic dreapta sau cu „Afișează mereu toate comenzile în meniul contextual” activat"
+ "fb33cf15": "Apare cu Shift apăsat la clic dreapta sau cu „Afișează mereu toate comenzile în meniul contextual” activat",
+ "a62108e5": "În partea de jos a fiecărui monitor apar butonul Start, câmpul de căutare, aplicațiile și ceasul. Vremea rămâne pe monitorul principal. Pe ecranele înguste, câmpul de căutare se restrânge la un buton, iar clopoțelul dispare dacă este nevoie.",
+ "359abea7": "Afișarea zonei de notificare pe celelalte monitoare",
+ "fca0e321": "Când Dock-ul este afișat pe toate monitoarele, pe fiecare apar pictogramele aplicațiilor din zona de notificare și butoanele de sistem. Pictogramele ascunse și meniurile se deschid pe monitorul pe care faceți clic.",
+ "31d52f05": "Centrarea butonului Start și a aplicațiilor pe același panou",
+ "7e435719": "Butonul Start apare înaintea primei aplicații din Dock."
 }

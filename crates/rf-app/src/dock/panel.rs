@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::*;
 use rf_win::dock::grow::Corner;
 use rf_win::dock::grow_panels;
-use rf_win::dock::layout::Rect;
+use rf_win::dock::layout::{DockEdge, Rect};
 use rf_win::dock::panel::{self as geo, CloseCause, PanelId, Side};
 
 use super::backdrop::IslandGlass;
@@ -55,11 +55,11 @@ pub use more::{CALENDAR, NOTIFICATIONS, init_extra, toggle_calendar_on, toggle_n
 // The overflow panel of the tray strip (its slot and hooks are in `tray_panel.rs`, a child module for the same reason).
 #[path = "tray_panel.rs"]
 mod tray_panel;
-pub use tray_panel::{OVERFLOW, overflow_rect, toggle_overflow, toggle_overflow_from_keyboard};
+pub use tray_panel::{OVERFLOW, overflow_monitor, overflow_rect, toggle_overflow_from_keyboard_on, toggle_overflow_on};
 // The safe-removal panel (its slot and hooks are in `eject_panel.rs`, a child module for the same reason).
 #[path = "eject_panel.rs"]
 mod eject_panel;
-pub use eject_panel::{EJECT, toggle_eject};
+pub use eject_panel::{EJECT, toggle_eject_on};
 
 /// The Start panel's size when the screen has the room, logical px (642 x 720; `StartHooks::size` shortens it to the room above the
 /// island).
@@ -106,6 +106,16 @@ struct Slot {
     /// The island's glass: its tone (dark or light) is the panel's.
     island: Rc<RefCell<IslandGlass>>,
     hooks: Rc<dyn Hooks>,
+}
+
+impl Slot {
+    fn source_kind(&self, cx: &App) -> Kind {
+        if self.id == PanelId::START { start_island(cx) } else { self.kind }
+    }
+}
+
+fn start_island(cx: &App) -> Kind {
+    if host::center_start(cx) { Kind::Middle } else { Kind::Left }
 }
 
 struct PanelHost {
@@ -232,7 +242,7 @@ impl Hooks for StartHooks {
         // 720 where the room above the island allows it, else all of that room (the window is placed from this; `geo::place` also
         // keeps it inside the work area)
         let room = host::monitor_work(cx)
-            .zip(host::visible_glass_rect(Kind::Left, cx))
+            .zip(host::visible_glass_rect(start_island(cx), cx))
             .map(|((scale, work), glass)| if host::vertical(cx) { work.height() as f32 / scale } else { rf_win::dock::startpage::room_above(glass.top, work.top, scale, geo::GAP) });
         (START_SIZE.0, room.map_or(START_SIZE.1, rf_win::dock::startpage::panel_height))
     }
@@ -267,14 +277,15 @@ pub fn init(island: Rc<RefCell<IslandGlass>>, left: Entity<LeftIsland>, _display
 }
 
 /// Makes the Start panel's window, hidden, and its slot. True when it exists afterwards (made now or before).
-fn create_start(cx: &mut App) -> bool {
+fn create_start(mon: MonId, cx: &mut App) -> bool {
     if panel(cx).is_some_and(|p| p.slot(PanelId::START).is_some()) {
         return true;
     }
-    let Some((scale, _)) = host::monitor_work(cx) else { return false };
-    let Some(near) = host::visible_glass_rect(Kind::Left, cx) else { return false };
-    let Some(island) = panel(cx).and_then(|p| p.left_island.clone()) else { return false };
-    let display = cx.primary_display().map(|d| d.id());
+    let Some((scale, _)) = host::monitor_work_on(mon, cx) else { return false };
+    let kind = start_island(cx);
+    let Some(near) = host::visible_glass_rect_on(mon, kind, cx) else { return false };
+    let Some(island) = host::island_glass(kind, cx).or_else(|| panel(cx).and_then(|p| p.left_island.clone())) else { return false };
+    let display = host::right_display_on(mon, cx);
     let isl = island.clone();
     let Some(handle) = open_hidden(START_SIZE, display, near, scale, move |window, cx| StartView::new(isl, window, cx), cx) else { return false };
     let Ok(hwnd) = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)) else { return false };
@@ -282,7 +293,7 @@ fn create_start(cx: &mut App) -> bool {
     let window = handle.window_id();
     let p = host_global(cx);
     p.start = Some(view);
-    p.slots.push(Slot { id: PanelId::START, kind: Kind::Left, side: Side::Left, hwnd, window, island, hooks: Rc::new(StartHooks { handle }) });
+    p.slots.push(Slot { id: PanelId::START, kind, side: Side::Left, hwnd, window, island, hooks: Rc::new(StartHooks { handle }) });
     true
 }
 
@@ -358,6 +369,10 @@ fn panel(cx: &App) -> Option<&PanelHost> {
 /// it: every panel is a side island's, see `thin::open_anything`.)
 pub fn is_open(cx: &App) -> bool {
     panel(cx).is_some_and(|p| p.open.is_some() || p.after.is_some())
+}
+
+pub(super) fn is_start_open_on(mon: MonId, cx: &App) -> bool {
+    panel(cx).is_some_and(|panels| panels.open == Some(PanelId::START)) && host::active(cx) == mon
 }
 
 /// The Start panel's view (the file answers from the main app are handed to it).
@@ -451,7 +466,7 @@ pub fn toggle_control_centre_on(mon: MonId, cx: &mut App) {
 /// opens the list where it is (it is not closed, as the left click on the symbol would); a closed one is opened.
 pub fn show_output_devices_on(mon: MonId, cx: &mut App) {
     super::control_centre::ask_devices(cx);
-    if !panel(cx).is_some_and(|p| p.open == Some(PanelId::CONTROL_CENTRE)) {
+    if host::active(cx) != mon || !panel(cx).is_some_and(|p| p.open == Some(PanelId::CONTROL_CENTRE)) {
         more::toggle_made(PanelId::CONTROL_CENTRE, mon, cx);
     }
 }
@@ -515,9 +530,50 @@ fn open_waiting(cx: &mut App) {
     }
 }
 
+pub(super) fn grown_content(id: PanelId, window: Rect, panel: Rect, side: Side) -> Rect {
+    if side == Side::Right && id != OVERFLOW {
+        grow_panels::content_rect_full_width(window, panel)
+    } else {
+        grow_panels::content_rect_in(window, panel, Corner::from(side), id != OVERFLOW)
+    }
+}
+
 /// Where a panel's own content stands: inside the grown glass when it grows, else it is the window.
-fn content_of(id: PanelId, grown: Option<Rect>, panel_rect: Rect, side: Side) -> Rect {
-    grown.map_or(panel_rect, |g| grow_panels::content_rect_in(g, panel_rect, Corner::from(side), id != OVERFLOW))
+struct PanelAnchor {
+    glass: Rect,
+    scale: f32,
+    work: Rect,
+    side: Side,
+    edge: DockEdge,
+    centered: Option<Rect>,
+}
+
+impl PanelAnchor {
+    fn active(id: PanelId, kind: Kind, side: Side, cx: &App) -> Option<Self> {
+        let mon = host::active(cx);
+        let glass = host::visible_glass_rect_on(mon, kind, cx)?;
+        let edge = host::dock_edge(cx);
+        if id == PanelId::START && kind == Kind::Middle {
+            let (_, monitor) = host::dock_monitors(cx).into_iter().find(|(id, _)| *id == mon)?;
+            return Some(Self { glass, scale: monitor.scale(), work: monitor.work, side, edge, centered: Some(monitor.rect) });
+        }
+        let (scale, work) = host::monitor_work_on(mon, cx)?;
+        Some(Self { glass, scale, work, side, edge, centered: None })
+    }
+
+    fn place(&self, size: (f32, f32)) -> Rect {
+        match self.centered {
+            Some(monitor) => geo::place_centered_start_on_edge(self.glass, size, self.scale, monitor, self.work, self.edge),
+            None => geo::place_on_edge(self.glass, size, self.scale, self.side, self.work, self.edge),
+        }
+    }
+
+    fn content(&self, id: PanelId, grown: Option<Rect>, panel: Rect) -> Rect {
+        match (self.centered, grown) {
+            (None, Some(window)) => grown_content(id, window, panel, self.side),
+            _ => panel,
+        }
+    }
 }
 
 /// Whether the open panel is dark: the tone of the island it sits above at this moment decides (the island follows what is behind its
@@ -539,31 +595,31 @@ fn open_panel(id: PanelId, cx: &mut App) {
         }
         host::peek_over_fullscreen(cx);
     }
-    let Some((scale, work)) = host::monitor_work(cx) else { return };
     let Some(p) = cx.try_global::<PanelHost>() else { return };
     let Some(slot) = p.slot(id) else { return };
-    let (kind, side, hwnd, hooks) = (slot.kind, slot.side, slot.hwnd, slot.hooks.clone());
+    let (kind, side, hwnd, hooks) = (slot.source_kind(cx), slot.side, slot.hwnd, slot.hooks.clone());
     // the tone is the glass of the island of the active monitor (the panel's own slot remembers the home dock's)
     let island = host::island_glass(kind, cx).unwrap_or_else(|| slot.island.clone());
     let other = p.open.filter(|o| *o != id);
-    let Some(glass) = host::visible_glass_rect(kind, cx) else { return };
+    let Some(anchor) = PanelAnchor::active(id, kind, side, cx) else { return };
+    let (glass, scale) = (anchor.glass, anchor.scale);
     let dark = dark_now(&island);
     // A panel that grows out of its island (with the setting on) has a window as big as the grown glass; see grow_host.rs.
     let size = hooks.size(cx);
-    let panel_rect = geo::place_on_edge(glass, size, scale, side, work, host::dock_edge(cx));
+    let panel_rect = anchor.place(size);
     // (not where the grown glass would lie under another island: that screen opens the panel the ordinary way, see `grow_host::fits`)
     let grow_cfg = grow_host::config(id, kind, cx).filter(|_| !host::vertical(cx)).filter(|cfg| grow_host::fits(*cfg, glass, panel_rect, scale, cx));
     // (a panel that grows gives up its own bottom row, the island's row is its bottom row: placed with the smaller height)
-    let panel_rect = grow_cfg.map_or(panel_rect, |cfg| geo::place_on_edge(glass, grow_host::panel_size(cfg, size), scale, side, work, host::dock_edge(cx)));
+    let panel_rect = grow_cfg.map_or(panel_rect, |cfg| anchor.place(grow_host::panel_size(cfg, size)));
     // pressed again while the panel shrinks back into its island: the motion turns round and the panel keeps what it shows
-    let reversal = grow_cfg.is_some() && grow_host::is_closing(id, cx);
+    let reversal = grow_cfg.is_some() && grow_cfg == grow_host::cfg_of(id, cx) && grow_host::is_closing_on(id, host::active(cx), cx);
     let grown = grow_cfg.and_then(|cfg| grow_host::prepare(grow_host::Prep { id, cfg, side, island_glass: glass, panel: panel_rect, hwnd, island: island.clone(), dark, scale }, cx));
     // (the setting was switched off while this panel was still shrinking: the growth is over, the window opens as an ordinary one)
-    if grow_cfg.is_none() && grow_host::active_for(id, cx) {
+    if grown.is_none() && grow_host::active_for(id, cx) {
         grow_host::abort(cx);
     }
     let rect = grown.unwrap_or(panel_rect);
-    let content = content_of(id, grown, panel_rect, side);
+    let content = anchor.content(id, grown, panel_rect);
     // another panel is open: it goes at once (no easing: this one takes its place)
     if let Some(o) = other {
         put_away_now(o, cx);
@@ -605,13 +661,13 @@ fn open_panel(id: PanelId, cx: &mut App) {
     }
     // the rectangle again: opening may have changed what the panel wants to show (its height)
     let size = hooks.size(cx);
-    let panel_rect = geo::place_on_edge(glass, grow_cfg.map_or(size, |cfg| grow_host::panel_size(cfg, size)), scale, side, work, host::dock_edge(cx));
+    let panel_rect = anchor.place(grow_cfg.map_or(size, |cfg| grow_host::panel_size(cfg, size)));
     let grown = grow_cfg.and_then(|cfg| grow_host::prepare(grow_host::Prep { id, cfg, side, island_glass: glass, panel: panel_rect, hwnd, island: island.clone(), dark, scale }, cx));
     let rect = grown.unwrap_or(panel_rect);
     {
         let p = cx.global_mut::<PanelHost>();
         p.rect = rect;
-        p.content = content_of(id, grown, panel_rect, side);
+        p.content = anchor.content(id, grown, panel_rect);
     }
     // show, bring to the front, then glass (in this order: the engine attaches to a window that is on the screen)
     let h = hooks.clone();
@@ -694,28 +750,28 @@ fn refit(id: PanelId, size: Option<(f32, f32)>, cx: &mut App) {
         return;
     }
     let Some(slot) = p.slot(id) else { return };
-    let (kind, side, hwnd, hooks) = (slot.kind, slot.side, slot.hwnd, slot.hooks.clone());
+    let (kind, side, hwnd, hooks) = (slot.source_kind(cx), slot.side, slot.hwnd, slot.hooks.clone());
     let island = host::island_glass(kind, cx).unwrap_or_else(|| slot.island.clone());
-    let Some((scale, work)) = host::monitor_work(cx) else { return };
-    let Some(glass) = host::visible_glass_rect(kind, cx) else { return };
+    let Some(anchor) = PanelAnchor::active(id, kind, side, cx) else { return };
+    let (glass, scale) = (anchor.glass, anchor.scale);
     let size = size.unwrap_or_else(|| hooks.size(cx));
     let grow_cfg = grow_host::cfg_of(id, cx);
     // The islands may have moved since the panel opened (a pinned or launched app widens the middle island): the grown glass is checked
     // again against them, with the same rule the opening used. One that now lies under another island cannot stay: the panel is put
     // away at once (a deferred close: this can run inside the panel's own update, which must not be re-entered).
     if let Some(cfg) = grow_cfg
-        && !grow_host::fits(cfg, glass, geo::place_on_edge(glass, size, scale, side, work, host::dock_edge(cx)), scale, cx)
+        && ((cfg.stays == rf_win::dock::grow::Stays::Detached) != anchor.centered.is_some() || !grow_host::fits(cfg, glass, anchor.place(size), scale, cx))
     {
         cx.defer(|cx| close(CloseCause::LayoutChanged, cx));
         return;
     }
-    let panel_rect = geo::place_on_edge(glass, grow_cfg.map_or(size, |cfg| grow_host::panel_size(cfg, size)), scale, side, work, host::dock_edge(cx));
+    let panel_rect = anchor.place(grow_cfg.map_or(size, |cfg| grow_host::panel_size(cfg, size)));
     let grown = grow_cfg.and_then(|cfg| {
         let dark = dark_now(&island);
         grow_host::prepare(grow_host::Prep { id, cfg, side, island_glass: glass, panel: panel_rect, hwnd, island, dark, scale }, cx)
     });
     let rect = grown.unwrap_or(panel_rect);
-    let content = content_of(id, grown, panel_rect, side);
+    let content = anchor.content(id, grown, panel_rect);
     let p = cx.global::<PanelHost>();
     if p.rect == rect && p.content == content {
         return;
@@ -780,13 +836,24 @@ fn watch_once(serial: u64, cx: &mut App) -> bool {
     let Some(p) = cx.try_global::<PanelHost>() else { return false };
     let Some(open) = p.open.filter(|_| p.serial == serial) else { return false };
     let Some(slot) = p.slot(open) else { return false };
-    let (hwnd, kind, slot_window) = (slot.hwnd, slot.kind, slot.window);
+    let (hwnd, kind, slot_window) = (slot.hwnd, slot.source_kind(cx), slot.window);
     let (rect, opened_at, been_front, was_down) = (p.rect, p.opened_at, p.been_front, p.mouse_was_down);
     // (a panel that grows is "on" where its glass is now, not where it will be: a click on the desktop above the half-grown glass is outside)
     let rect = grow_host::visible_rect(cx).unwrap_or(rect);
     // (and the island stays above it: the panel's window covers the island's row, and a panel that was activated again is on top)
     grow_host::keep_island_above(cx);
-    let keep = host::visible_glass_rect(kind, cx).unwrap_or_default();
+    let mon = host::active(cx);
+    let joined_start = open == PanelId::START && kind == Kind::Middle;
+    let keep = if joined_start {
+        host::joined_start_button_rect_on(mon, cx).map(|mut icon| {
+            let labels = cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_labels);
+            let unit = host::dock_unit_on(mon, cx).unwrap_or(1.0);
+            icon.bottom += rf_win::dock::layout::px(super::middle::mark_drop(labels), unit);
+            icon
+        })
+    } else {
+        host::visible_glass_rect(kind, cx)
+    }.unwrap_or_default();
     let fg = rf_win::dock::foreground_root();
     let front = fg == hwnd;
     let down = geo::any_button_down();
@@ -803,8 +870,11 @@ fn watch_once(serial: u64, cx: &mut App) -> bool {
     // (the Start corner of its monitor is the open left panel's own button too: closing on its press would open it again on the
     // release, issue 313)
     let at = geo::cursor();
-    let on_start_corner = kind == Kind::Left && at.is_some_and(|(x, y)| rf_win::dock::corners::hit(host::active(cx).0, rf_win::dock::corners::Corner::Start, x, y));
-    let outside = !on_start_corner && at.is_some_and(|c| geo::outside_click(was_down, down, c, rect, keep));
+    let on_start_control = open == PanelId::START && at.is_some_and(|(x, y)| {
+        rf_win::dock::corners::hit(mon.0, rf_win::dock::corners::Corner::Start, x, y)
+            || (joined_start && host::visible_glass_rect_on(mon, Kind::Left, cx).is_some_and(|auxiliary| auxiliary.contains(x, y)))
+    });
+    let outside = !on_start_control && at.is_some_and(|c| geo::outside_click(was_down, down, c, rect, keep));
     {
         let p = cx.global_mut::<PanelHost>();
         p.been_front |= front;
@@ -880,8 +950,11 @@ pub fn close(cause: CloseCause, cx: &mut App) {
     }
     // (the number this close's task keeps: see `CloseSeqs`)
     let mine = host_global(cx).close_seqs.bump(id);
-    if let Some(left) = left {
-        left.update(cx, |l, cx| if id == PanelId::START { l.panel_changed(false, cx) } else { cx.notify() });
+    start_state_changed(id, false, cx);
+    if let Some(left) = left
+        && (id != PanelId::START || start_island(cx) == Kind::Middle)
+    {
+        left.update(cx, |_, cx| cx.notify());
     }
     hooks.on_close(cx);
     let restore = cause.restores_foreground();
@@ -960,8 +1033,14 @@ fn start_state_changed(id: PanelId, open: bool, cx: &mut App) {
     if id != PanelId::START {
         return;
     }
-    let Some(left) = host::left_island_on(host::active(cx), cx).or_else(|| panel(cx).and_then(|p| p.left.clone())) else { return };
-    left.update(cx, |l, cx| l.panel_changed(open, cx));
+    let mon = host::active(cx);
+    if start_island(cx) == Kind::Middle {
+        if let Some(middle) = host::middle_island_on(mon, cx) {
+            cx.defer(move |cx| middle.update(cx, |view, cx| view.start_panel_changed(open, cx)));
+        }
+    } else if let Some(left) = host::left_island_on(mon, cx).or_else(|| panel(cx).and_then(|p| p.left.clone())) {
+        left.update(cx, |view, cx| view.panel_changed(open, cx));
+    }
 }
 
 /// The dock ends: the panels' windows go with it.
@@ -978,6 +1057,28 @@ pub fn shutdown(cx: &mut App) {
     let p = cx.remove_global::<PanelHost>();
     for s in &p.slots {
         s.hooks.remove(cx);
+    }
+}
+
+#[cfg(test)]
+mod expanded_panel_tests {
+    use super::{CALENDAR, EJECT, NOTIFICATIONS, OVERFLOW, PanelId, Rect, Side, grown_content};
+
+    #[test]
+    fn expanded_right_panels_fill_each_monitor_and_tray_overflow_keeps_its_grid() {
+        for (left, glass_width, scale) in [(0, 1116, 2.0_f32), (-700, 680, 1.25_f32)] {
+            let glass = Rect::from_xywh(left, 120, glass_width, 540);
+            for (panel_id, preferred_width) in [(CALENDAR, 340.0), (NOTIFICATIONS, 380.0), (PanelId::CONTROL_CENTRE, 360.0), (EJECT, 300.0)] {
+                let width = (preferred_width * scale).round() as i32;
+                let panel = Rect::from_xywh(glass.right - width, 130, width, 410);
+                assert_eq!(grown_content(panel_id, glass, panel, Side::Right), Rect::from_xywh(left, 130, glass_width, 410));
+            }
+            let overflow_width = (232.0 * scale).round() as i32;
+            let overflow = Rect::from_xywh(glass.right - overflow_width, 130, overflow_width, 180);
+            assert_eq!(grown_content(OVERFLOW, glass, overflow, Side::Right), overflow);
+            let left_panel = Rect::from_xywh(left, 130, overflow_width, 180);
+            assert_eq!(grown_content(PanelId::START, glass, left_panel, Side::Left), left_panel);
+        }
     }
 }
 

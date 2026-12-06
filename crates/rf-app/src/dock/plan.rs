@@ -9,6 +9,7 @@ use rf_win::dock::clock::ClockLines;
 use rf_win::dock::hover::Slot;
 use rf_win::dock::layout::{ICON_REST, MIDDLE_HEIGHT, Rect, SEPARATOR_WIDTH};
 use rf_win::dock::magnify::{self, Frame};
+use rf_win::dock::monitors::Search;
 use rf_win::weather::Condition;
 
 // ---- the left island: [Windows logo] [search field] [weather]
@@ -119,6 +120,29 @@ pub fn search_for(mode: crate::settings::DockSearch, room: rf_win::dock::monitor
 
 /// The search shrunk to a button on a narrow secondary monitor: as big as the logo, with the search picture in it.
 pub const SEARCH_BUTTON: f32 = LOGO;
+pub const LEFT_PIN_GAP: f32 = 4.0;
+
+pub fn joined_left_width(search: Option<Search>, temp: Option<&str>, condition: Option<&str>, pins_n: usize) -> f32 {
+    let search_width = match search {
+        Some(Search::Field) => SEARCH_W,
+        Some(Search::Button) => SEARCH_BUTTON,
+        None => 0.0,
+    };
+    let mut content_width = search_width;
+    if let Some(temp) = temp {
+        if content_width > 0.0 {
+            content_width += WEATHER_GAP;
+        }
+        content_width += weather_width_lines(temp, condition);
+    }
+    if pins_n > 0 {
+        if content_width > 0.0 {
+            content_width += WEATHER_GAP;
+        }
+        content_width += pins_n as f32 * BUTTON + (pins_n - 1) as f32 * LEFT_PIN_GAP;
+    }
+    if content_width == 0.0 { 0.0 } else { 2.0 * SIDE_PAD + content_width }
+}
 
 /// A secondary monitor's left island: the logo and the search (a field, or a button on a narrow monitor), no weather (the weather is
 /// the primary monitor's). Dock units.
@@ -204,7 +228,7 @@ pub fn right_width(lines: &ClockLines) -> f32 {
 /// a gap between two of them and the separator between its gaps after them; with none there is no separator either, and the clock
 /// starts at the padding (or right after the tray strip, which ends with a separator of its own).
 pub fn right_width_for(lines: &ClockLines, buttons: usize) -> f32 {
-    SIDE_PAD + status_block(buttons) + clock_width(lines) + RIGHT_GAP + BUTTON + SIDE_PAD
+    clock_and_bell_width(clock_width(lines), true) + status_block(buttons)
 }
 
 /// The "Show desktop" strip at the right end of the primary monitor's right island (issue 127): its width, and what it adds to the
@@ -217,9 +241,7 @@ pub fn status_block(buttons: usize) -> f32 {
     if buttons == 0 { 0.0 } else { buttons as f32 * BUTTON + (buttons - 1) as f32 * RIGHT_GAP + RIGHT_SEP_GAP + SEPARATOR_WIDTH + RIGHT_SEP_GAP }
 }
 
-/// A secondary monitor's right island: the clock and, when there is room, the bell. The tray strip, the network and the volume buttons
-/// and the separator after them stay on the primary monitor's. Dock units.
-pub fn right_width_secondary(clock_width: f32, bell: bool) -> f32 {
+pub fn clock_and_bell_width(clock_width: f32, bell: bool) -> f32 {
     SIDE_PAD + clock_width + if bell { RIGHT_GAP + BUTTON } else { 0.0 } + SIDE_PAD
 }
 
@@ -438,10 +460,10 @@ mod tests {
         // the right one: clock and bell, without the two buttons and the separator
         let lines = ClockLines { time: "14:05".into(), date: "12.11.2026".into() };
         let c = clock_width(&lines);
-        assert_eq!(right_width_secondary(c, true), SIDE_PAD + c + RIGHT_GAP + BUTTON + SIDE_PAD);
-        assert_eq!(right_width(&lines) - right_width_secondary(c, true), BUTTON + RIGHT_GAP + BUTTON + RIGHT_SEP_GAP + SEPARATOR_WIDTH + RIGHT_SEP_GAP);
+        assert_eq!(clock_and_bell_width(c, true), SIDE_PAD + c + RIGHT_GAP + BUTTON + SIDE_PAD);
+        assert_eq!(right_width(&lines) - clock_and_bell_width(c, true), BUTTON + RIGHT_GAP + BUTTON + RIGHT_SEP_GAP + SEPARATOR_WIDTH + RIGHT_SEP_GAP);
         // without the bell: the bell and its gap are what goes
-        assert_eq!(right_width_secondary(c, true) - right_width_secondary(c, false), RIGHT_GAP + BUTTON);
+        assert_eq!(clock_and_bell_width(c, true) - clock_and_bell_width(c, false), RIGHT_GAP + BUTTON);
     }
 
     /// The most device px an icon is drawn at with the strongest magnification, at this dock unit.
@@ -840,5 +862,19 @@ mod search_setting_tests {
         assert_eq!(icon - none, LOGO_GAP + SEARCH_BUTTON);
         assert_eq!(left_width_with(None, None, None), SIDE_PAD + LOGO + SIDE_PAD, "the logo alone");
         assert_eq!(left_width_with(Some(Search::Field), Some("12°"), None), SEARCH_LEFT + SEARCH_W + WEATHER_GAP + weather_width_lines("12°", None) + SIDE_PAD);
+    }
+
+    #[test]
+    fn joined_start_leaves_only_enabled_left_content() {
+        use rf_win::dock::monitors::Search;
+        assert_eq!(joined_left_width(None, None, None, 0), 0.0);
+        assert_eq!(joined_left_width(Some(Search::Field), None, None, 0), 2.0 * SIDE_PAD + SEARCH_W);
+        assert_eq!(joined_left_width(Some(Search::Button), None, None, 0), 2.0 * SIDE_PAD + SEARCH_BUTTON);
+        assert_eq!(joined_left_width(None, Some("6°"), None, 0), 2.0 * SIDE_PAD + weather_width_lines("6°", None));
+        assert_eq!(joined_left_width(None, None, None, 2), 2.0 * SIDE_PAD + 2.0 * BUTTON + LEFT_PIN_GAP);
+        assert_eq!(
+            joined_left_width(Some(Search::Field), Some("6°"), Some("Rain"), 1),
+            2.0 * SIDE_PAD + SEARCH_W + WEATHER_GAP + weather_width_lines("6°", Some("Rain")) + WEATHER_GAP + BUTTON
+        );
     }
 }

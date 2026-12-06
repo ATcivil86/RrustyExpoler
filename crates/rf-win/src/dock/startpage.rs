@@ -13,6 +13,7 @@
 //! * THE PANEL'S SIZE. 642 x 720 logical px at most; [`panel_height`] never lets it be taller than the room above the island.
 
 use super::startlist::Move;
+use super::visible_places::VisiblePlace;
 
 // ---------------------------------------------------------------- measures (logical px)
 
@@ -38,7 +39,7 @@ pub const TILE_H: f32 = 94.0;
 pub const TILE_ICON: f32 = 36.0;
 /// A recommended entry.
 pub const REC_ROW_H: f32 = 52.0;
-/// The bottom row (the account, the gear, the power button), without the line above it.
+/// The bottom row (the account, selected system links, the power button), without the line above it.
 pub const FOOTER_H: f32 = 64.0;
 /// The one-line notice ("Başlatılamadı…") between the page and the line above the bottom row, while there is one.
 pub const NOTICE_H: f32 = 28.0;
@@ -115,16 +116,21 @@ pub enum TabStop {
     Field,
     /// The "Tümü" / "Geri" button.
     PageButton,
-    Gear,
+    Place(VisiblePlace),
     Power,
 }
 
 /// The stop Tab (or Shift+Tab with `back`) goes to from `at`. The page button is a stop only while it is on the screen: the result list
 /// and the "loading" text draw none, and a stop on a thing that is not drawn is an invisible dead end. A `at` that is no longer a
 /// stop (the button went away while it had the focus) counts as the field.
-pub fn next_tab_stop(at: TabStop, back: bool, page_button_shown: bool) -> TabStop {
-    let stops: &[TabStop] = if page_button_shown { &[TabStop::Field, TabStop::PageButton, TabStop::Gear, TabStop::Power] } else { &[TabStop::Field, TabStop::Gear, TabStop::Power] };
-    let i = stops.iter().position(|s| *s == at).unwrap_or(0);
+pub fn next_tab_stop(at: TabStop, back: bool, page_button_shown: bool, visible_places: &[VisiblePlace]) -> TabStop {
+    let mut stops = vec![TabStop::Field];
+    if page_button_shown {
+        stops.push(TabStop::PageButton);
+    }
+    stops.extend(visible_places.iter().copied().map(TabStop::Place));
+    stops.push(TabStop::Power);
+    let i = stops.iter().position(|stop| *stop == at).unwrap_or(0);
     stops[if back { (i + stops.len() - 1) % stops.len() } else { (i + 1) % stops.len() }]
 }
 
@@ -608,20 +614,32 @@ mod tests {
     }
 
     #[test]
-    fn tab_skips_the_page_button_when_it_is_not_drawn() {
+    fn tab_follows_the_selected_places_in_order_and_skips_a_missing_page_button() {
         use TabStop::*;
-        // drawn: field, button, gear, power, round again
-        assert_eq!(next_tab_stop(Field, false, true), PageButton);
-        assert_eq!(next_tab_stop(PageButton, false, true), Gear);
-        assert_eq!(next_tab_stop(Power, false, true), Field);
-        assert_eq!(next_tab_stop(Field, true, true), Power);
-        // not drawn (results, loading): the field goes straight to the gear and back
-        assert_eq!(next_tab_stop(Field, false, false), Gear);
-        assert_eq!(next_tab_stop(Gear, true, false), Field);
-        assert_eq!(next_tab_stop(Power, false, false), Field);
-        assert_eq!(next_tab_stop(Field, true, false), Power);
-        // the button went away while it had the focus: like the field
-        assert_eq!(next_tab_stop(PageButton, false, false), Gear);
+        let places = [VisiblePlace::Documents, VisiblePlace::Downloads];
+        assert_eq!(next_tab_stop(Field, false, true, &places), PageButton);
+        assert_eq!(next_tab_stop(PageButton, false, true, &places), Place(VisiblePlace::Documents));
+        assert_eq!(next_tab_stop(Place(VisiblePlace::Documents), false, true, &places), Place(VisiblePlace::Downloads));
+        assert_eq!(next_tab_stop(Place(VisiblePlace::Downloads), false, true, &places), Power);
+        assert_eq!(next_tab_stop(Power, false, true, &places), Field);
+        assert_eq!(next_tab_stop(Field, true, true, &places), Power);
+        assert_eq!(next_tab_stop(Field, false, false, &places), Place(VisiblePlace::Documents));
+        assert_eq!(next_tab_stop(Place(VisiblePlace::Documents), true, false, &places), Field);
+        assert_eq!(next_tab_stop(Power, false, false, &places), Field);
+        assert_eq!(next_tab_stop(Field, true, false, &places), Power);
+        assert_eq!(next_tab_stop(PageButton, false, false, &places), Place(VisiblePlace::Documents));
+        assert!(page_button_shown(false, true));
+        assert!(!page_button_shown(true, true), "over the results");
+        assert!(!page_button_shown(false, false), "before the apps came");
+    }
+
+    #[test]
+    fn an_empty_places_list_keeps_only_the_power_button() {
+        use TabStop::*;
+        assert_eq!(next_tab_stop(Field, false, true, &[]), PageButton);
+        assert_eq!(next_tab_stop(PageButton, false, true, &[]), Power);
+        assert_eq!(next_tab_stop(Field, false, false, &[]), Power);
+        assert_eq!(next_tab_stop(Power, false, false, &[]), Field);
         assert!(page_button_shown(false, true));
         assert!(!page_button_shown(true, true), "over the results");
         assert!(!page_button_shown(false, false), "before the apps came");

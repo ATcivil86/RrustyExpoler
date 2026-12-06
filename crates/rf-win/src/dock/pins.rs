@@ -518,6 +518,41 @@ pub fn pinned_from_shortcut(path: &Path, name: &str) -> Option<PinnedApp> {
     Some(pinned_from_link(path, name, &facts, &Fate::Alive))
 }
 
+pub fn complete_pins(disk: &dyn Disk) -> Option<Vec<PinnedApp>> {
+    fn names(dir: &Path) -> Option<Vec<String>> {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+            Err(_) => return None,
+        };
+        let mut links = Vec::new();
+        for entry in entries {
+            let entry = entry.ok()?;
+            let path = entry.path();
+            if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("lnk")) && entry.file_type().ok()?.is_file() {
+                links.push(entry.file_name().to_string_lossy().to_lowercase());
+            }
+        }
+        links.sort();
+        Some(links)
+    }
+    let dir = pin_folder()?;
+    let before = names(&dir)?;
+    let registry_before = checked_favorites()?;
+    let reports = inspect_pins(disk);
+    if names(&dir)? != before || checked_favorites()? != registry_before { return None }
+    if before.iter().any(|name| !reports.iter().any(|pin| pin.file.eq_ignore_ascii_case(name) && pin.facts.is_some())) { return None }
+    Some(reports.into_iter().filter_map(|pin| pin.app).collect())
+}
+
+fn checked_favorites() -> Option<Vec<u8>> {
+    match windows_registry::CURRENT_USER.open(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband").and_then(|key| key.get_value("Favorites")) {
+        Ok(value) => Some(value.to_vec()),
+        Err(error) if matches!(error.code().0 as u32, 0x80070002 | 0x80070003) => Some(Vec::new()),
+        Err(_) => None,
+    }
+}
+
 /// Looks at every pin of the Windows taskbar, in its order, and says what the dock makes of each. Blocks (COM, the shell, the disk).
 pub fn inspect_pins(disk: &dyn Disk) -> Vec<PinReport> {
     let Some(dir) = pin_folder() else { return Vec::new() };

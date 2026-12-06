@@ -2739,5 +2739,10 @@
  "ccae2600": "El tamaño de cada elemento debajo; el de una carpeta cuando se conoce",
  "b40390eb": "Restaurar el último elemento eliminado",
  "2ed81140": "Vaciar la Papelera de reciclaje",
- "fb33cf15": "Aparece al mantener Mayús mientras haces clic derecho, o con \"Mostrar siempre todos los comandos en el menú contextual\" activado"
+ "fb33cf15": "Aparece al mantener Mayús mientras haces clic derecho, o con \"Mostrar siempre todos los comandos en el menú contextual\" activado",
+ "a62108e5": "El botón Inicio, la búsqueda, las aplicaciones y el reloj aparecen en la parte inferior de cada monitor. El clima permanece en el monitor principal. En pantallas estrechas, el campo de búsqueda se convierte en un botón y la campana se oculta si es necesario.",
+ "359abea7": "Mostrar el área de notificaciones en los demás monitores",
+ "fca0e321": "Cuando el Dock está en todos los monitores, los íconos de las aplicaciones en la bandeja y los botones del sistema aparecen en cada uno. Los íconos ocultos y los menús se abren en el monitor donde haga clic.",
+ "31d52f05": "Centrar el botón Inicio y las aplicaciones en un solo panel",
+ "7e435719": "El botón Inicio aparece antes de la primera aplicación del Dock."
 }

@@ -864,8 +864,7 @@ pub struct Settings {
     /// case ("firefox.exe") to the folder. Set and cleared with the pin button of the dialog itself; listed in Settings › Advanced.
     /// A user on Discord, 2026-11-21: "per program default ... Say I use firefox ... open default storage location where i set it".
     pub dialog_folders: std::collections::BTreeMap<String, String>,
-    /// The folder each app's Open / Save window was last finished in (its program name in lower case to the folder): the next one
-    /// starts there unless the app names a folder itself or one is pinned (`dialog_folders`). See `picker::start_folders`.
+    /// Last folders saved by older releases, keyed by executable name. The picker migrates them into the dialog history.
     pub dialog_last_folders: std::collections::BTreeMap<String, String>,
     /// Programs (lower-case names, "myapp.exe") whose Open / Save windows stay Windows' own (issue 371). Added with the dialog's
     /// own button, removed in Settings › Advanced; mirrored to the file the dialog DLL reads (`rf_dialog::proto::windows_apps_path`).
@@ -1283,6 +1282,9 @@ pub struct Settings {
     /// The left and the right island are as tall as the middle one (off: they are lower, as they always were). While the dock is thin
     /// under a maximised window all three are the thin height either way.
     pub dock_side_tall: bool,
+    /// Place Start in the first cell of the app row and centre the group on each monitor. Its logo shares the app hover animation.
+    /// Off by default. This setting applies to all Dock monitors.
+    pub dock_center_start: bool,
     /// The dock hides at the bottom of the screen and comes up when the pointer reaches the edge (off; issue 112). It reserves no
     /// band then: windows use the whole screen.
     pub dock_autohide: bool,
@@ -1324,6 +1326,10 @@ pub struct Settings {
     pub dock_pins_left: bool,
     /// The middle island without the Recycle Bin and Downloads (off; a Discord request, 2026-11-28).
     pub dock_hide_places: bool,
+    /// Individual shortcuts hidden from the app row. A TOML array of `recycle_bin` and/or `downloads`, empty by default.
+    /// Unpinning one shortcut leaves the other available. The separate `dock_hide_places` switch hides both.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dock_hidden_places: Vec<rf_win::dock::Place>,
     /// A line between the pinned apps and the running ones that are not pinned (off; the same request).
     pub dock_running_divider: bool,
     /// The badges programs put on their taskbar buttons (a chat's unread count) are shown on their icons in the dock (off; issue 705).
@@ -1350,6 +1356,9 @@ pub struct Settings {
     pub dock_tray_compact: bool,
     /// The tray icons in two rows at their usual size (off). Issue 34: compact was too small on a wide screen.
     pub dock_tray_two_rows: bool,
+    /// Show notification icons on secondary monitors with a Dock, including access to the overflow. Off by default.
+    /// The primary Dock continues to host the same tray icons.
+    pub dock_secondary_tray: bool,
     /// Turning the mouse wheel over a running app's icon in the dock turns that app's own sound level up or down (on; issue 21).
     pub dock_scroll_volume: bool,
     /// How much the dock's icons grow under the pointer (off / subtle / full).
@@ -1719,6 +1728,7 @@ impl Default for Settings {
             dock_status_order: Vec::new(),
             dock_status_hidden: Vec::new(),
             dock_side_tall: false,
+            dock_center_start: false,
             dock_autohide: false,
             dock_autohide_windows: false,
             dock_autohide_delay: 9,
@@ -1734,6 +1744,7 @@ impl Default for Settings {
             dock_labels: false,
             dock_pins_left: false,
             dock_hide_places: false,
+            dock_hidden_places: Vec::new(),
             dock_running_divider: false,
             dock_app_badges: false,
             dock_lively: false,
@@ -1745,6 +1756,7 @@ impl Default for Settings {
             dock_search_hypersearch: false,
             dock_tray_compact: false,
             dock_tray_two_rows: false,
+            dock_secondary_tray: false,
             dock_scroll_volume: true,
             dock_magnify: DockMagnify::Full,
             dock_hover_previews: true,
@@ -2013,6 +2025,21 @@ const DEFAULT_SIDEBAR_WIDTH: f32 = 232.;
 const DEFAULT_EXPLORER_SIDEBAR_WIDTH: f32 = 366.;
 
 impl Settings {
+
+    pub(crate) fn dock_place_visible(&self, place: rf_win::dock::Place) -> bool {
+        !self.dock_hide_places && !self.dock_hidden_places.contains(&place)
+    }
+
+    pub(crate) fn show_dock_place(&mut self, place: rf_win::dock::Place, show: bool) {
+        if self.dock_place_visible(place) == show { return }
+        if self.dock_hide_places {
+            self.dock_hidden_places = vec![rf_win::dock::Place::RecycleBin, rf_win::dock::Place::Downloads];
+            self.dock_hide_places = false;
+        }
+        self.dock_hidden_places.retain(|hidden| *hidden != place);
+        if !show { self.dock_hidden_places.push(place); }
+    }
+
     /// Keep a user's existing single sidebar width when first enabling the separate Explorer width.
     pub(crate) fn sidebar_width_for_explorer_look(&self) -> f32 {
         self.explorer_sidebar_width.unwrap_or_else(|| {
@@ -2477,6 +2504,16 @@ mod tests {
     }
 
     use super::{Settings, ThemePref};
+
+    #[test]
+    fn centering_start_is_opt_in_for_existing_profiles() {
+        let legacy = Settings::parse_migrated("dock_enabled = true").unwrap();
+        assert!(!legacy.dock_center_start);
+        let centered = Settings::parse_migrated("dock_center_start = true").unwrap();
+        assert!(centered.dock_center_start);
+        let saved = toml::to_string(&centered).unwrap();
+        assert!(Settings::parse_migrated(&saved).unwrap().dock_center_start);
+    }
 
     #[test]
     fn roundtrip_and_defaults() {

@@ -117,27 +117,27 @@ fn has_slot(id: PanelId, cx: &App) -> bool {
 
 /// Makes the window of a panel, hidden. False when it cannot be made now (no monitor yet, the island's glass is not there). Does
 /// nothing, and says true, when the panel is already made.
-fn create(id: PanelId, cx: &mut App) -> bool {
+fn create(id: PanelId, mon: MonId, cx: &mut App) -> bool {
     if has_slot(id, cx) {
         return true;
     }
     if id == PanelId::START {
-        return super::create_start(cx);
+        return super::create_start(mon, cx);
     }
     if id == PanelId::CONTROL_CENTRE {
         return super::create_control_centre(cx);
     }
     if id == super::tray_panel::OVERFLOW {
-        return super::tray_panel::create(cx);
+        return super::tray_panel::create(mon, cx);
     }
     if id == super::eject_panel::EJECT {
-        return super::eject_panel::create(cx);
+        return super::eject_panel::create(mon, cx);
     }
-    let Some((scale, _)) = host::monitor_work(cx) else { return false };
-    let Some(near) = host::visible_glass_rect(Kind::Right, cx) else { return false };
+    let Some((scale, _)) = host::monitor_work_on(mon, cx) else { return false };
+    let Some(near) = host::visible_glass_rect_on(mon, Kind::Right, cx) else { return false };
     // (the tone of the clock's and the bell's panel is the right island's)
-    let Some(island) = panel(cx).and_then(|p| p.right_island.clone()) else { return false };
-    let display = cx.primary_display().map(|d| d.id());
+    let Some(island) = host::right_island_on(mon, cx).map(|right| right.read(cx).island_glass()) else { return false };
+    let display = host::right_display_on(mon, cx);
     if id == CALENDAR {
         let isl = island.clone();
         let Some(handle) = open_hidden(cal_view::size(), display, near, scale, move |window, cx| CalView::new(isl, window, cx), cx) else { return false };
@@ -222,13 +222,11 @@ pub(super) fn toggle_made(id: PanelId, mon: MonId, cx: &mut App) {
         super::toggle(id, mon, cx);
         return;
     }
-    if !MAKING.with(|m| m.borrow_mut().begin(id.0)) {
-        return;
-    }
+    if !MAKING.with(|m| m.borrow_mut().begin(id.0)) { return; }
     // Not made yet: made now, from the message loop and not from this click's update, then opened.
     cx.spawn(async move |cx| {
         cx.update(|cx| {
-            if create(id, cx) {
+            if create(id, mon, cx) {
                 let p = host_global(cx);
                 p.clicked_at = Some(clicked);
                 p.made_for_click = true;

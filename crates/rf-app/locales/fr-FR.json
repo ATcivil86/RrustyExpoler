@@ -2739,5 +2739,10 @@
  "ccae2600": "La taille de chaque élément en dessous ; celle d’un dossier quand elle est connue",
  "b40390eb": "Restaurer le dernier élément supprimé",
  "2ed81140": "Vider la Corbeille",
- "fb33cf15": "Apparaît avec Maj enfoncée lors du clic droit, ou avec « Toujours afficher toutes les commandes dans le menu contextuel » activé"
+ "fb33cf15": "Apparaît avec Maj enfoncée lors du clic droit, ou avec « Toujours afficher toutes les commandes dans le menu contextuel » activé",
+ "a62108e5": "Le bouton Démarrer, la recherche, les applications et l'horloge apparaissent en bas de chaque moniteur. La météo reste sur le moniteur principal. Sur les écrans étroits, le champ de recherche devient un bouton et la cloche disparaît si nécessaire.",
+ "359abea7": "Afficher la zone de notification sur les autres moniteurs",
+ "fca0e321": "Quand le Dock est présent sur chaque moniteur, chacun affiche les boutons système et les icônes des applications dans la zone de notification. Les icônes cachées et les menus s'ouvrent sur le moniteur où vous cliquez.",
+ "31d52f05": "Centrer le bouton Démarrer et les applications sur un même panneau",
+ "7e435719": "Le bouton Démarrer apparaît avant la première application du Dock."
 }

@@ -2739,5 +2739,10 @@
  "ccae2600": "Saiz setiap item di bawahnya; saiz folder apabila diketahui",
  "b40390eb": "Pulihkan item terakhir yang dipadam",
  "2ed81140": "Kosongkan Tong Kitar Semula",
- "fb33cf15": "Muncul apabila Shift ditekan semasa klik kanan, atau apabila \"Sentiasa tunjukkan setiap perintah dalam menu klik kanan\" dihidupkan"
+ "fb33cf15": "Muncul apabila Shift ditekan semasa klik kanan, atau apabila \"Sentiasa tunjukkan setiap perintah dalam menu klik kanan\" dihidupkan",
+ "a62108e5": "Butang Mula, carian, apl dan jam dipaparkan di bahagian bawah setiap monitor. Cuaca kekal pada monitor utama. Pada skrin yang sempit, kotak carian bertukar menjadi butang dan loceng disembunyikan jika perlu.",
+ "359abea7": "Tunjukkan kawasan pemberitahuan pada monitor lain",
+ "fca0e321": "Apabila Dock dipaparkan pada setiap monitor, ikon dulang apl dan butang sistem turut dipaparkan pada setiap monitor. Ikon tersembunyi dan menu dibuka pada monitor yang anda klik.",
+ "31d52f05": "Letakkan butang Mula dan apl di tengah panel yang sama",
+ "7e435719": "Butang Mula muncul sebelum aplikasi pertama dalam Dock."
 }

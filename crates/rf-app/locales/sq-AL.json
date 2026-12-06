@@ -2739,5 +2739,10 @@
  "ccae2600": "Madhësia e çdo elementi poshtë tij; e dosjes kur dihet",
  "b40390eb": "Rikthe elementin e fundit të fshirë",
  "2ed81140": "Zbraz Koshin e riciklimit",
- "fb33cf15": "Shfaqet me Shift të mbajtur gjatë klikimit të djathtë, ose kur është aktiv \"Shfaq gjithmonë çdo komandë në menynë e klikimit të djathtë\""
+ "fb33cf15": "Shfaqet me Shift të mbajtur gjatë klikimit të djathtë, ose kur është aktiv \"Shfaq gjithmonë çdo komandë në menynë e klikimit të djathtë\"",
+ "a62108e5": "Në fund të çdo monitori shfaqen butoni Fillimi, fusha e kërkimit, aplikacionet dhe ora. Moti mbetet në monitorin kryesor. Në ekranet e ngushta, fusha e kërkimit kthehet në buton dhe zilja fshihet nëse nuk ka vend.",
+ "359abea7": "Shfaq zonën e njoftimeve në monitorët e tjerë",
+ "fca0e321": "Kur Dock-u shfaqet në të gjithë monitorët, në secilin prej tyre shfaqen ikonat e aplikacioneve në zonën e njoftimeve dhe butonat e sistemit. Ikonat e fshehura dhe menutë hapen në monitorin ku klikoni.",
+ "31d52f05": "Vendos butonin Fillimi dhe aplikacionet në qendër të një paneli të përbashkët",
+ "7e435719": "Butoni Start shfaqet përpara aplikacionit të parë në Dock."
 }

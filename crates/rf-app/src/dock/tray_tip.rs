@@ -22,7 +22,7 @@ use rf_win::dock::panel as geo;
 use rf_win::dock::tray_tip::{self as rules, TipInput, TipMachine, TipOutput};
 
 use super::backdrop::IslandGlass;
-use super::host;
+use super::host::{self, Kind, MonId};
 use super::popup_win;
 use super::tray_source::IconKey;
 use crate::glass_watch::{self, PopupGlass};
@@ -33,6 +33,7 @@ const LOOK_EVERY: Duration = Duration::from_millis(100);
 /// What a tip is for: the icon, its cleaned text, and where the icon is on the screen (device px).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Anchor {
+    pub mon: MonId,
     pub key: IconKey,
     pub text: String,
     pub rect: Rect,
@@ -72,15 +73,18 @@ fn host_g(cx: &mut App) -> &mut TipHost {
 
 /// The pointer is on an icon with a tip (`Some`), or on nothing a tip belongs to (`None`).
 pub fn hover(anchor: Option<Anchor>, cx: &mut App) {
-    let input = match anchor {
+    let input = match &anchor {
         Some(a) => {
             let key = a.key;
-            host_g(cx).anchor = Some(a);
+            host_g(cx).anchor = Some(a.clone());
             TipInput::Icon(Some(key))
         }
         None => TipInput::Icon(None),
     };
     feed(input, cx);
+    if let Some(a) = anchor {
+        update(Some(a), cx);
+    }
 }
 
 /// What the icon the pointer is on says now (its tip or its place changed): an open tip for it is shown again, one for an icon that is
@@ -207,12 +211,13 @@ fn on_window_close(cx: &mut App) {
 }
 
 /// The window, made now if it was not. `None` when it cannot be made.
-fn ensure_window(island_glass: &Rc<RefCell<IslandGlass>>, cx: &mut App) -> Option<(WindowHandle<TipView>, isize, bool)> {
+fn ensure_window(mon: MonId, island_glass: &Rc<RefCell<IslandGlass>>, cx: &mut App) -> Option<(WindowHandle<TipView>, isize, bool)> {
     if let Some(m) = cx.try_global::<TipHost>().and_then(|h| h.made.as_ref()) {
         return Some((m.handle, m.hwnd, false));
     }
-    let (scale, _, glass) = popup_win::anchor_basis(cx)?;
-    let display = cx.primary_display().map(|d| d.id());
+    let (scale, _) = host::monitor_work_on(mon, cx)?;
+    let glass = host::visible_glass_rect_on(mon, Kind::Right, cx)?;
+    let display = host::right_display_on(mon, cx);
     let isl = island_glass.clone();
     let initial = rules::size("");
     let handle = popup_win::open_hidden(initial, display, glass, scale, on_window_close, move |_, _| TipView::new(isl), cx)?;
@@ -241,13 +246,14 @@ fn show_now(key: IconKey, started: Instant, cx: &mut App) {
         return;
     }
     let Some(anchor) = h.anchor.clone().filter(|a| a.key == key) else { return };
+    let mon = anchor.mon;
     if host::is_fullscreen(cx) {
         dismiss(cx);
         return;
     }
-    let Some((scale, work, _)) = popup_win::anchor_basis(cx) else { return };
-    let Some(island_glass) = super::tray_strip::island_glass(cx) else { return };
-    let Some((handle, hwnd, made_now)) = ensure_window(&island_glass, cx) else {
+    let Some((scale, work)) = host::monitor_work_on(mon, cx) else { return };
+    let Some(island_glass) = super::tray_strip::island_glass_on(mon, cx) else { return };
+    let Some((handle, hwnd, made_now)) = ensure_window(mon, &island_glass, cx) else {
         log::warn!("tray: cannot make the tip window");
         return;
     };

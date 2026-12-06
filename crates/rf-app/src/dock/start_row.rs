@@ -1,17 +1,67 @@
-//! The Start panel's account, gear and power button, drawn in either of the two places they can stand: the panel's own bottom row
-//! (`start_home.rs::render_footer`) or, while the left island's glass has grown into the panel, a HEADER at the top of the panel, where
-//! its search field used to be (`grow_head.rs` has the numbers); and, while the glass is grown, the panel's search field in the island's
-//! row. A child module of `start.rs`; it draws that view's own state and shares its private parts.
-//!
-//! In the header the account's picture and name stand at the left, the gear and the power button at the right, all on the header's
-//! centre line, with a hairline under it. The header comes and goes with the panel's content (`ViewFrame::content` is its opacity), and
-//! the power menu opens just under its button. The search field in the island's row is the island's own field to the pixel (same place,
-//! same size, same fill, same picture, the same word in the same place, colour and size); it is the one with the keyboard, and it
-//! widens with the glass.
+//! The Start panel's account, Windows-selected links, and power button. The account moves to the header when the glass grows. Selected
+//! links and power stay in the footer, while the search field stays in the island's row.
 
 use super::*;
-use crate::dock::grow_head::{Head, Layout};
+use crate::dock::grow_head::{AVATAR, Head, Layout, NAME_GAP};
 use crate::dock::plan;
+
+const SYSTEM_PLACE_BUTTON_SIDE: f32 = 36.0;
+const SYSTEM_PLACE_ICON_SIDE: f32 = 18.0;
+const SYSTEM_PLACE_BUTTON_RADIUS: f32 = 8.0;
+const SYSTEM_PLACE_BUTTON_GAP: f32 = 8.0;
+
+fn visible_place_face(place: rf_win::dock::visible_places::VisiblePlace) -> (L, &'static str) {
+    use rf_win::dock::visible_places::VisiblePlace;
+    match place {
+        VisiblePlace::Settings => (L::Settings, t!("Ayarlar")),
+        VisiblePlace::Explorer => (L::Folder, t!("Dosya Gezgini")),
+        VisiblePlace::Documents => (L::FileText, t!("Belgeler")),
+        VisiblePlace::Downloads => (L::Download, t!("İndirilenler")),
+        VisiblePlace::Music => (L::Music, t!("Müzik")),
+        VisiblePlace::Pictures => (L::Image, t!("Resimler")),
+        VisiblePlace::Videos => (L::Video, t!("Videolar")),
+        VisiblePlace::Network => (L::Network, t!("Ağ")),
+        VisiblePlace::UserProfile => (L::User, t!("Kullanıcı")),
+    }
+}
+
+fn fixed_place_argument(place: rf_win::dock::visible_places::VisiblePlace) -> Option<&'static str> {
+    use rf_win::dock::visible_places::VisiblePlace;
+    match place {
+        VisiblePlace::Explorer => Some("shell:MyComputerFolder"),
+        VisiblePlace::Network => Some("::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}"),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StartView;
+    use super::fixed_place_argument;
+    use rf_win::dock::startpage::PANEL_W;
+    use rf_win::dock::visible_places::VisiblePlace;
+
+    #[test]
+    fn explorer_and_network_keep_their_rustyfiles_arguments() {
+        assert_eq!(fixed_place_argument(VisiblePlace::Explorer), Some("shell:MyComputerFolder"));
+        assert_eq!(fixed_place_argument(VisiblePlace::Network), Some("::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}"));
+        assert_eq!(fixed_place_argument(VisiblePlace::Documents), None);
+    }
+
+    #[test]
+    fn all_visible_links_and_power_fit_at_mixed_display_scales() {
+        let footer_width = StartView::footer_min_width(VisiblePlace::ALL.len(), true);
+        assert_eq!(footer_width, 536.0);
+        for dpi_scale in [1.0, 1.25, 2.0] {
+            assert!(footer_width * dpi_scale <= PANEL_W * dpi_scale, "{dpi_scale}");
+        }
+    }
+
+    #[test]
+    fn grown_footer_keeps_all_links_and_power_inside_the_panel() {
+        assert!(StartView::footer_min_width(VisiblePlace::ALL.len(), false) <= PANEL_W);
+    }
+}
 
 impl StartView {
     /// The account: its round picture (or the initial in a disc until the picture has come, or when the account has none) and its name.
@@ -43,6 +93,35 @@ impl StartView {
             return;
         }
         crate::dock::panel_parts::open_uri("ms-settings:");
+        self.finish(cx);
+    }
+
+    pub(super) fn open_system_place(&mut self, place: rf_win::dock::visible_places::VisiblePlace, cx: &mut Context<Self>) {
+        use rf_win::dock::visible_places::VisiblePlace;
+        if !self.live() {
+            return;
+        }
+        if place == VisiblePlace::Settings {
+            self.open_settings(cx);
+            return;
+        }
+        let argument = if let Some(argument) = fixed_place_argument(place) {
+            argument.to_string()
+        } else {
+            let folder = match place {
+                VisiblePlace::Documents => rf_win::known::KnownFolder::Documents,
+                VisiblePlace::Downloads => rf_win::known::KnownFolder::Downloads,
+                VisiblePlace::Music => rf_win::known::KnownFolder::Music,
+                VisiblePlace::Pictures => rf_win::known::KnownFolder::Pictures,
+                VisiblePlace::Videos => rf_win::known::KnownFolder::Videos,
+                VisiblePlace::UserProfile => rf_win::known::KnownFolder::Profile,
+                VisiblePlace::Settings | VisiblePlace::Explorer | VisiblePlace::Network => return,
+            };
+            let Some(path) = folder.path() else { return };
+            path.to_string_lossy().into_owned()
+        };
+        Self::let_it_come_forward();
+        crate::dock::actions::run_rustyfiles(vec![argument]);
         self.finish(cx);
     }
 
@@ -82,17 +161,63 @@ impl StartView {
             .child(Icon::new(icon).size(px(icon_size)).text_color(pal.text().hsla()))
     }
 
-    /// The header at the top of the grown panel: the account at the left, the gear and the power button at the right, all centred above
-    /// the hairline that is the header's last pixel row. `opacity` is the panel's content opacity.
-    pub(super) fn render_grown_head(&mut self, head: Head, opacity: f32, pal: Palette, theme: ThemePalette, cx: &mut Context<Self>) -> AnyElement {
-        let (settings_focus, power_focus) = (self.settings_focus.clone(), self.power_focus.clone());
+    pub(super) fn render_footer(&mut self, include_account: bool, pal: Palette, theme: ThemePalette, cx: &mut Context<Self>) -> Div {
+        let power_focus = self.power_focus.clone();
         let power_on = self.power != PowerMenu::Closed;
-        let gear = self
-            .row_button("start-settings", L::Settings, false, &settings_focus, t!("Ayarlar"), head.button, head.icon, head.button_radius, pal, theme)
-            .on_click(cx.listener(|this, _, _, cx| this.open_settings(cx)));
-        let power = self
-            .row_button("start-power", L::Power, power_on, &power_focus, t!("Güç"), head.button, head.icon, head.button_radius, pal, theme)
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_power(cx)));
+        let places: Vec<_> = self.visible_places.iter().copied().filter_map(|place| {
+            let focus = self.visible_place_focus.get(&place)?;
+            let (icon, tip) = visible_place_face(place);
+            Some(
+                self.row_button(
+                    place.button_id(),
+                    icon,
+                    false,
+                    focus,
+                    tip,
+                    SYSTEM_PLACE_BUTTON_SIDE,
+                    SYSTEM_PLACE_ICON_SIDE,
+                    SYSTEM_PLACE_BUTTON_RADIUS,
+                    pal,
+                    theme,
+                )
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_system_place(place, cx))),
+            )
+        }).collect();
+        let mut footer = h_flex().h(px(BOTTOM_H)).flex_shrink_0().px(px(PAD)).gap(px(SYSTEM_PLACE_BUTTON_GAP)).items_center();
+        if include_account {
+            footer = footer.child(self.account(AVATAR, 14.0, 12.0, pal));
+        } else {
+            footer = footer.child(div().flex_1().min_w_0());
+        }
+        footer
+            .children(places)
+            .child(
+                self.row_button(
+                    "start-power",
+                    L::Power,
+                    power_on,
+                    &power_focus,
+                    t!("Güç"),
+                    SYSTEM_PLACE_BUTTON_SIDE,
+                    SYSTEM_PLACE_ICON_SIDE,
+                    SYSTEM_PLACE_BUTTON_RADIUS,
+                    pal,
+                    theme,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_power(cx))),
+            )
+    }
+
+    /// The account at the top of the grown panel. `opacity` is the panel's content opacity.
+    fn footer_min_width(visible_place_count: usize, include_account: bool) -> f32 {
+        let action_button_count = visible_place_count as f32 + 1.0;
+        let child_count = action_button_count + 1.0;
+        let gap_count = child_count - 1.0;
+        let account_width = if include_account { AVATAR + NAME_GAP } else { 0.0 };
+        2.0 * PAD + action_button_count * SYSTEM_PLACE_BUTTON_SIDE + gap_count * SYSTEM_PLACE_BUTTON_GAP + account_width
+    }
+
+    pub(super) fn render_grown_head(&mut self, head: Head, opacity: f32, pal: Palette) -> AnyElement {
         div()
             .id("start-head")
             .relative()
@@ -108,11 +233,8 @@ impl StartView {
                     .left(px(head.side))
                     .right(px(head.side))
                     .h(px(head.line_y))
-                    .gap(px(head.buttons_gap))
                     .items_center()
-                    .child(self.account(head.avatar, head.name_text, head.name_gap, pal))
-                    .child(gear)
-                    .child(power),
+                    .child(self.account(head.avatar, head.name_text, head.name_gap, pal)),
             )
             // the hairline: the header's last pixel row, across the whole glass
             .child(div().absolute().left_0().right_0().top(px(head.line_y)).h(px(page::DIVIDER_H)).bg(pal.separator().hsla()))

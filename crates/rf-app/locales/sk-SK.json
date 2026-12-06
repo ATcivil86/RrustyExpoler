@@ -2739,5 +2739,10 @@
  "ccae2600": "Veľkosť každej položky pod ňou; priečinka, keď je známa",
  "b40390eb": "Obnoviť poslednú odstránenú položku",
  "2ed81140": "Vyprázdniť Kôš",
- "fb33cf15": "Zobrazí sa pri stlačenom Shifte pri kliknutí pravým tlačidlom alebo so zapnutým „Vždy zobrazovať všetky príkazy v kontextovej ponuke“"
+ "fb33cf15": "Zobrazí sa pri stlačenom Shifte pri kliknutí pravým tlačidlom alebo so zapnutým „Vždy zobrazovať všetky príkazy v kontextovej ponuke“",
+ "a62108e5": "V dolnej časti každého monitora nájdete tlačidlo Štart, vyhľadávanie, aplikácie a hodiny. Počasie zostáva na hlavnom monitore. Na úzkych obrazovkách sa vyhľadávacie pole zmení na tlačidlo a zvonček sa v prípade potreby skryje.",
+ "359abea7": "Zobraziť oznamovaciu oblasť na ostatných monitoroch",
+ "fca0e321": "Keď je Dock na všetkých monitoroch, na každom z nich sa zobrazujú ikony aplikácií v oznamovacej oblasti a systémové tlačidlá. Skryté ikony a ponuky sa otvoria na monitore, na ktorom kliknete.",
+ "31d52f05": "Zarovnať tlačidlo Štart a aplikácie na stred jedného panela",
+ "7e435719": "Tlačidlo Štart sa v Docku zobrazí pred prvou aplikáciou."
 }

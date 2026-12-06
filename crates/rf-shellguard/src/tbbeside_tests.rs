@@ -29,7 +29,7 @@ fn exact(w: &World, call: &str) -> usize {
 }
 
 fn target(h: isize, class: &str) -> Target {
-    Target { handle: h, class: class.into(), pid: EXPLORER_PID, start: EXPLORER_START }
+    Target { opacity: None, handle: h, class: class.into(), pid: EXPLORER_PID, start: EXPLORER_START }
 }
 
 fn record(host_pid: u32, host_start: u64, handles: &[(isize, &str)]) -> HideRecord {

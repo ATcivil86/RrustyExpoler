@@ -2739,5 +2739,10 @@
  "ccae2600": "La mida de cada element a sota; la d'una carpeta quan se sap",
  "b40390eb": "Restaura l'últim element suprimit",
  "2ed81140": "Buida la Paperera de reciclatge",
- "fb33cf15": "Apareix amb Maj premuda en fer clic dret, o amb «Mostra sempre totes les ordres al menú contextual» activat"
+ "fb33cf15": "Apareix amb Maj premuda en fer clic dret, o amb «Mostra sempre totes les ordres al menú contextual» activat",
+ "a62108e5": "El botó Inici, la cerca, les aplicacions i el rellotge apareixen a la part inferior de cada monitor. El temps es continua mostrant al monitor principal. En pantalles estretes, el camp de cerca es converteix en un botó i, si cal, s’amaga la campana.",
+ "359abea7": "Mostra l’àrea de notificacions als altres monitors",
+ "fca0e321": "Quan tots els monitors tenen un Dock, cadascun mostra les icones de les aplicacions a la safata i els botons del sistema. Les icones amagades i els menús s’obren al monitor on feu clic.",
+ "31d52f05": "Centra el botó Inici i les aplicacions en un sol tauler",
+ "7e435719": "El botó Inici apareix abans de la primera aplicació del Dock."
 }

@@ -2739,5 +2739,10 @@
  "ccae2600": "La dimensione di ogni elemento sotto di esso; quella di una cartella quando è nota",
  "b40390eb": "Ripristina l'ultimo elemento eliminato",
  "2ed81140": "Svuota il Cestino",
- "fb33cf15": "Compare tenendo premuto Maiusc durante il clic destro, oppure con \"Mostra sempre tutti i comandi nel menu contestuale\" attivo"
+ "fb33cf15": "Compare tenendo premuto Maiusc durante il clic destro, oppure con \"Mostra sempre tutti i comandi nel menu contestuale\" attivo",
+ "a62108e5": "Il pulsante Start, la ricerca, le app e l'orologio compaiono nella parte inferiore di ogni monitor. Il meteo resta sul monitor principale. Sugli schermi stretti il campo di ricerca diventa un pulsante e, se necessario, la campanella scompare.",
+ "359abea7": "Mostra l'area di notifica sugli altri monitor",
+ "fca0e321": "Quando il Dock è presente su tutti i monitor, ogni Dock mostra le icone delle app nell'area di notifica e i pulsanti di sistema. Le icone nascoste e i menu si aprono sul monitor su cui fai clic.",
+ "31d52f05": "Centra il pulsante Start e le app in un unico pannello",
+ "7e435719": "Il pulsante Start appare prima della prima app nel Dock."
 }

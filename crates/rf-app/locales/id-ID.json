@@ -2739,5 +2739,10 @@
  "ccae2600": "Ukuran setiap item di bawahnya; ukuran folder bila diketahui",
  "b40390eb": "Pulihkan item terakhir yang dihapus",
  "2ed81140": "Kosongkan Recycle Bin",
- "fb33cf15": "Muncul saat Shift ditahan sambil klik kanan, atau saat \"Selalu tampilkan semua perintah di menu klik kanan\" aktif"
+ "fb33cf15": "Muncul saat Shift ditahan sambil klik kanan, atau saat \"Selalu tampilkan semua perintah di menu klik kanan\" aktif",
+ "a62108e5": "Tombol Mulai, pencarian, aplikasi, dan jam tampil di bagian bawah setiap monitor. Cuaca tetap tampil di monitor utama. Pada layar sempit, kolom pencarian berubah menjadi tombol dan lonceng disembunyikan jika perlu.",
+ "359abea7": "Tampilkan area notifikasi di monitor lain",
+ "fca0e321": "Saat Dock ditampilkan di semua monitor, ikon baki aplikasi dan tombol sistem muncul di setiap monitor. Ikon tersembunyi dan menu terbuka di monitor yang Anda klik.",
+ "31d52f05": "Tempatkan tombol Mulai dan aplikasi di tengah panel yang sama",
+ "7e435719": "Tombol Mulai muncul sebelum aplikasi pertama di Dock."
 }

@@ -20,10 +20,32 @@ fn on(c: &mut Controller, w: &mut FakeWorld) {
 }
 
 fn target(h: isize, class: &str) -> Target {
-    Target { handle: h, class: class.into(), pid: EXPLORER_PID, start: EXPLORER_START }
+    Target { opacity: None, handle: h, class: class.into(), pid: EXPLORER_PID, start: EXPLORER_START }
 }
 
 // ---------------------------------------------------------------- hiding
+
+#[test]
+fn startup_restores_legacy_opacity_before_a_new_native_hide() {
+    let (mut controller, mut world) = (ctl(), world());
+    let opacity = Some(crate::tbmodel::OriginalOpacity::Alpha(191));
+    world.desktop.borrow_mut()[0].legacy_opacity = opacity;
+    world.desktop.borrow_mut()[1].visible = false;
+    world.state.set_hidden_taskbar(&HideRecord {
+        host_pid: 777, host_start: 7, at_ms: 0,
+        windows: vec![Target { opacity, ..target(0x1001, PRIMARY) }, Target { opacity, ..target(0x1002, SECONDARY) }],
+    });
+    world.state.set_pending_restore(true);
+    controller.startup(&mut world);
+    assert_eq!(world.desktop.borrow()[0].legacy_opacity, None);
+    assert_eq!(visible_handles(&world.desktop), [0x1001]);
+    assert!(!world.state.has_hidden_taskbar_key() && !world.state.pending_restore());
+
+    controller.set_wanted(&mut world, true);
+    assert_eq!(world.state.hidden_taskbar().unwrap().windows, [target(0x1001, PRIMARY)]);
+    controller.quit(&mut world);
+    assert_eq!(visible_handles(&world.desktop), [0x1001]);
+}
 
 #[test]
 fn switching_on_starts_the_guard_waits_for_it_records_and_only_then_hides() {
@@ -269,7 +291,7 @@ fn after_a_reboot_the_old_handles_are_gone_and_nothing_foreign_is_touched() {
         host_pid: 777,
         host_start: 5,
         at_ms: 1,
-        windows: vec![Target { handle: 0x1001, class: PRIMARY.into(), pid: 1111, start: 42 }, Target { handle: 0x9999, class: SECONDARY.into(), pid: 1111, start: 42 }],
+        windows: vec![Target { opacity: None, handle: 0x1001, class: PRIMARY.into(), pid: 1111, start: 42 }, Target { opacity: None, handle: 0x9999, class: SECONDARY.into(), pid: 1111, start: 42 }],
     };
     w.desktop.borrow_mut()[0].visible = false; // hidden by somebody else: not ours (the record's owner differs)
     w.state.set_hidden_taskbar(&old);

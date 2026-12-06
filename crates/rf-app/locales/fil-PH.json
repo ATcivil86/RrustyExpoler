@@ -2739,5 +2739,10 @@
  "ccae2600": "Ang laki ng bawat item sa ilalim nito; ng folder kapag alam ang laki",
  "b40390eb": "Ibalik ang huling binurang item",
  "2ed81140": "Alisan ng laman ang Recycle Bin",
- "fb33cf15": "Lumalabas kapag pinindot ang Shift habang nagra-right-click, o kapag naka-on ang \"Laging ipakita ang bawat command sa right-click menu\""
+ "fb33cf15": "Lumalabas kapag pinindot ang Shift habang nagra-right-click, o kapag naka-on ang \"Laging ipakita ang bawat command sa right-click menu\"",
+ "a62108e5": "Makikita sa ibaba ng bawat monitor ang Start, paghahanap, mga app at orasan. Nananatili sa pangunahing monitor ang lagay ng panahon. Sa makitid na screen, nagiging button ang search field at nawawala ang kampana kung kinakailangan.",
+ "359abea7": "Ipakita ang notification area sa ibang mga monitor",
+ "fca0e321": "Kapag nasa bawat monitor ang Dock, makikita sa bawat isa ang mga tray icon ng mga app at ang mga button ng system. Sa monitor na iki-click mo bubukas ang mga nakatagong icon at menu.",
+ "31d52f05": "Igitna ang Start at ang mga app sa iisang panel",
+ "7e435719": "Lumalabas ang button na Start bago ang unang app sa Dock."
 }

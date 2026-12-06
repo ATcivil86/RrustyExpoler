@@ -2739,5 +2739,10 @@
  "ccae2600": "Kiekvieno elemento dydis po juo; aplanko, kai jis žinomas",
  "b40390eb": "Atkurti paskutinį pašalintą elementą",
  "2ed81140": "Ištuštinti šiukšlinę",
- "fb33cf15": "Rodoma spaudžiant dešinįjį pelės klavišą su nuspaustu Shift arba įjungus „Kontekstiniame meniu visada rodyti visas komandas“"
+ "fb33cf15": "Rodoma spaudžiant dešinįjį pelės klavišą su nuspaustu Shift arba įjungus „Kontekstiniame meniu visada rodyti visas komandas“",
+ "a62108e5": "Kiekvieno monitoriaus apačioje rodomi Pradžios mygtukas, paieška, programos ir laikrodis. Orų prognozė lieka pagrindiniame monitoriuje. Siauruose ekranuose paieškos lauką pakeičia mygtukas, o prireikus paslepiamas varpelis.",
+ "359abea7": "Rodyti pranešimų sritį kituose monitoriuose",
+ "fca0e321": "Kai Dock rodomas visuose monitoriuose, kiekviename iš jų matysite programų piktogramas pranešimų srityje ir sistemos mygtukus. Paslėptos piktogramos ir meniu atveriami tame monitoriuje, kuriame spustelėjote.",
+ "31d52f05": "Išdėstyti Pradžios mygtuką ir programas vieno skydelio centre",
+ "7e435719": "Pradžios mygtukas rodomas prieš pirmąją „Dock“ programą."
 }

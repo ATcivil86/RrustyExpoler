@@ -20,6 +20,10 @@ it exits.
 
 A dot under an app means it is running; the app in front has a wider dot.
 
+With `dock_center_start` enabled, Start occupies the first cell of the app row on each monitor that shows Start. Its logo magnifies with the adjacent apps.
+Clicking Start opens the menu on that monitor. The Windows key uses the monitor under the pointer unless Start is restricted to the main monitor.
+Win+1 still activates the first app. Search and weather keep their places on the left when enabled.
+
 **The Start button** (`start_button.rs`). The logo is four squares (8 px, 1.5 px apart, 1.2 px corners) filled with one diagonal gradient, light sky
 blue (`GRADIENT_FROM`, 0x7FDBFF) at the top left to a deeper blue (`GRADIENT_TO`, 0x0A84E0) at the bottom right; both colours live in that file only.
 The toolkit fills one shape with one gradient, so each square has the piece of the big gradient its place has (`square_stops`; its two ends sit a corner
@@ -463,9 +467,9 @@ while there is a secondary dock or a second monitor in the list); the list of do
   the home dock moves there, as it always did; the old primary monitor gets a secondary dock. A change of a secondary monitor reaches the host
   through `WM_DISPLAYCHANGE` and the 2 s tick of the system window, which looks at every monitor's rectangle, work area and scale only while
   the switch is on (`system::watch_all_monitors`).
-* WHAT A SECONDARY MONITOR'S DOCK HOLDS (the product owner's choices): the same three islands. Left: the Start logo and the search field, no
-  weather. Middle: the apps. Right: the clock and the bell, no tray strip, no network and volume buttons, no separator (they stay on the
-  primary monitor's, as on Windows' secondary taskbars). On a monitor too narrow for it (`monitors::content`: the three islands with the middle
+* A secondary dock has search and the app island. It also shows Start unless `dock_start_main_only` is enabled. Its right island shows the clock and bell by default.
+  Enable `dock_secondary_tray` in Settings > Dock to show the notification icons, hidden-icons button and system controls there as well.
+  All docks use the same notification icons and saved order. On a monitor too narrow for it (`monitors::content`: the three islands with the middle
   island at the width it wants must fit) things give way in this order: the search field becomes a button as big as the
   logo (`Search::Button`), then the bell goes, then the middle island squeezes as it always did (`layout::islands`) - the middle island is
   not asked to squeeze while either of the others can still give room, so the search field turns into a button as the apps fill the dock
@@ -920,11 +924,13 @@ the view: `rf-app/src/dock/start_drag.rs` (a child of `start.rs`); the island's 
 
 ## The control centre
 
-The network and volume glyphs of the right island open our own panel instead of Windows' quick settings. It is the same machinery as
-the Start panel (`panel.rs`: one slot per panel, placed 8 px above the island's visible glass, lined up with its right edge, one panel
-open at a time), about 360 logical px wide and as tall as what it shows, on HyperGlass (`glass_watch::PopupGlass`, a plain fill until
-the engine has drawn) with the liquid controls (`liquid::slider_parts`). The clock and the bell are NOT part of it: they still open
-Windows' notification centre and calendar (Win+N), which is a later piece of work.
+When the right island grows into the control centre, the cards use the width of the expanded panel.
+The top tiles share a row. The media controls, volume, brightness and mixer use the space between the same side margins.
+The sliders use their rendered bounds for pointer input at the monitor's scale.
+
+When the Dock's Control Centre is enabled, the network and volume glyphs open it. It shares the Start panel's placement code in `panel.rs`.
+Its preferred width is 360 logical pixels. When the status island expands further, the controls fill the wider glass.
+The clock and bell open the calendar and notification panels selected in Settings.
 
 ```
  [ tile: Network ] [ tile: Bluetooth ]        connectivity tiles, two to a row ("Pil" joins them on a laptop)
@@ -1010,6 +1016,9 @@ its own setting (below) and falls back to Win+N when it is off. A panel's window
 setting switched on while the dock runs needs no special case.
 
 ### The clock's panel (a click on the clock)
+
+The Dock clock uses the user's regional time format and shows seconds when either Windows or the Dock setting requests them.
+One timer updates the clocks on all monitors at the next visible second or minute.
 
 * Top: today's long date ("12 Kasım 2026 Perşembe" / "Thursday, November 12, 2026"). Then the month's name with the buttons to the
   month before and after (a click on the name goes back to today), the month grid, the time WITH SECONDS in the user's own time

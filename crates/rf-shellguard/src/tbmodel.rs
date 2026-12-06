@@ -20,6 +20,29 @@
 
 use crate::statefile::WorkAreaRec;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OriginalOpacity {
+    Unlayered,
+    Alpha(u8),
+}
+
+impl OriginalOpacity {
+    pub fn code(self) -> usize {
+        match self {
+            Self::Unlayered => 1,
+            Self::Alpha(alpha) => usize::from(alpha) + 2,
+        }
+    }
+
+    pub fn from_code(code: usize) -> Option<Self> {
+        match code {
+            1 => Some(Self::Unlayered),
+            3..=257 => Some(Self::Alpha((code - 2) as u8)),
+            _ => None,
+        }
+    }
+}
+
 pub const PRIMARY: &str = "Shell_TrayWnd";
 pub const SECONDARY: &str = "Shell_SecondaryTrayWnd";
 
@@ -39,6 +62,7 @@ pub struct LiveWindow {
     /// The owner runs `explorer.exe` from the Windows folder.
     pub explorer: bool,
     pub visible: bool,
+    pub legacy_opacity: Option<OriginalOpacity>,
     /// Left, top, right, bottom in screen pixels.
     pub rect: [i32; 4],
 }
@@ -46,6 +70,7 @@ pub struct LiveWindow {
 /// What a state file remembers about a window we hid: enough to tell it from any other window later.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
+    pub opacity: Option<OriginalOpacity>,
     pub handle: isize,
     pub class: String,
     pub pid: u32,
@@ -54,7 +79,7 @@ pub struct Target {
 
 impl Target {
     pub fn of(w: &LiveWindow) -> Target {
-        Target { handle: w.handle, class: w.class.clone(), pid: w.pid, start: w.start }
+        Target { opacity: w.legacy_opacity, handle: w.handle, class: w.class.clone(), pid: w.pid, start: w.start }
     }
 }
 
@@ -116,7 +141,7 @@ pub fn judge(t: &Target, live: &[LiveWindow]) -> Verdict {
 
 /// The windows to hide: taskbar class, Explorer's, visible, with a provable owner.
 pub fn windows_to_hide(live: &[LiveWindow]) -> Vec<Target> {
-    live.iter().filter(|w| is_taskbar_class(&w.class) && w.explorer && w.visible && w.pid != 0 && w.start != 0).map(Target::of).collect()
+    live.iter().filter(|w| is_taskbar_class(&w.class) && w.explorer && w.visible && w.legacy_opacity.is_none() && w.pid != 0 && w.start != 0).map(Target::of).collect()
 }
 
 /// What to do about a record.
@@ -142,7 +167,7 @@ pub fn plan_restore(rec: &HideRecord, live: &[LiveWindow]) -> RestorePlan {
     for t in &rec.windows {
         match judge(t, live) {
             Verdict::Valid => {
-                if live.iter().any(|w| w.handle == t.handle && w.visible) {
+                if live.iter().any(|w| w.handle == t.handle && w.legacy_opacity.is_none() && (t.opacity.is_some() || w.visible)) {
                     p.visible.push(t.clone());
                 } else {
                     p.show.push(t.clone());
@@ -158,7 +183,7 @@ pub fn plan_restore(rec: &HideRecord, live: &[LiveWindow]) -> RestorePlan {
 /// The plan for the "no usable record" case: every taskbar window of Explorer that is hidden. Used when the state file is
 /// missing or garbled while a restore is due (we cannot know what was hidden, so everything of Explorer's that is hidden is shown).
 pub fn plan_sweep(live: &[LiveWindow]) -> Vec<Target> {
-    live.iter().filter(|w| is_taskbar_class(&w.class) && w.explorer && !w.visible && w.pid != 0 && w.start != 0).map(Target::of).collect()
+    live.iter().filter(|w| is_taskbar_class(&w.class) && w.explorer && (w.legacy_opacity.is_some() || !w.visible) && w.pid != 0 && w.start != 0).map(Target::of).collect()
 }
 
 /// The record after hiding `new` as well: windows already in the record stay, a handle that comes again with another
@@ -394,11 +419,11 @@ mod tests {
     }
 
     fn live(handle: isize, class: &str, pid: u32, start: u64, visible: bool) -> LiveWindow {
-        LiveWindow { handle, class: class.into(), pid, start, explorer: true, visible, rect: [0, 1392, 2560, 1440] }
+        LiveWindow { handle, class: class.into(), pid, start, explorer: true, visible, legacy_opacity: None, rect: [0, 1392, 2560, 1440] }
     }
 
     fn t(handle: isize, class: &str, pid: u32, start: u64) -> Target {
-        Target { handle, class: class.into(), pid, start }
+        Target { opacity: None, handle, class: class.into(), pid, start }
     }
 
     #[test]
@@ -451,6 +476,20 @@ mod tests {
         other.explorer = false;
         let got = plan_sweep(&[live(1, PRIMARY, 100, 7, false), live(2, SECONDARY, 100, 7, true), other, live(4, "X", 1, 1, false)]);
         assert_eq!(got, vec![t(1, PRIMARY, 100, 7)]);
+    }
+
+    #[test]
+    fn a_marked_visible_taskbar_needs_recovery_even_before_alpha_was_set() {
+        let mut bar = live(1, PRIMARY, 100, 7, true);
+        bar.legacy_opacity = Some(OriginalOpacity::Unlayered);
+        assert!(windows_to_hide(&[bar.clone()]).is_empty());
+        let target = Target::of(&bar);
+        let rec = merge_record(None, std::slice::from_ref(&target), 9, 1, 5);
+        assert_eq!(plan_restore(&rec, &[bar.clone()]).show, vec![target.clone()]);
+        assert_eq!(plan_sweep(&[bar.clone()]), vec![target]);
+        bar.legacy_opacity = None;
+        bar.visible = false;
+        assert!(plan_restore(&rec, &[bar]).show.is_empty());
     }
 
     #[test]

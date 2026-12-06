@@ -2739,5 +2739,10 @@
  "ccae2600": "Velikost každé položky pod ní; u složky, když je známa",
  "b40390eb": "Obnovit poslední odstraněnou položku",
  "2ed81140": "Vysypat Koš",
- "fb33cf15": "Zobrazí se při stisknutém Shiftu při kliknutí pravým tlačítkem nebo se zapnutým „Vždy zobrazovat všechny příkazy v místní nabídce“"
+ "fb33cf15": "Zobrazí se při stisknutém Shiftu při kliknutí pravým tlačítkem nebo se zapnutým „Vždy zobrazovat všechny příkazy v místní nabídce“",
+ "a62108e5": "U dolního okraje každého monitoru najdete tlačítko Start, hledání, aplikace a hodiny. Počasí zůstává na hlavním monitoru. Na úzkých obrazovkách se vyhledávací pole zmenší na tlačítko a zvonek se v případě potřeby skryje.",
+ "359abea7": "Zobrazit oznamovací oblast na ostatních monitorech",
+ "fca0e321": "Když je Dock na všech monitorech, na každém z nich se zobrazují ikony aplikací v oznamovací oblasti a systémová tlačítka. Skryté ikony a nabídky se otevřou na monitoru, na kterém kliknete.",
+ "31d52f05": "Zarovnat tlačítko Start a aplikace na střed jednoho panelu",
+ "7e435719": "Tlačítko Start se v Docku zobrazí před první aplikací."
 }

@@ -16,6 +16,13 @@ calls are listed under "What was not run".
 
 ## What is changed, and what is not
 
+### Recovery from an earlier Dock build
+
+An earlier build of this branch hid the taskbar by changing its opacity. After an interrupted exit,
+the guard can use the saved `original_opacity` and the window property `RustyFiles.Taskbar.OriginalOpacity.v1`
+to restore the previous alpha or remove the layered style it added. It checks the Explorer window's class,
+process ID and process start time before restoring it. New sessions use the AppBar and auto-hide handling described below.
+
 * **Changed:** the VISIBILITY of Explorer's taskbar windows, `Shell_TrayWnd` (the primary monitor's) and every
   `Shell_SecondaryTrayWnd` (one per other monitor), with `SetWindowPos(SWP_HIDEWINDOW)` and nothing else in the flags that moves, sizes,
   reorders or activates. Only windows that were VISIBLE are hidden, and only those are ever shown again: a taskbar that something else

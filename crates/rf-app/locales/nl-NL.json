@@ -2739,5 +2739,10 @@
  "ccae2600": "De grootte van elk item eronder; die van een map als die bekend is",
  "b40390eb": "Laatst verwijderde item terugzetten",
  "2ed81140": "Prullenbak leegmaken",
- "fb33cf15": "Verschijnt met Shift ingedrukt bij rechtsklikken, of met \"Altijd alle opdrachten in het contextmenu tonen\" aan"
+ "fb33cf15": "Verschijnt met Shift ingedrukt bij rechtsklikken, of met \"Altijd alle opdrachten in het contextmenu tonen\" aan",
+ "a62108e5": "De Start-knop, het zoekveld, de apps en de klok staan onderaan elke monitor. Het weer blijft op de hoofdmonitor. Op smalle schermen wordt het zoekveld een knop en verdwijnt de bel als dat nodig is.",
+ "359abea7": "Het systeemvak op andere monitoren tonen",
+ "fca0e321": "Als elke monitor een Dock heeft, toont elke Dock de systeemvakpictogrammen van de apps en de systeemknoppen. Verborgen pictogrammen en menu's openen op de monitor waarop u klikt.",
+ "31d52f05": "De Start-knop en de apps op één paneel centreren",
+ "7e435719": "De startknop staat vóór de eerste app in het Dock."
 }

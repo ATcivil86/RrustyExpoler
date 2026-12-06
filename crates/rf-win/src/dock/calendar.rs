@@ -11,10 +11,8 @@
 //! the user's own first day ([`first_day_of_week`], Windows' `LOCALE_IFIRSTDAYOFWEEK`: 0 is Monday, 6 is Sunday). Days of the
 //! neighbouring months are in the grid, marked `in_month: false` (the panel dims them). Week numbers are not shown.
 //!
-//! NAMES. The month and day names are this module's own tables, Turkish and English, picked by the app's language, not by the
-//! Windows region: the rest of the panel's words come from the app's language setting, and a mix of the two would read badly. Any
-//! other language of the app gets the English table. (Windows' locale API could give the names of any locale, at the price of the
-//! panel speaking Windows' language where the app speaks another.)
+//! NAMES. The pure name helpers expose Turkish and English tables. The panel formats labels through Windows using either its explicit
+//! app language or the user's regional locale when the app follows system language.
 
 /// The first and last year the panel goes to.
 pub const MIN_YEAR: i32 = 1900;
@@ -25,6 +23,14 @@ pub const MAX_YEAR: i32 = 2100;
 pub enum Lang {
     Tr,
     En,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CalendarLocale {
+    Turkish,
+    English,
+    System,
+    Named(&'static str),
 }
 
 /// A day of the calendar.
@@ -205,6 +211,123 @@ pub fn long_date(d: Date, lang: Lang) -> String {
     }
 }
 
+#[derive(Default)]
+pub struct LocalizedLabels {
+    lang: Option<CalendarLocale>,
+    month_key: Option<(i32, u8)>,
+    date_key: Option<Date>,
+    month_title: String,
+    long_date: String,
+    weekdays: [String; 7],
+}
+
+impl LocalizedLabels {
+    pub fn update(&mut self, lang: CalendarLocale, year: i32, month: u8, today: Date) {
+        if self.lang != Some(lang) {
+            self.weekdays = std::array::from_fn(|weekday| {
+                windows_weekday_short(lang, weekday as u8)
+                    .unwrap_or_else(|| day_short(weekday as u8, fallback_lang(lang)).to_owned())
+            });
+            self.lang = Some(lang);
+            self.month_key = None;
+            self.date_key = None;
+        }
+        if self.month_key != Some((year, month)) {
+            self.month_title = windows_month_title(year, month, lang)
+                .unwrap_or_else(|| month_title(year, month, fallback_lang(lang)));
+            self.month_key = Some((year, month));
+        }
+        if self.date_key != Some(today) {
+            self.long_date = windows_long_date(today, lang).unwrap_or_else(|| long_date(today, fallback_lang(lang)));
+            self.date_key = Some(today);
+        }
+    }
+
+    pub fn month_title(&self) -> &str {
+        &self.month_title
+    }
+
+    pub fn long_date(&self) -> &str {
+        &self.long_date
+    }
+
+    pub fn day_short(&self, weekday: u8) -> &str {
+        self.weekdays.get(usize::from(weekday)).map_or("", String::as_str)
+    }
+}
+
+fn fallback_lang(lang: CalendarLocale) -> Lang {
+    match lang {
+        CalendarLocale::Turkish => Lang::Tr,
+        CalendarLocale::English | CalendarLocale::System | CalendarLocale::Named(_) => Lang::En,
+    }
+}
+
+fn windows_locale_name(lang: CalendarLocale) -> (Vec<u16>, bool) {
+    let name = match lang {
+        CalendarLocale::Turkish => "tr-TR",
+        CalendarLocale::English => "en-US",
+        CalendarLocale::Named(name) => name,
+        CalendarLocale::System => return (Vec::new(), true),
+    };
+    (name.encode_utf16().chain(std::iter::once(0)).collect(), false)
+}
+
+fn windows_date(
+    date: Date,
+    lang: CalendarLocale,
+    flags: windows::Win32::Globalization::ENUM_DATE_FORMATS_FLAGS,
+    pattern: Option<&str>,
+) -> Option<String> {
+    use windows::Win32::Foundation::SYSTEMTIME;
+    use windows::Win32::Globalization::GetDateFormatEx;
+    use windows::core::PCWSTR;
+    let (locale_name, use_user_locale) = windows_locale_name(lang);
+    let locale = if use_user_locale { PCWSTR::null() } else { PCWSTR(locale_name.as_ptr()) };
+    let date = SYSTEMTIME { wYear: date.year as u16, wMonth: u16::from(date.month), wDay: u16::from(date.day), ..Default::default() };
+    let pattern_wide: Vec<u16> = pattern.map(|value| value.encode_utf16().chain(std::iter::once(0)).collect()).unwrap_or_default();
+    let pattern = if pattern_wide.is_empty() { PCWSTR::null() } else { PCWSTR(pattern_wide.as_ptr()) };
+    let required = unsafe { GetDateFormatEx(locale, flags, Some(&date), pattern, None, PCWSTR::null()) };
+    if required <= 1 {
+        return None;
+    }
+    let mut buffer = vec![0u16; required as usize];
+    let written = unsafe { GetDateFormatEx(locale, flags, Some(&date), pattern, Some(&mut buffer), PCWSTR::null()) };
+    (written > 1).then(|| String::from_utf16_lossy(&buffer[..written as usize - 1]))
+}
+
+fn windows_month_title(year: i32, month: u8, lang: CalendarLocale) -> Option<String> {
+    use windows::Win32::Globalization::{ENUM_DATE_FORMATS_FLAGS, LOCALE_SYEARMONTH};
+    let pattern = windows_locale_text(lang, LOCALE_SYEARMONTH)?;
+    windows_date(Date { year, month, day: 1 }, lang, ENUM_DATE_FORMATS_FLAGS(0), Some(&pattern))
+}
+
+fn windows_long_date(date: Date, lang: CalendarLocale) -> Option<String> {
+    use windows::Win32::Globalization::DATE_LONGDATE;
+    windows_date(date, lang, DATE_LONGDATE, None)
+}
+
+fn windows_weekday_short(lang: CalendarLocale, weekday: u8) -> Option<String> {
+    use windows::Win32::Globalization::{LOCALE_SABBREVDAYNAME1, LOCALE_SSHORTESTDAYNAME1};
+    let offset = u32::from(weekday % 7);
+    for kind in [LOCALE_SSHORTESTDAYNAME1 + offset, LOCALE_SABBREVDAYNAME1 + offset] {
+        if let Some(value) = windows_locale_text(lang, kind).filter(|value| !value.is_empty()) {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn windows_locale_text(lang: CalendarLocale, kind: u32) -> Option<String> {
+    use windows::Win32::Globalization::GetLocaleInfoEx;
+    use windows::core::PCWSTR;
+    let (locale_name, use_user_locale) = windows_locale_name(lang);
+    let locale = if use_user_locale { PCWSTR::null() } else { PCWSTR(locale_name.as_ptr()) };
+    let mut buffer = [0u16; 128];
+    let length = unsafe { GetLocaleInfoEx(locale, kind, Some(&mut buffer)) };
+    (length > 1).then(|| String::from_utf16_lossy(&buffer[..length as usize - 1]))
+}
+
 // ------------------------------------------------------------------ the keyboard
 
 /// The keys the grid answers to.
@@ -261,27 +384,59 @@ pub fn first_day_of_week() -> u8 {
     if n > 1 { parse_first_dow(&crate::wide::from_wide(&buf)) } else { 0 }
 }
 
-/// The short pattern with seconds in it: `H:mm` becomes `H:mm:ss`, `h:mm tt` becomes `h:mm:ss tt`, `HH.mm` becomes `HH.mm.ss` (the
-/// separator between hours and minutes is used again). A pattern that has seconds is returned as it is; one with no minutes at all
-/// gets `HH:mm:ss`.
-pub fn with_seconds(pattern: &str) -> String {
-    if pattern.contains('s') {
-        return pattern.to_string();
+fn time_field(pattern: &str, field: char) -> Option<std::ops::Range<usize>> {
+    let mut quoted = false;
+    let mut chars = pattern.char_indices().peekable();
+    while let Some((start, ch)) = chars.next() {
+        if ch == '\'' {
+            quoted = !quoted;
+        } else if !quoted && ch == field {
+            while chars.next_if(|(_, next)| *next == field).is_some() {}
+            return Some(start..chars.peek().map_or(pattern.len(), |(index, _)| *index));
+        }
     }
-    let Some(at) = pattern.find("mm") else { return "HH:mm:ss".to_string() };
-    let sep: String = pattern[..at].chars().rev().take_while(|c| !c.is_alphabetic()).collect::<Vec<_>>().into_iter().rev().collect();
-    let sep = if sep.is_empty() { ":" } else { sep.as_str() };
-    let end = at + 2;
-    format!("{}{sep}ss{}", &pattern[..end], &pattern[end..])
+    None
+}
+
+pub fn has_seconds(pattern: &str) -> bool {
+    time_field(pattern, 's').is_some()
+}
+
+pub fn without_seconds(pattern: &str) -> String {
+    let mut formatted = pattern.to_owned();
+    while let Some(seconds) = time_field(&formatted, 's') {
+        let prefix = &formatted[..seconds.start];
+        let suffix = &formatted[seconds.end..];
+        let punctuation = |text: &str| !text.chars().any(char::is_alphanumeric);
+        let preceding_field = ['m', 'h', 'H'].into_iter().filter_map(|field| time_field(prefix, field)).max_by_key(|span| span.end);
+        let start = preceding_field
+            .filter(|span| punctuation(&prefix[span.end..]))
+            .map_or_else(|| prefix.trim_end().len(), |span| span.end);
+        let end = if start == 0 {
+            time_field(suffix, 'm')
+                .filter(|minutes| punctuation(&suffix[..minutes.start]))
+                .map_or(seconds.end, |minutes| seconds.end + minutes.start)
+        } else {
+            seconds.end
+        };
+        formatted.replace_range(start..end, "");
+    }
+    if formatted.trim().is_empty() { "HH:mm".to_owned() } else { formatted.trim().to_owned() }
+}
+
+pub fn with_seconds(pattern: &str) -> String {
+    if has_seconds(pattern) {
+        return pattern.to_owned();
+    }
+    let Some(minutes) = time_field(pattern, 'm') else { return "HH:mm:ss".to_owned() };
+    let prefix = &pattern[..minutes.start];
+    let separator = time_field(prefix, 'H').or_else(|| time_field(prefix, 'h')).map(|hour| &prefix[hour.end..]);
+    let separator = separator.filter(|s| !s.trim().is_empty() && !s.chars().any(char::is_alphanumeric)).unwrap_or(":");
+    format!("{}{separator}ss{}", &pattern[..minutes.end], &pattern[minutes.end..])
 }
 
 fn locale_text(lctype: u32) -> String {
-    use windows::Win32::Globalization::GetLocaleInfoEx;
-    use windows::core::PCWSTR;
-    let mut buf = [0u16; 80];
-    // (LOCALE_NAME_USER_DEFAULT is a null name)
-    let n = unsafe { GetLocaleInfoEx(PCWSTR::null(), lctype, Some(&mut buf)) };
-    if n > 1 { crate::wide::from_wide(&buf) } else { String::new() }
+    windows_locale_text(CalendarLocale::System, lctype).unwrap_or_default()
 }
 
 /// The user's long time pattern (with seconds: `HH:mm:ss`, `h:mm:ss tt`), for the clock in the panel. When the locale's long pattern
@@ -289,7 +444,7 @@ fn locale_text(lctype: u32) -> String {
 pub fn long_time_pattern() -> String {
     use windows::Win32::Globalization::{LOCALE_SSHORTTIME, LOCALE_STIMEFORMAT};
     let long = locale_text(LOCALE_STIMEFORMAT);
-    if long.contains('s') { long } else { with_seconds(&locale_text(LOCALE_SSHORTTIME)) }
+    if has_seconds(&long) { long } else { with_seconds(&locale_text(LOCALE_SSHORTTIME)) }
 }
 
 /// Today's date by the local clock, held inside the panel's years.
@@ -493,6 +648,25 @@ mod tests {
     }
 
     #[test]
+    fn localized_labels_follow_windows_grammar_and_refresh_for_the_selected_month() {
+        let mut labels = LocalizedLabels::default();
+        labels.update(CalendarLocale::Named("ru-RU"), 2026, 11, d(2026, 11, 12));
+        assert!(labels.month_title().to_lowercase().contains("ноябр"), "{}", labels.month_title());
+        assert!(labels.long_date().to_lowercase().contains("ноября"), "{}", labels.long_date());
+        assert_eq!(labels.day_short(0).to_lowercase(), "пн");
+        let november = labels.month_title().to_owned();
+        labels.update(CalendarLocale::Named("ru-RU"), 2026, 12, d(2026, 11, 12));
+        assert_ne!(labels.month_title(), november);
+        assert!(labels.month_title().to_lowercase().contains("декабр"), "{}", labels.month_title());
+        let russian_long_date = labels.long_date().to_owned();
+        labels.update(CalendarLocale::Named("en-US"), 2026, 11, d(2026, 11, 12));
+        assert_eq!(labels.month_title(), "November 2026");
+        assert_eq!(labels.long_date(), "Thursday, November 12, 2026");
+        assert_eq!(labels.day_short(0), "Mo");
+        assert_ne!(labels.long_date(), russian_long_date);
+    }
+
+    #[test]
     fn the_keys_move_a_day_a_week_a_month_or_to_today() {
         let today = d(2026, 11, 12);
         let at = |from, key| key_target(from, key, today);
@@ -519,6 +693,15 @@ mod tests {
         assert_eq!(with_seconds("HH:mm"), "HH:mm:ss");
         assert_eq!(with_seconds("h:mm tt"), "h:mm:ss tt", "a 12-hour clock stays one");
         assert_eq!(with_seconds("tt h:mm"), "tt h:mm:ss");
+        assert!(!has_seconds("h:mm 's o''clock' tt"));
+        assert_eq!(with_seconds("h:mm 's o''clock' tt"), "h:mm:ss 's o''clock' tt");
+        assert_eq!(with_seconds("hh'.'m tt"), "hh'.'m'.'ss tt");
+        assert_eq!(without_seconds("H:mm:ss"), "H:mm");
+        assert_eq!(without_seconds("hh:ss tt"), "hh tt");
+        assert_eq!(without_seconds("h.mm.ss tt"), "h.mm tt");
+        assert_eq!(without_seconds("h:mm 's o''clock' tt"), "h:mm 's o''clock' tt");
+        assert_eq!(without_seconds("tt hh'.'m'.'ss"), "tt hh'.'m");
+        assert_eq!(without_seconds("ss:mm"), "mm");
         assert_eq!(with_seconds("HH.mm"), "HH.mm.ss", "the separator between hours and minutes is reused");
         assert_eq!(with_seconds("HH:mm:ss"), "HH:mm:ss", "already has seconds");
         assert_eq!(with_seconds("h:mm:ss tt"), "h:mm:ss tt");

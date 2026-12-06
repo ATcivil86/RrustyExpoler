@@ -31,10 +31,8 @@
 //!   the PANEL draws its own search field, the one with the keyboard, in the same place at the same size ([`ViewFrame::layout`]
 //!   has the rectangle, `grow_head.rs` the numbers). A press on the field in the island's window (which lies over it and takes the
 //!   pointer) gives the keyboard to the panel's field (`panel::focus_start_field`).
-//! * THE HEADER (`Stays::RowAndField`). The account's picture and name, the gear and the power button, which the panel had at the
-//!   bottom, stand in a header at the TOP of the panel, in the room the panel's field used to take, with a hairline under it
-//!   (`grow_head.rs` has the numbers, `start_row.rs` draws it). The panel's own footer is not drawn while the glass is grown, so the panel
-//!   is placed [`panel_size`] shorter and the content between the header and the island's row keeps the height it had.
+//! * THE HEADER (`Stays::RowAndField`). The account's picture and name stand at the top of the panel. Selected links and power stay
+//!   in the panel footer. The panel keeps its height, so its content keeps the height it had.
 //! * THE PLAIN FILL FOLLOWS THE ENGINE. Whether the panel paints its dense plain fill (a glass that is not there) or the thin wash over a
 //!   running glass is decided in [`view_frame`] from the engine's own report at that frame, the same signal the clock waited for. The
 //!   view's `PopupGlass` learns it from a watch every 50 ms; until it did, the first frames of the motion were an opaque dark box. A
@@ -122,21 +120,21 @@ pub struct Cfg {
 /// asked here.
 pub fn config(id: PanelId, kind: Kind, cx: &App) -> Option<Cfg> {
     let s = cx.try_global::<Settings>()?;
-    stays_for(id, kind, s.dock_start_grow, s.dock_own_start).map(|stays| Cfg { kind, stays })
+    stays_for(id, kind, s.dock_start_grow, s.dock_own_start, host::center_start(cx)).map(|stays| Cfg { kind, stays })
 }
 
 /// [`config`]'s rule, with the two settings as values (`grow`: "panels grow out of their islands"; `own_start`: our own Start).
-fn stays_for(id: PanelId, kind: Kind, grow: bool, own_start: bool) -> Option<Stays> {
+fn stays_for(id: PanelId, kind: Kind, grow: bool, own_start: bool, center_start: bool) -> Option<Stays> {
     if !grow {
         return None;
     }
     match kind {
-        Kind::Left => (id == PanelId::START && own_start).then_some(Stays::RowAndField),
+        Kind::Left => (id == PanelId::START && own_start && !center_start).then_some(Stays::RowAndField),
         // Every panel of the right island grows out of it, the panel of hidden tray icons too. (From 2026-11-16 to 2026-11-29 that
         // panel was a pop-up: a request that the DOCK should not grow when the tray opens was read as this island; it meant the
         // middle island.)
         Kind::Right => Some(Stays::Row),
-        Kind::Middle => None,
+        Kind::Middle => (id == PanelId::START && own_start && center_start).then_some(Stays::Detached),
     }
 }
 
@@ -182,7 +180,7 @@ struct Grow {
     /// what a good opening has; the count is logged at the end of the motion so a live run says whether the dark box came back.
     plain_frames: u32,
     /// The last shape and radius queued for the window, and its area (to send the smaller glass before the smaller region).
-    sent: Option<(FRect, f32)>,
+    sent: Option<(FRect, f32, Rect)>,
     arm: Option<Task<()>>,
     deadline: Option<Task<()>>,
     /// The panel window's rectangle (device px, screen coordinates): the grown rectangle, and while the standing glass changes its
@@ -235,6 +233,7 @@ fn screen_rect(r: FRect) -> Rect {
 /// What one frame sends to the window: its region and its glass.
 struct Push {
     hwnd: isize,
+    move_to: Option<(i32, i32)>,
     dark: bool,
     parts: Vec<hit::Part>,
     shape: FRect,
@@ -246,6 +245,9 @@ struct Push {
 
 impl Push {
     fn run(self) {
+        if let Some(origin) = self.move_to {
+            rf_win::dock::panel::move_client_origin(self.hwnd, origin);
+        }
         let glass = || {
             rf_win::glass::set_options(
                 self.hwnd,
@@ -273,22 +275,28 @@ impl Grow {
         f
     }
 
-    /// A frame's glass in the panel window's own coordinates: x, y, w, h.
+    fn frame_window(&self, frame: &Frame) -> Rect {
+        if self.cfg.stays == Stays::Detached { self.spec.detached_window(frame) } else { self.window }
+    }
+
     fn in_window(&self, f: &Frame) -> FRect {
-        [f.rect[0] - self.window.left as f32, f.rect[1] - self.window.top as f32, f.rect[2], f.rect[3]]
+        let window = self.frame_window(f);
+        [f.rect[0] - window.left as f32, f.rect[1] - window.top as f32, f.rect[2], f.rect[3]]
     }
 
     /// The frame as a thing to send, or `None` when it is the one already sent.
     fn plan_send(&mut self, f: &Frame) -> Option<Push> {
         let shape = self.in_window(f);
-        if self.sent == Some((shape, f.radius)) {
+        let window = self.frame_window(f);
+        if self.sent == Some((shape, f.radius, window)) {
             return None;
         }
         let area = |s: &FRect| s[2] * s[3];
-        let growing = self.sent.is_none_or(|(old, _)| area(&shape) >= area(&old));
-        self.sent = Some((shape, f.radius));
-        let parts = hit::parts(shape, f.radius, &[], self.window.width(), self.window.height());
-        Some(Push { hwnd: self.hwnd, dark: self.dark, parts, shape, radius: f.radius, growing })
+        let growing = self.sent.is_none_or(|(old, _, _)| area(&shape) >= area(&old));
+        let move_to = (self.cfg.stays == Stays::Detached && self.sent.is_none_or(|(_, _, old)| old != window)).then_some((window.left, window.top));
+        self.sent = Some((shape, f.radius, window));
+        let parts = hit::parts(shape, f.radius, &[], window.width(), window.height());
+        Some(Push { hwnd: self.hwnd, move_to, dark: self.dark, parts, shape, radius: f.radius, growing })
     }
 }
 
@@ -315,6 +323,9 @@ pub struct Prep {
 /// glass shows and take its clicks. Such a panel does not grow: it opens the ordinary way, a stand-alone pop-up above the island with
 /// its own 120 ms easing, exactly as with the setting off. Logged (once for each opening).
 pub fn fits(cfg: Cfg, island_glass: Rect, panel: Rect, scale: f32, cx: &App) -> bool {
+    if cfg.stays == Stays::Detached {
+        return true;
+    }
     let grown = grow::grown_rect(island_glass, panel);
     let margin = layout::px(rf_win::dock::panel::GAP, scale);
     let kinds: Vec<Kind> = [Kind::Left, Kind::Middle, Kind::Right].into_iter().filter(|k| *k != cfg.kind).collect();
@@ -350,14 +361,10 @@ fn cfg_corner(cfg: Cfg) -> Corner {
     }
 }
 
-/// The size (logical px) a panel that grows is placed with, from the size it would have as an ordinary panel: one that draws a header
-/// and a field (the Start panel) gives up its own bottom row (the island's row is its bottom row, its account, gear and power button
-/// are in the header, `grow_head.rs`), so its content area keeps the height it had and the glass is one row shorter. The others keep
-/// their size.
+/// The size (logical px) a growing panel keeps. The Start panel keeps its footer beside the island's own row.
 pub fn panel_size(cfg: Cfg, size: (f32, f32)) -> (f32, f32) {
     match cfg.stays {
-        Stays::RowAndField => (size.0, grow::height_without_own_row(size.1)),
-        Stays::Row => size,
+        Stays::RowAndField | Stays::Row | Stays::Detached => size,
     }
 }
 
@@ -366,19 +373,27 @@ pub fn panel_size(cfg: Cfg, size: (f32, f32)) -> (f32, f32) {
 /// Opening it again while it is closing keeps the clock where it is and turns it round.
 pub fn prepare(p: Prep, cx: &mut App) -> Option<Rect> {
     let unit = host::dock_unit(cx)?;
-    let spec = Spec::new(p.island_glass, p.panel, Corner::from(p.side), layout::radius() * unit, PANEL_RADIUS * p.scale);
+    let mon = host::active(cx);
+    let radius_to = PANEL_RADIUS * p.scale;
+    let spec = if p.cfg.stays == Stays::Detached {
+        let icon = host::joined_start_button_rect_on(mon, cx)?;
+        let button = start_button_rect(icon, p.panel);
+        Spec::from_start_button(button, p.panel, 8.0 * unit, radius_to)
+    } else {
+        Spec::new(p.island_glass, p.panel, Corner::from(p.side), layout::radius() * unit, radius_to)
+    };
     let grown = spec.grown;
     let extra = grown.bottom - p.panel.bottom;
     // (the Start panel is as wide as its glass; a narrow panel of the right island is lined up with the island's right edge in a glass as wide as the island)
-    let content = grow_panels::content_rect_in(grown, p.panel, Corner::from(p.side), p.id != super::panel::OVERFLOW);
-    let mon = host::active(cx);
-    // (the pinned apps that are not running stand at the left island's right end: the field stops before them, so they stay usable)
-    let pins_room = host::left_island_on(mon, cx).map_or(0.0, |l| super::left::pins_extra(l.read(cx).pins()));
-    let head = (p.cfg.stays == Stays::RowAndField).then(|| grow_head::layout(p.island_glass, p.panel, grown, unit, p.scale, pins_room));
+    let content = super::panel::grown_content(p.id, grown, p.panel, p.side);
+    let head = (p.cfg.stays == Stays::RowAndField).then(|| {
+        let pins_room = host::left_island_on(mon, cx).map_or(0.0, |left| super::left::pins_extra(left.read(cx).pins()));
+        grow_head::layout(p.island_glass, p.panel, grown, unit, p.scale, pins_room)
+    });
     let animate = crate::settings::animations();
     let now = backdrop::now_ms();
     if let Some(g) = grow_mut(cx)
-        && g.id == p.id
+        && g.id == p.id && g.mon == mon && g.cfg == p.cfg
     {
         // already there (the second look after the view has opened, or the button pressed again during a closing): the rectangles may
         // have moved, the clock is kept
@@ -411,7 +426,7 @@ pub fn prepare(p: Prep, cx: &mut App) -> Option<Rect> {
             g.resize_end = None;
             g.window = grown;
         }
-        let window = g.window;
+        let window = g.frame_window(&g.frame(now));
         if let Again::TurnedBack { from, remaining_ms } = g.run.reopen(now, animate) {
             log::info!("dock: grow start: turned back to opening from s={from:.2}, {remaining_ms} ms to go");
             schedule_deadline(remaining_ms, cx);
@@ -426,6 +441,7 @@ pub fn prepare(p: Prep, cx: &mut App) -> Option<Rect> {
     }
     // (a growth of another panel that was left behind gives the island its glass back first)
     release(cx);
+    let window = if p.cfg.stays == Stays::Detached { spec.detached_window(&spec.at(0.0)) } else { grown };
     cx.set_global(GrowGlobal(Some(Grow {
         id: p.id,
         mon,
@@ -450,7 +466,13 @@ pub fn prepare(p: Prep, cx: &mut App) -> Option<Rect> {
         resize: None,
         resize_end: None,
     })));
-    Some(grown)
+    Some(window)
+}
+
+fn start_button_rect(icon: Rect, panel: Rect) -> Rect {
+    let width = icon.width().min(panel.width());
+    let height = icon.height().min(panel.height());
+    Rect::from_xywh(icon.left + (icon.width() - width) / 2, icon.top + (icon.height() - height) / 2, width, height)
 }
 
 /// One timer per change of size: when the spring has come to rest (and a little over) the glass is the new size, and the window, which
@@ -485,8 +507,8 @@ fn end_resize(cx: &mut App) {
 
 /// Whether this panel is on its way back into its island right now: the button pressed now is a REVERSAL of the motion (the panel keeps
 /// what it shows: the typed text, the page), not a new opening.
-pub fn is_closing(id: PanelId, cx: &App) -> bool {
-    grow_ref(cx).is_some_and(|g| g.id == id && g.run.is_closing())
+pub fn is_closing_on(id: PanelId, mon: host::MonId, cx: &App) -> bool {
+    grow_ref(cx).is_some_and(|g| g.id == id && g.mon == mon && g.run.is_closing())
 }
 
 /// Called from the task that shows the panel's window, BEFORE it is shown: what to do (outside any update of the app, the window calls
@@ -604,7 +626,9 @@ fn start_clock(cx: &mut App) {
     g.frames = 0;
     g.plain_frames = 0;
     g.arm = None;
-    g.island.borrow_mut().set_hidden(true);
+    if g.cfg.stays != Stays::Detached {
+        g.island.borrow_mut().set_hidden(true);
+    }
     let (a, b) = (g.spec.island, g.spec.grown);
     log::info!(
         "dock: grow start: opening, {rem} ms (animations {}), engine {:?}, glass {}x{} -> {}x{} px, waited {:?} for the glass",
@@ -706,7 +730,13 @@ fn nudge_views(cx: &mut App) {
 /// every closing.
 pub fn begin_close(cx: &mut App) -> Option<u32> {
     let now = backdrop::now_ms();
+    let current_icon = grow_ref(cx)
+        .filter(|g| g.cfg.stays == Stays::Detached && !g.run.moving(now) && g.resize.is_none())
+        .and_then(|g| host::joined_start_button_rect_on(g.mon, cx));
     let g = grow_mut(cx)?;
+    if let Some(icon) = current_icon {
+        g.spec.island = start_button_rect(icon, g.spec.grown);
+    }
     match g.run.begin_close(now) {
         Shrink::Nothing => {
             g.arm = None;
@@ -817,7 +847,8 @@ pub fn view_frame(id: PanelId, cx: &mut App) -> Option<ViewFrame> {
         g.plain_frames += 1;
     }
     let scale = g.scale.max(0.1);
-    let origin = (g.window.left as f32, g.window.top as f32);
+    let window = g.frame_window(&f);
+    let origin = (window.left as f32, window.top as f32);
     let logical = |r: FRect| [(r[0] - origin.0) / scale, (r[1] - origin.1) / scale, r[2] / scale, r[3] / scale];
     // The panel's own rectangle. While the glass goes to a new size its content goes with the glass: the edges of the rectangle that
     // are the glass's edges are where the glass's are at this frame, so the header stays at the glass's top all the way.
@@ -849,7 +880,7 @@ pub fn view_frame(id: PanelId, cx: &mut App) -> Option<ViewFrame> {
         plain: wash.plain,
         extra_bottom: g.extra as f32 / scale,
         area: logical(area),
-        line_y: Some((g.spec.island.top - g.window.top) as f32 / scale),
+        line_y: (g.cfg.stays != Stays::Detached).then_some((g.spec.island.top - window.top) as f32 / scale),
         layout: g.head,
         moving,
     };
@@ -891,13 +922,6 @@ pub fn field_in_row(cx: &App) -> bool {
     grow_ref(cx).is_some_and(|g| g.head.is_some())
 }
 
-/// The height (logical px) of the bottom row the panel does not draw while its glass is grown (its line and its row: the island's row is
-/// the glass's bottom row then, the account, the gear and the power button are in the header); 0 for a panel that draws its own. The
-/// page layout counts it back in, so the content has the height it had.
-pub fn own_row_given_up(cx: &App) -> f32 {
-    grow_ref(cx).filter(|g| g.head.is_some()).map_or(0.0, |_| grow::OWN_ROW_H)
-}
-
 /// What an island draws while its glass is part of the grown one: its whole row, as it is. Only its search field is not drawn when the
 /// panel draws its own in its place.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -915,7 +939,7 @@ pub struct IslandFade {
 /// not up yet).
 pub fn island_fade(mon: host::MonId, kind: Kind, cx: &App) -> Option<IslandFade> {
     let g = grow_ref(cx)?;
-    if g.cfg.kind != kind || g.mon != mon || g.run.phase != Phase::Running {
+    if g.cfg.stays == Stays::Detached || g.cfg.kind != kind || g.mon != mon || g.run.phase != Phase::Running {
         return None;
     }
     let field_hidden = g.cfg.stays.field_is_the_panels();
@@ -927,19 +951,22 @@ pub fn island_fade(mon: host::MonId, kind: Kind, cx: &App) -> Option<IslandFade>
 #[cfg(test)]
 mod tests {
     // (not `super::*`: that would bring in gpui's own `test` attribute, which shadows the standard one)
-    use super::{Cfg, Corner, Grow, IslandGlass, Instant, Kind, PanelId, Phase, Rc, RefCell, Rect, Run, Settings, Spec, Stays, cfg_corner, hit, panel_size, screen_rect};
+    use super::{Cfg, Corner, Grow, IslandGlass, Instant, Kind, PanelId, Phase, Rc, RefCell, Rect, Run, Settings, Spec, Stays, cfg_corner, hit, layout, panel_size, screen_rect, start_button_rect};
 
     /// Which panels grow: Start out of the left island, every panel of the right island out of it (the hidden tray icons' too).
     #[test]
     fn the_right_islands_panels_grow_out_of_it_the_tray_panel_too() {
         use super::stays_for;
         let overflow = super::super::panel::OVERFLOW;
-        assert_eq!(stays_for(overflow, Kind::Right, true, true), Some(Stays::Row));
-        assert_eq!(stays_for(PanelId("control-centre"), Kind::Right, true, true), Some(Stays::Row));
-        assert_eq!(stays_for(PanelId::START, Kind::Left, true, true), Some(Stays::RowAndField));
-        assert_eq!(stays_for(PanelId::START, Kind::Left, true, false), None, "Windows' own Start does not grow");
-        assert_eq!(stays_for(PanelId("control-centre"), Kind::Right, false, true), None, "the setting is off");
-        assert_eq!(stays_for(PanelId("anything"), Kind::Middle, true, true), None);
+        for centered in [false, true] {
+            assert_eq!(stays_for(overflow, Kind::Right, true, true, centered), Some(Stays::Row));
+        }
+        assert_eq!(stays_for(PanelId("control-centre"), Kind::Right, true, true, false), Some(Stays::Row));
+        assert_eq!(stays_for(PanelId::START, Kind::Left, true, true, false), Some(Stays::RowAndField));
+        assert_eq!(stays_for(PanelId::START, Kind::Middle, true, true, true), Some(Stays::Detached));
+        assert_eq!(stays_for(PanelId::START, Kind::Middle, true, false, true), None, "Windows' own Start does not grow");
+        assert_eq!(stays_for(PanelId("control-centre"), Kind::Right, false, true, true), None, "the setting is off");
+        assert_eq!(stays_for(PanelId("anything"), Kind::Middle, true, true, true), None);
     }
 
     /// The right island's panels grow out of its bottom RIGHT corner, the left island's out of its bottom left one, and neither of them
@@ -955,13 +982,29 @@ mod tests {
         }
     }
 
-    /// The Start panel gives up its own bottom row when it grows (its account, gear and power button are in the header); the others keep
-    /// their size.
+    /// The Start panel keeps its own bottom row under the content while the island keeps its row.
     #[test]
-    fn only_the_panel_with_a_header_gives_up_its_bottom_row() {
+    fn the_start_panel_keeps_its_height_for_its_footer() {
         let start = Cfg { kind: Kind::Left, stays: Stays::RowAndField };
-        assert_eq!(panel_size(start, (642.0, 720.0)), (642.0, 655.0));
+        assert_eq!(panel_size(start, (642.0, 720.0)), (642.0, 720.0));
+        assert_eq!(panel_size(Cfg { kind: Kind::Middle, stays: Stays::Detached }, (642.0, 720.0)), (642.0, 720.0));
         assert_eq!(panel_size(Cfg { kind: Kind::Right, stays: Stays::Row }, (360.0, 500.0)), (360.0, 500.0));
+    }
+
+    #[test]
+    fn the_detached_start_uses_the_painted_app_slot_on_its_monitor() {
+        for unit in [1.25, 2.0] {
+            for glyph_size in [44.0, 62.0] {
+                let size = layout::px(glyph_size, unit);
+                let icon = Rect::from_xywh(-1260, 900, size, size);
+                let panel = Rect::from_xywh(-1100, 100, 600, 800);
+                assert_eq!(start_button_rect(icon, panel), icon);
+                let tiny = Rect::from_xywh(-1100, 100, 22, 22);
+                let clipped = start_button_rect(icon, tiny);
+                assert!(icon.covers(&clipped));
+                assert_eq!((clipped.width(), clipped.height()), (22, 22));
+            }
+        }
     }
 
     fn a_growth() -> Grow {
@@ -1029,6 +1072,24 @@ mod tests {
         c.run.settle(1_000);
         assert_eq!(c.run.phase, Phase::Closed);
         assert_eq!(c.frame(10_000), c.spec.at(0.0));
+    }
+
+    #[test]
+    fn a_detached_frame_moves_the_window_from_the_logo_to_the_centered_panel() {
+        let mut g = a_growth();
+        let logo = Rect::new(-1_895, 845, -1_855, 885);
+        let panel = Rect::new(-1_348, -55, -573, 795);
+        g.cfg.stays = Stays::Detached;
+        g.spec = Spec::from_start_button(logo, panel, 10.0, 10.0);
+        g.scale = 1.25;
+        let first_window = g.spec.detached_window(&g.spec.at(0.0));
+        g.window = first_window;
+        let first = g.plan_send(&g.frame(0)).unwrap();
+        assert_eq!(first.move_to, Some((first_window.left, first_window.top)));
+        assert_eq!(first.shape, [logo.left as f32 - first_window.left as f32, logo.top as f32 - first_window.top as f32, 40.0, 40.0]);
+        let last = g.plan_send(&g.frame(220)).unwrap();
+        assert_eq!(last.move_to, Some((panel.left, panel.top)));
+        assert_eq!(last.shape, [0.0, 0.0, panel.width() as f32, panel.height() as f32]);
     }
 
     #[test]

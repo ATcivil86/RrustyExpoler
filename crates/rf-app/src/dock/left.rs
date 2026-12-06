@@ -51,12 +51,16 @@ pub struct LeftIsland {
 
 /// A launcher's square, the space between two, and the space before the first (dock units).
 const PIN: f32 = plan::BUTTON;
-const PIN_GAP: f32 = 4.0;
+const PIN_GAP: f32 = plan::LEFT_PIN_GAP;
 const PIN_START_GAP: f32 = plan::WEATHER_GAP;
 
 /// What `n` launchers add to the island's width.
 pub(super) fn pins_extra(n: usize) -> f32 {
-    if n == 0 { 0.0 } else { PIN_START_GAP + n as f32 * PIN + (n - 1) as f32 * PIN_GAP }
+    if n == 0 { 0.0 } else { PIN_START_GAP + pins_width(n) }
+}
+
+fn pins_width(n: usize) -> f32 {
+    if n == 0 { 0.0 } else { n as f32 * PIN + (n - 1) as f32 * PIN_GAP }
 }
 
 impl LeftIsland {
@@ -70,7 +74,13 @@ impl LeftIsland {
             weather: None,
             condition_room: true,
             weather_gen: 0,
-            reported: if mon.is_home() { plan::left_width(None) } else { plan::left_width_secondary(content.search) },
+            reported: if cx.global::<crate::settings::Settings>().dock_center_start {
+                plan::joined_left_width(plan::shown_search(content.search), None, None, 0)
+            } else if mon.is_home() {
+                plan::left_width(None)
+            } else {
+                plan::left_width_secondary(content.search)
+            },
             button: StartButton::new(),
             t0: Instant::now(),
             pins_n: 0,
@@ -79,11 +89,11 @@ impl LeftIsland {
         me
     }
 
-    pub fn width(&self) -> f32 {
-        if !self.mon.is_home() {
-            // (no weather here: it is the primary monitor's)
-            return plan::left_width_secondary(self.search);
+    pub fn width(&self, cx: &App) -> f32 {
+        if super::host::center_start(cx) {
+            return plan::joined_left_width(plan::shown_search(self.search), self.weather.map(|o| o.text()).as_deref(), self.condition_text(), self.pins_n);
         }
+        if !self.mon.is_home() { return plan::left_width_secondary(self.search); }
         self.base_width() + pins_extra(self.pins_n)
     }
 
@@ -108,8 +118,10 @@ impl LeftIsland {
     }
 
     /// The launchers' boxes (dock units from the glass's top left corner), after the rest of the row.
-    fn pin_boxes(&self) -> Vec<[f32; 4]> {
-        let x0 = self.base_width() - plan::SIDE_PAD + PIN_START_GAP;
+    fn pin_boxes(&self, cx: &App) -> Vec<[f32; 4]> {
+        let center_start = super::host::center_start(cx);
+        let pin_width = pins_width(self.pins_n);
+        let x0 = if center_start { self.wanted_length(cx) - plan::SIDE_PAD - pin_width } else { self.base_width() - plan::SIDE_PAD + PIN_START_GAP };
         let y = (rf_win::dock::layout::SIDE_HEIGHT - PIN) / 2.0;
         (0..self.pins_n).map(|i| [x0 + i as f32 * (PIN + PIN_GAP), y, PIN, PIN]).collect()
     }
@@ -125,7 +137,12 @@ impl LeftIsland {
         let Some(o) = self.weather else { return false };
         let Some(label) = weather_text::code_label(o.code) else { return false };
         let Some((display, right, middle)) = super::host::weather_room(cx) else { return false };
-        let fits = plan::condition_line_fits(display, right, middle, plan::left_width_lines(Some(&o.text()), Some(label)));
+        let width = if super::host::center_start(cx) {
+            plan::joined_left_width(plan::shown_search(self.search), Some(&o.text()), Some(label), self.pins_n)
+        } else {
+            plan::left_width_lines(Some(&o.text()), Some(label))
+        };
+        let fits = plan::condition_line_fits(display, right, middle, width);
         std::mem::replace(&mut self.condition_room, fits) != fits
     }
 
@@ -173,6 +190,20 @@ impl LeftIsland {
         cx.notify();
     }
 
+    fn joined_left_controls(&self, cx: &App) -> Vec<[f32; 4]> {
+        use Search::*;
+        let mut controls = Vec::new();
+        if let Some(search) = plan::shown_search(self.search) {
+            let (width, height) = match if super::host::vertical(cx) { Button } else { search } {
+                Field => (plan::SEARCH_W, plan::SEARCH_H),
+                Button => (plan::SEARCH_BUTTON, plan::SEARCH_BUTTON),
+            };
+            controls.push([plan::SIDE_PAD, (rf_win::dock::layout::SIDE_HEIGHT - height) / 2.0, width, height]);
+        }
+        controls.extend(self.pin_boxes(cx));
+        controls
+    }
+
     /// Opens the dock's glass context menu anchored at the current cursor X position.
     fn open_glass_menu(&self, cx: &mut App) {
         let Some((x, _)) = rf_win::dock::panel::cursor() else { return };
@@ -207,14 +238,16 @@ impl LeftIsland {
         let point = ((f32::from(at.x) - ml) / k, (f32::from(at.y) - mt) / k);
         let vertical = super::host::vertical(cx);
         let point = if vertical { (point.1, point.0) } else { point };
-        let controls = if vertical {
+        let controls = if super::host::center_start(cx) {
+            self.joined_left_controls(cx)
+        } else if vertical {
             let mut c = super::empty::left_controls_secondary(Search::Button);
             let start = self.wanted_length(cx) - plan::SIDE_PAD - pins_extra(self.pins_n) + PIN_START_GAP;
             c.extend((0..self.pins_n).map(|i| [start + i as f32 * (PIN + PIN_GAP), (rf_win::dock::layout::SIDE_HEIGHT - PIN) / 2.0, PIN, PIN]));
             c
         } else if self.mon.is_home() {
             let mut c = super::empty::left_controls();
-            c.extend(self.pin_boxes());
+            c.extend(self.pin_boxes(cx));
             c
         } else {
             super::empty::left_controls_secondary(self.search)
@@ -233,13 +266,23 @@ impl LeftIsland {
         cx.notify();
     }
 
+    pub fn center_start_setting_changed(&mut self, cx: &mut Context<Self>) {
+        self.sync_content(cx);
+        self.sync_room(cx);
+        self.reported = self.wanted_length(cx);
+        super::host::set_width(self.mon, Kind::Left, self.reported, cx);
+        cx.notify();
+    }
+
     fn wanted_length(&self, cx: &App) -> f32 {
-        if !super::host::vertical(cx) { return self.width(); }
+        if !super::host::vertical(cx) { return self.width(cx); }
         let search = plan::shown_search(self.search).is_some();
-        2.0 * plan::SIDE_PAD + plan::LOGO
-            + if search { plan::LOGO_GAP + plan::SEARCH_BUTTON } else { 0.0 }
-            + if self.weather.is_some() { plan::WEATHER_GAP + 36.0 } else { 0.0 }
-            + pins_extra(self.pins_n)
+        let joined = super::host::center_start(cx);
+        let mut length = if joined { 0.0 } else { plan::LOGO };
+        for (exists, gap, width) in [(search, plan::LOGO_GAP, plan::SEARCH_BUTTON), (self.weather.is_some(), plan::WEATHER_GAP, 36.0), (self.pins_n > 0, PIN_START_GAP, pins_width(self.pins_n))] {
+            if exists { length += width + if length > 0.0 { gap } else { 0.0 }; }
+        }
+        if length == 0.0 { 0.0 } else { 2.0 * plan::SIDE_PAD + length }
     }
 
     fn report_width(&mut self, cx: &mut Context<Self>) {
@@ -372,6 +415,14 @@ pub(super) fn press_start(mon: MonId, cx: &mut App) {
     }
 }
 
+pub(super) fn start_context_menu(mon: MonId, cx: &mut App) {
+    if own_start(cx) {
+        super::panel::start_system_menu_on(mon, cx);
+    } else {
+        rf_win::dock::triggers::power_user_menu();
+    }
+}
+
 /// Whether the logo and the search field open our own Start panel (the setting "rustyfiles Başlat menüsünü kullan"; on by default).
 fn own_start(cx: &App) -> bool {
     cx.try_global::<crate::settings::Settings>().is_none_or(|s| s.dock_own_start)
@@ -392,6 +443,8 @@ impl Render for LeftIsland {
         // (a button held down on the search field: a plate stronger than the hover's, so that the press can be seen)
         let plate = pal.press_plate().hsla();
         let secondary = pal.text_secondary().hsla();
+        let center_start = super::host::center_start(cx);
+        let has_content = !center_start || self.wanted_length(cx) > 0.0;
 
         // the Start button: the plate, the logo's size and whether more frames are needed all come from its states at this moment
         let now = self.now_ms();
@@ -445,12 +498,7 @@ impl Render for LeftIsland {
                     return;
                 }
                 cx.stop_propagation();
-                if own_start(cx) {
-                    super::panel::start_system_menu_on(mon, cx);
-                } else {
-                    // our Start is off: Windows' own menu, as its Start button's right click gives (issue 156: it did nothing)
-                    rf_win::dock::triggers::power_user_menu();
-                }
+                start_context_menu(mon, cx);
             })
             .on_mouse_up(MouseButton::Left, cx.listener(|me, _, _, cx| me.logo_release(true, cx)))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|me, _, _, cx| me.logo_release(false, cx)))
@@ -461,12 +509,12 @@ impl Render for LeftIsland {
         // hide it (`plan::shown_search`)
         let shown = plan::shown_search(self.search);
         // (issue 907: "Start only on the main screen" leaves the button off the other screens' docks, the vertical dock aside)
-        let show_logo = vertical || self.mon.is_home() || plan::secondary_logo(shown);
+        let show_logo = !center_start && (vertical || self.mon.is_home() || plan::secondary_logo(shown));
         let button = vertical || shown == Some(Search::Button);
         let search = shown.is_some().then(|| h_flex()
             .id("dock-search")
             .when(!vertical && show_logo, |d| d.ml(px(plan::LOGO_GAP * k)))
-            .when(vertical, |d| d.mt(px(plan::LOGO_GAP * k)))
+            .when(vertical && show_logo, |d| d.mt(px(plan::LOGO_GAP * k)))
             .w(px(if button { plan::SEARCH_BUTTON } else { plan::SEARCH_W } * k))
             .h(px(if button { plan::SEARCH_BUTTON } else { plan::SEARCH_H } * k))
             .when(!button, |d| d.px(px(plan::FIELD_PAD_X * k)).gap(px(plan::FIELD_GAP * k)))
@@ -515,6 +563,7 @@ impl Render for LeftIsland {
             }));
 
         // the picture at the left of the temperature and, when the display has room, the condition in words under it
+        let weather_gap = if center_start && shown.is_none() { 0.0 } else { plan::WEATHER_GAP };
         let words = if vertical { None } else { self.condition_text() };
         let weather = self.weather.map(|o| {
             // the text column is exactly as wide as the plan says (the island's width is the sum), whatever the real font makes of the
@@ -531,8 +580,8 @@ impl Render for LeftIsland {
                 None => text_14(div(), k).child(o.text()).into_any_element(),
             };
             h_flex()
-                .when(!vertical, |d| d.ml(px(plan::WEATHER_GAP * k)).gap(px(plan::WEATHER_TEXT_GAP * k)))
-                .when(vertical, |d| d.flex_col().mt(px(plan::WEATHER_GAP * k)).gap(px(2. * k)))
+                .when(!vertical, |d| d.ml(px(weather_gap * k)).gap(px(plan::WEATHER_TEXT_GAP * k)))
+                .when(vertical, |d| d.flex_col().mt(px(weather_gap * k)).gap(px(2. * k)))
                 .items_center()
                 .opacity(weather_alpha)
                 // (the panel's widened field lies under this part of the island's window: a press here is a press on that field)
@@ -557,9 +606,8 @@ impl Render for LeftIsland {
             .filter(|p| !p.is_empty())
             .map(|pins| {
                 let hover = pal.hover_fill().hsla();
-                // (the Start panel's field stops before the launchers, so they keep their place and take clicks while it is open:
-                // only the weather fades into the room the field takes)
-                let mut row = h_flex().when(!vertical, |d| d.ml(px(PIN_START_GAP * k))).when(vertical, |d| d.flex_col().mt(px(PIN_START_GAP * k))).gap(px(PIN_GAP * k)).items_center();
+                let pin_start_gap = if center_start && shown.is_none() && self.weather.is_none() { 0.0 } else { PIN_START_GAP };
+                let mut row = h_flex().when(!vertical, |d| d.ml(px(pin_start_gap * k))).when(vertical, |d| d.flex_col().mt(px(pin_start_gap * k))).gap(px(PIN_GAP * k)).items_center();
                 for (i, (app, picture)) in pins.into_iter().enumerate() {
                     let glass = self.glass.clone();
                     let (for_click, for_menu, menu_pic) = (app.clone(), app.clone(), picture.clone());
@@ -593,11 +641,11 @@ impl Render for LeftIsland {
                 row
             });
 
-        super::host::island_box(pal, fallback, k)
+        super::host::island_box(pal, fallback && has_content, k)
             // a right click on the glass between and around the controls (or Shift+Right-click anywhere on the island): dock menu
             // (the controls are told from the glass by their boxes, `empty.rs::left_controls`, which mirror the row below: padding,
             // logo, gap, field; change one, change both)
-            .on_mouse_up(MouseButton::Right, cx.listener(|me, ev: &MouseUpEvent, _, cx| me.right_click(ev.position, ev.modifiers.shift, cx)))
+            .when(has_content, |d| d.on_mouse_up(MouseButton::Right, cx.listener(|me, ev: &MouseUpEvent, _, cx| me.right_click(ev.position, ev.modifiers.shift, cx))))
             .child(h_flex().size_full().when(!vertical, |d| d.px(px(plan::SIDE_PAD * k))).when(vertical, |d| d.flex_col().py(px(plan::SIDE_PAD * k))).items_center().when(show_logo, |d| d.child(logo)).children(search).children(weather).children(launchers))
     }
 }

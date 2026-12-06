@@ -54,9 +54,9 @@ pub trait AppBarCalls {
     /// `ABM_NEW`. False: Explorer did not take the registration.
     fn register(&mut self) -> bool;
     /// `ABM_QUERYPOS` for `edge` (the whole bottom edge of the monitor): the rectangle after the system took away what other toolbars hold.
-    fn query(&mut self, edge: Rect) -> Rect;
+    fn query(&mut self, edge: Rect) -> Option<Rect>;
     /// `ABM_SETPOS`.
-    fn set_pos(&mut self, rc: Rect);
+    fn set_pos(&mut self, rc: Rect) -> Option<Rect>;
     /// `ABM_REMOVE`.
     fn remove(&mut self);
 }
@@ -84,6 +84,7 @@ pub struct Band {
     registered: bool,
     edge: DockEdge,
     granted: Option<Rect>,
+    requested: Option<Rect>,
     reasserts: u8,
     /// An announcement arrived and no registration has gone through since. The announcement does not say WHO sent it: Explorer
     /// after a restart (it holds nothing of ours), or any program - our own tray host broadcasts `TaskbarCreated` when it starts
@@ -111,6 +112,7 @@ impl Band {
     pub fn announced(&mut self) {
         self.registered = false;
         self.granted = None;
+        self.requested = None;
         self.reasserts = 0;
         self.announced = true;
     }
@@ -123,23 +125,11 @@ impl Band {
 
     /// Reserve an edge, replacing the registration when the dock changes position.
     pub fn apply_on(&mut self, api: &mut dyn AppBarCalls, want: Option<i32>, view: Option<(Rect, Rect)>, edge: DockEdge) -> Applied {
-        if self.edge != edge && want.is_some() {
-            if self.registered {
-                api.remove();
-                self.registered = false;
-            }
+        let Some(thickness) = want.filter(|value| *value > 0) else { return self.release(api) };
+        if self.edge != edge {
+            self.release(api);
             self.edge = edge;
-            self.reasserts = 0;
-            self.granted = None;
         }
-        let Some(thickness) = want else {
-            if self.registered {
-                api.remove();
-                self.registered = false;
-            }
-            self.reasserts = 0;
-            return if self.granted.take().is_some() { Applied::Released } else { Applied::Unchanged };
-        };
         let Some((monitor, work)) = view else { return Applied::Unchanged };
         if !self.registered {
             if !api.register() {
@@ -158,14 +148,18 @@ impl Band {
             self.announced = false;
             self.reasserts = 0;
         }
-        // the whole bottom edge is asked for; the system takes away what the Windows taskbar (and any toolbar that came first) holds,
-        // then the band is cut to its thickness at the bottom of what is left
-        let mut logical = edge_axes(api.query(monitor), edge);
-        logical.top = logical.bottom - thickness;
-        let rc = edge_axes(logical, edge);
-        if self.granted != Some(rc) {
+        let Some(available) = api.query(monitor).filter(|rect| valid_room(monitor, *rect)) else {
+            self.release(api);
+            return Applied::RegisterFailed;
+        };
+        let mut logical = edge_axes(available, edge);
+        let top = logical.bottom.saturating_sub(thickness).max(logical.top.saturating_add(1));
+        if top >= logical.bottom { return self.release(api) }
+        logical.top = top;
+        let request = edge_axes(logical, edge);
+        if self.requested != Some(request) {
             self.reasserts = 0;
-        } else if in_effect(logical, edge_axes(work, edge)) {
+        } else if self.granted.is_some_and(|grant| in_effect(edge_axes(grant, edge), edge_axes(work, edge))) {
             self.reasserts = 0;
             return Applied::Unchanged;
         } else if self.reasserts >= MAX_REASSERT {
@@ -173,10 +167,29 @@ impl Band {
         } else {
             self.reasserts += 1;
         }
-        api.set_pos(rc);
-        self.granted = Some(rc);
-        Applied::Set(rc)
+        let Some(grant) = api.set_pos(request).filter(|rect| valid_room(monitor, *rect)) else {
+            self.release(api);
+            return Applied::RegisterFailed;
+        };
+        self.requested = Some(request);
+        self.granted = Some(grant);
+        Applied::Set(grant)
     }
+
+    pub fn release(&mut self, api: &mut dyn AppBarCalls) -> Applied {
+        if self.registered || self.announced {
+            api.remove();
+        }
+        self.registered = false;
+        self.announced = false;
+        self.reasserts = 0;
+        self.requested = None;
+        if self.granted.take().is_some() { Applied::Released } else { Applied::Unchanged }
+    }
+}
+
+fn valid_room(monitor: Rect, room: Rect) -> bool {
+    room.right > room.left && room.bottom > room.top && monitor.covers(&room)
 }
 
 #[cfg(test)]
@@ -189,6 +202,9 @@ mod tests {
 
     /// Explorer, as far as the band is concerned: it holds a registration and the work area.
     struct Fake {
+        adjust_px: i32,
+        fail_query: bool,
+        fail_set: bool,
         explorer_has_us: bool,
         accept_new: bool,
         work: Rect,
@@ -199,7 +215,7 @@ mod tests {
 
     impl Fake {
         fn new() -> Fake {
-            Fake { explorer_has_us: false, accept_new: true, work: Rect::new(0, 0, 2560, 1440 - TASKBAR), calls: Vec::new(), honours: true }
+            Fake { adjust_px: 0, fail_query: false, fail_set: false, explorer_has_us: false, accept_new: true, work: Rect::new(0, 0, 2560, 1440 - TASKBAR), calls: Vec::new(), honours: true }
         }
         /// Explorer restarted: it forgot our registration and set the work area from its taskbar alone.
         fn restart(&mut self) {
@@ -222,17 +238,20 @@ mod tests {
             }
             self.accept_new
         }
-        fn query(&mut self, edge: Rect) -> Rect {
+        fn query(&mut self, edge: Rect) -> Option<Rect> {
             self.calls.push("query");
             assert!(self.explorer_has_us, "a query without a registration");
-            Rect { bottom: edge.bottom - TASKBAR, ..edge }
+            (!self.fail_query).then_some(Rect { bottom: edge.bottom - TASKBAR, ..edge })
         }
-        fn set_pos(&mut self, rc: Rect) {
+        fn set_pos(&mut self, rc: Rect) -> Option<Rect> {
             self.calls.push("setpos");
             assert!(self.explorer_has_us, "a setpos without a registration");
+            if self.fail_set { return None }
+            let rc = Rect { top: rc.top - self.adjust_px, bottom: rc.bottom - self.adjust_px, ..rc };
             if self.honours {
                 self.work.bottom = rc.top;
             }
+            Some(rc)
         }
         fn remove(&mut self) {
             self.calls.push("remove");
@@ -247,11 +266,11 @@ mod tests {
 
         impl AppBarCalls for RightBar {
             fn register(&mut self) -> bool { self.0.register() }
-            fn query(&mut self, rc: Rect) -> Rect {
-                edge_axes(self.0.query(edge_axes(rc, DockEdge::Right)), DockEdge::Right)
+            fn query(&mut self, rc: Rect) -> Option<Rect> {
+                self.0.query(edge_axes(rc, DockEdge::Right)).map(|r| edge_axes(r, DockEdge::Right))
             }
-            fn set_pos(&mut self, rc: Rect) {
-                self.0.set_pos(edge_axes(rc, DockEdge::Right));
+            fn set_pos(&mut self, rc: Rect) -> Option<Rect> {
+                self.0.set_pos(edge_axes(rc, DockEdge::Right)).map(|r| edge_axes(r, DockEdge::Right))
             }
             fn remove(&mut self) { self.0.remove(); }
         }
@@ -272,6 +291,32 @@ mod tests {
     fn go(b: &mut Band, f: &mut Fake, want: Option<i32>) -> Applied {
         let view = Some((MON, f.work));
         b.apply(f, want, view)
+    }
+
+    #[test]
+    fn failed_requests_discard_the_old_grant_and_unregister_before_retry() {
+        for fail_query in [false, true] {
+            let (mut band, mut explorer) = (Band::new(), Fake::new());
+            go(&mut band, &mut explorer, Some(BAND));
+            explorer.fail_query = fail_query;
+            explorer.fail_set = !fail_query;
+            assert_eq!(go(&mut band, &mut explorer, Some(BAND + 5)), Applied::RegisterFailed);
+            assert!(!band.registered() && band.granted().is_none());
+            assert_eq!(explorer.calls.last(), Some(&"remove"));
+            explorer.fail_set = false;
+            explorer.fail_query = false;
+            assert!(matches!(go(&mut band, &mut explorer, Some(BAND + 5)), Applied::Set(_)));
+        }
+    }
+
+    #[test]
+    fn explorer_adjustments_are_retained_across_identical_requests() {
+        let (mut band, mut explorer) = (Band::new(), Fake::new());
+        explorer.adjust_px = 5;
+        let Applied::Set(grant) = go(&mut band, &mut explorer, Some(BAND)) else { panic!("no grant") };
+        assert_eq!(grant.bottom, MON.bottom - TASKBAR - 5);
+        assert_eq!(band.granted(), Some(grant));
+        assert_eq!(go(&mut band, &mut explorer, Some(BAND)), Applied::Unchanged);
     }
 
     #[test]

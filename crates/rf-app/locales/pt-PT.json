@@ -2739,5 +2739,10 @@
  "ccae2600": "O tamanho de cada item por baixo; o de uma pasta quando é conhecido",
  "b40390eb": "Restaurar o último item eliminado",
  "2ed81140": "Esvaziar a Reciclagem",
- "fb33cf15": "Aparece com Shift premido ao clicar com o botão direito, ou com \"Mostrar sempre todos os comandos no menu de contexto\" ativo"
+ "fb33cf15": "Aparece com Shift premido ao clicar com o botão direito, ou com \"Mostrar sempre todos os comandos no menu de contexto\" ativo",
+ "a62108e5": "O botão Início, a pesquisa, as aplicações e o relógio aparecem na parte inferior de cada monitor. A meteorologia continua no monitor principal. Em ecrãs estreitos, o campo de pesquisa passa a botão e o sino fica oculto se necessário.",
+ "359abea7": "Mostrar a área de notificação nos outros monitores",
+ "fca0e321": "Quando a Dock está em todos os monitores, cada um mostra os ícones das aplicações na bandeja e os botões do sistema. Os ícones ocultos e os menus abrem-se no monitor onde clicar.",
+ "31d52f05": "Centrar o botão Início e as aplicações num único painel",
+ "7e435719": "O botão Iniciar aparece antes da primeira aplicação na Dock."
 }

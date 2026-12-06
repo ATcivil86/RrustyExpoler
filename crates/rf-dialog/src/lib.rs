@@ -53,11 +53,7 @@ mod com {
     use windows::core::{GUID, HRESULT, IUnknown, Interface, PCWSTR, PWSTR, Ref, Result, implement, w};
     use windows_core::{BOOL as WBOOL, IUnknownImpl as _};
 
-    use crate::proto::{Filter, Mode, Request};
-
-    /// How long to wait before offering a pick to the app again after its OnFileOk said S_FALSE: Firefox's input protection waits
-    /// `security.notification_enable_delay`, 500 ms out of the box, after the first folder.
-    const SECOND_OFFER_MS: u64 = 700;
+    use crate::proto::{Filter, Mode, Request, Response, PICKER_PROTOCOL_VERSION};
 
     type DllGetClassObjectFn = unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut c_void) -> HRESULT;
 
@@ -177,6 +173,10 @@ mod com {
         std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default()
     }
 
+    fn exe_identity() -> String {
+        std::env::current_exe().map(|path| path.to_string_lossy().to_lowercase()).unwrap_or_else(|_| exe_name().to_lowercase())
+    }
+
     #[derive(Default)]
     struct State {
         options: FILEOPENDIALOGOPTIONS,
@@ -187,6 +187,8 @@ mod com {
         default_ext: String,
         folder: Option<String>,
         default_folder: Option<String>,
+        client_guid: Option<String>,
+        folder_is_virtual: bool,
         file_name: String,
         /// The app added its own controls: only the real dialog can show them.
         customized: bool,
@@ -312,7 +314,10 @@ mod com {
         }
 
         fn request(&self, owner: HWND) -> Request {
+            let system_folder = unsafe { self.real.GetFolder() }.ok().and_then(|item| item_path(&item));
             let st = self.st.borrow();
+            let app_id = exe_identity();
+            let client_guid = st.client_guid.clone();
             let mode = if st.options.0 & FOS_PICKFOLDERS.0 != 0 {
                 Mode::Folder
             } else if self.save {
@@ -329,18 +334,20 @@ mod com {
                 }
             };
             let folder_from_app = st.folder.is_some() || file_dir.is_some();
-            let folder = st
-                .folder
-                .clone()
-                .or_else(|| st.default_folder.clone())
-                .or(file_dir)
-                .or_else(|| unsafe { self.real.GetFolder() }.ok().and_then(|item| item_path(&item)));
             Request {
+                protocol_version: PICKER_PROTOCOL_VERSION,
                 mode,
                 multi: st.options.0 & FOS_ALLOWMULTISELECT.0 != 0,
                 title: st.title.clone(),
                 ok_label: st.ok_label.clone(),
-                folder,
+                folder: st.folder.clone().or_else(|| st.default_folder.clone()).or_else(|| file_dir.clone()).or_else(|| system_folder.clone()),
+                explicit_folder: st.folder.clone(),
+                default_folder: st.default_folder.clone(),
+                file_name_folder: file_dir,
+                remembered_folder: None,
+                system_folder,
+                clear_client_data: false,
+                clear_client_guid: None,
                 file_name: clean_file_name,
                 filters: st.filters.clone(),
                 filter_index: st.type_index.max(1),
@@ -348,6 +355,8 @@ mod com {
                 overwrite_prompt: self.save && st.options.0 & FOS_OVERWRITEPROMPT.0 != 0,
                 owner: owner.0 as isize,
                 app: exe_name(),
+                app_id,
+                client_guid,
                 folder_label: String::new(),
                 folder_from_app: Some(folder_from_app),
             }
@@ -399,6 +408,57 @@ mod com {
             }
             crate::proto::folder_label_from(&for_folder, &for_file)
         }
+
+        fn restore_offer(&self, file_name: String, type_index: u32) {
+            let mut st = self.st.borrow_mut();
+            st.file_name = file_name;
+            st.type_index = type_index;
+            st.result = None;
+        }
+
+        fn confirm_offer(&self, response: &Response, picker_stays_open: bool) -> Option<bool> {
+            let Some(first_path) = response.paths.first() else { return Some(false) };
+            let (file_name_before, type_index_before, sinks) = {
+                let mut st = self.st.borrow_mut();
+                let before = (st.file_name.clone(), st.type_index, st.sinks.iter().map(|(_, sink)| sink.clone()).collect::<Vec<_>>());
+                st.type_index = response.filter_index.max(1);
+                st.file_name = std::path::Path::new(first_path).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                st.result = Some(response.paths.clone());
+                before
+            };
+            let Ok(dialog) = self.to_interface::<IFileOpenDialog>().cast::<IFileDialog>() else {
+                self.restore_offer(file_name_before, type_index_before);
+                return None;
+            };
+            let picked_in = if self.st.borrow().options.0 & FOS_PICKFOLDERS.0 != 0 || std::path::Path::new(first_path).is_dir() {
+                Some(first_path.as_str())
+            } else {
+                std::path::Path::new(first_path).parent().and_then(|dir| dir.to_str())
+            };
+            if let Some(item) = picked_in.filter(|dir| !dir.is_empty()).and_then(|dir| item_for(dir).ok()) {
+                for sink in &sinks {
+                    let _ = unsafe { (Interface::vtable(sink).OnFolderChanging)(Interface::as_raw(sink), Interface::as_raw(&dialog), Interface::as_raw(&item)) };
+                }
+            }
+            for sink in sinks {
+                let file_ok = || unsafe { (Interface::vtable(&sink).OnFileOk)(Interface::as_raw(&sink), Interface::as_raw(&dialog)) };
+                let mut result = file_ok();
+                if result == S_FALSE && !picker_stays_open {
+                    // Older brokers close before OnFileOk, so Firefox's click guard cannot wait for another click.
+                    std::thread::sleep(std::time::Duration::from_millis(700));
+                    result = file_ok();
+                }
+                if result == S_FALSE {
+                    crate::log("show: OnFileOk refused the selection (S_FALSE)");
+                    self.restore_offer(file_name_before, type_index_before);
+                    return Some(false);
+                }
+                if result != S_OK {
+                    crate::log(&format!("show: OnFileOk answered {result:?}, taken as accepted"));
+                }
+            }
+            Some(true)
+        }
     }
 
     impl IModalWindow_Impl for Dialog_Impl {
@@ -413,8 +473,13 @@ mod com {
             }
             let _shown = Shown(&self.st);
             let off = std::env::var_os("RUSTYFILES_DIALOG_OFF").is_some();
-            if off || self.st.borrow().customized {
-                crate::log(&format!("show: Windows' dialog (customized={})", self.st.borrow().customized));
+            let (customized, folder_is_virtual) = {
+                let mut st = self.st.borrow_mut();
+                st.result = None;
+                (st.customized, st.folder_is_virtual)
+            };
+            if off || customized || folder_is_virtual {
+                crate::log(&format!("show: Windows' dialog (customized={customized}, virtual folder={folder_is_virtual})"));
                 return unsafe { self.real.Show(Some(owner)) };
             }
             let folder_label = self.folder_label();
@@ -451,10 +516,14 @@ mod com {
             }
             // (from here until Show returns the app may ask for the dialog's window: WPF does in OnFileOk, see `IOleWindow_Impl`)
             self.st.borrow_mut().showing_owner = Some(owner.0 as isize);
+            let before_offer = {
+                let st = self.st.borrow();
+                (st.file_name.clone(), st.type_index)
+            };
             #[cfg(test)]
-            let answer = tests::CANNED.with(|c| c.borrow_mut().take());
+            let answer = tests::canned_pick(self);
             #[cfg(not(test))]
-            let answer = crate::ipc::pick(&req, owner);
+            let answer = crate::ipc::pick(&req, owner, |response, picker_stays_open| self.confirm_offer(response, picker_stays_open));
             if has_owner {
                 unsafe {
                     let _ = EnableWindow(owner, true);
@@ -464,65 +533,21 @@ mod com {
             let Some(resp) = answer else {
                 // rustyfiles couldn't help: Windows' dialog, set up as the app asked
                 crate::log(&format!("show: no answer from rustyfiles ({:?}), Windows' dialog", req.mode));
+                self.restore_offer(before_offer.0, before_offer.1);
                 return unsafe { self.real.Show(Some(owner)) };
             };
             if resp.windows {
                 // "Use Windows' dialog for this app": this time already (later ones are not wrapped at all, see the factory)
                 crate::log("show: the user chose Windows' dialog for this app");
+                self.restore_offer(before_offer.0, before_offer.1);
                 return unsafe { self.real.Show(Some(owner)) };
             }
             if !resp.ok || resp.paths.is_empty() {
                 crate::log("show: cancelled");
+                self.restore_offer(before_offer.0, before_offer.1);
                 return Err(ERROR_CANCELLED.to_hresult().into());
             }
             crate::log(&format!("show: {:?} picked {} item(s), {} event sink(s)", req.mode, resp.paths.len(), self.st.borrow().sinks.len()));
-            {
-                let mut st = self.st.borrow_mut();
-                st.type_index = resp.filter_index.max(1);
-                st.file_name = std::path::Path::new(&resp.paths[0]).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                st.result = Some(resp.paths);
-            }
-            // The app may still refuse the choice: only S_FALSE from OnFileOk does that (it ends
-            // our dialog as cancelled). Anything else accepts, as in Windows' dialog: Chrome's
-            // sinks answer E_NOTIMPL, which windows-rs would report as an error.
-            let me: IFileDialog = self.to_interface::<IFileOpenDialog>().cast()?;
-            let sinks: Vec<IFileDialogEvents> = self.st.borrow().sinks.iter().map(|(_, s)| s.clone()).collect();
-            // The folder the pick was made in is told first, as Windows' dialog tells every folder it goes to (OnFolderChanging).
-            // WHY (issue 1107, Free Download Manager: "the path in FDM still doesn't update" after 1.1.2; the reporter found it in Qt's
-            // source): Qt 6's dialog keeps its `currentFolder` only from OnFolderChanging, and FDM reads that, not the selection, so
-            // the old folder stayed. A folder picker's folder is the one picked; a file's is the folder it is in. What the app answers
-            // does not matter here: the pick is made.
-            let picked_in = {
-                let st = self.st.borrow();
-                let first = st.result.as_ref().and_then(|r| r.first().cloned()).unwrap_or_default();
-                if req.mode == Mode::Folder { Some(first) } else { std::path::Path::new(&first).parent().map(|d| d.to_string_lossy().into_owned()) }
-            };
-            if let Some(dir) = picked_in.filter(|d| !d.is_empty())
-                && let Ok(item) = item_for(&dir)
-            {
-                for s in &sinks {
-                    let _ = unsafe { (Interface::vtable(s).OnFolderChanging)(Interface::as_raw(s), Interface::as_raw(&me), Interface::as_raw(&item)) };
-                }
-            }
-            for s in sinks {
-                let ok = || unsafe { (Interface::vtable(&s).OnFileOk)(Interface::as_raw(&s), Interface::as_raw(&me)) };
-                let mut hr = ok();
-                if hr == S_FALSE {
-                    // a guard against a click that comes too soon (Firefox's, above) says no to a pick made within its delay: our
-                    // window cannot stay open for a second try as Windows' does, so the pick is offered once more after the delay
-                    std::thread::sleep(std::time::Duration::from_millis(SECOND_OFFER_MS));
-                    hr = ok();
-                    crate::log(&format!("show: OnFileOk said S_FALSE, offered again after {SECOND_OFFER_MS} ms: {}", if hr == S_FALSE { "refused" } else { "taken" }));
-                }
-                if hr == S_FALSE {
-                    crate::log("show: the app refused the choice in OnFileOk (S_FALSE)");
-                    self.st.borrow_mut().result = None;
-                    return Err(ERROR_CANCELLED.to_hresult().into());
-                }
-                if hr != S_OK {
-                    crate::log(&format!("show: OnFileOk answered {hr:?}, taken as accepted"));
-                }
-            }
             Ok(())
         }
     }
@@ -568,6 +593,15 @@ mod com {
             trace("GetSite");
             unsafe { (Interface::vtable(&self.real.cast::<windows::Win32::System::Ole::IObjectWithSite>()?).GetSite)(Interface::as_raw(&self.real.cast::<windows::Win32::System::Ole::IObjectWithSite>()?), iid, out).ok() }
         }
+    }
+
+    /// Windows' answer is the app's answer: forgetting the folder rustyfiles remembered is extra work, and its failure must not
+    /// replace what the app asked for.
+    fn clear_client_data_result(native_result: Result<()>, forgotten_folder: std::io::Result<()>) -> Result<()> {
+        if let Err(error) = forgotten_folder {
+            crate::log(&format!("ClearClientData: the remembered folder stayed ({:?})", error.kind()));
+        }
+        native_result
     }
 
     impl IFileDialog_Impl for Dialog_Impl {
@@ -626,8 +660,12 @@ mod com {
         fn SetFolder(&self, psi: Ref<IShellItem>) -> Result<()> {
             trace("SetFolder");
             let i = psi.ok()?;
-            self.st.borrow_mut().folder = item_path(i);
-            unsafe { self.real.SetFolder(i) }
+            let folder = item_path(i);
+            unsafe { self.real.SetFolder(i)? };
+            let mut st = self.st.borrow_mut();
+            st.folder_is_virtual = folder.is_none();
+            st.folder = folder;
+            Ok(())
         }
         fn GetFolder(&self) -> Result<IShellItem> {
             trace("GetFolder");
@@ -710,11 +748,15 @@ mod com {
             if guid.is_null() {
                 return Err(E_POINTER.into());
             }
-            unsafe { self.real.SetClientGuid(&*guid) }
+            unsafe { self.real.SetClientGuid(&*guid)? };
+            self.st.borrow_mut().client_guid = Some(format!("{:032x}", unsafe { (*guid).to_u128() }));
+            Ok(())
         }
         fn ClearClientData(&self) -> Result<()> {
             trace("ClearClientData");
-            unsafe { self.real.ClearClientData() }
+            let native_result = unsafe { self.real.ClearClientData() };
+            let client_guid = self.st.borrow().client_guid.clone();
+            clear_client_data_result(native_result, crate::proto::clear_dialog_folder(&exe_identity(), client_guid.as_deref()))
         }
         fn SetFilter(&self, filter: Ref<IShellItemFilter>) -> Result<()> {
             trace("SetFilter");
@@ -954,6 +996,7 @@ mod com {
     #[cfg(test)]
     pub(super) mod tests {
         use super::*;
+        use windows::Win32::Foundation::E_ACCESSDENIED;
         use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 
         /// Issue 589: as Windows' dialog does, ours says no to IInspectable, IAgileObject and IMarshal from each of its
@@ -1073,6 +1116,20 @@ mod com {
             pub static CANNED: RefCell<Option<crate::proto::Response>> = const { RefCell::new(None) };
         }
 
+        pub fn canned_pick(dialog: &super::Dialog_Impl) -> Option<crate::proto::Response> {
+            let response = CANNED.with(|c| c.borrow_mut().take())?;
+            if response.ok && !response.windows {
+                match dialog.confirm_offer(&response, true) {
+                    Some(true) => {}
+                    Some(false) => {
+                        return Some(crate::proto::Response { ok: false, paths: Vec::new(), filter_index: response.filter_index, windows: false });
+                    }
+                    None => return None,
+                }
+            }
+            Some(response)
+        }
+
         /// An app's event sink that does in OnFileOk what WPF's dialog code does: it asks for the dialog's window first, then reads
         /// the result.
         #[implement(IFileDialogEvents)]
@@ -1162,6 +1219,22 @@ mod com {
             assert_eq!(*told.borrow(), vec![mine.as_raw(), mine.as_raw()], "the app is told about the dialog it holds");
             // and the dialog answers what Windows' does
             assert!(dialog.cast::<IFileDialog2>().is_ok() && dialog.cast::<windows::Win32::System::Ole::IObjectWithSite>().is_ok());
+        }
+
+        #[test]
+        fn refused_selection_calls_on_file_ok_once_and_clears_the_candidate() {
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            }
+            let dialog: IFileOpenDialog = Dialog::new(false).unwrap().into();
+            let told = std::rc::Rc::new(RefCell::new(Vec::new()));
+            let sink: IFileDialogEvents = Remembers { told: told.clone() }.into();
+            unsafe { dialog.Advise(&sink).unwrap() };
+            let picked = std::env::temp_dir().join("rf-dialog-refused-test.txt").to_string_lossy().into_owned();
+            CANNED.with(|c| *c.borrow_mut() = Some(crate::proto::Response { ok: true, paths: vec![picked], filter_index: 1, windows: false }));
+            assert!(unsafe { dialog.Show(None) }.is_err());
+            assert_eq!(told.borrow().len(), 1);
+            assert!(unsafe { dialog.GetResult() }.is_err());
         }
 
         #[test]
@@ -1265,8 +1338,30 @@ mod com {
             let full_file = std::path::PathBuf::from(r"C:\Projects\AE\project.aep");
             d.st.borrow_mut().file_name = full_file.to_string_lossy().into_owned();
             let req = d.request(HWND::default());
-            assert_eq!(req.folder, Some(r"C:\Projects\AE".to_string()));
+            assert_eq!(req.folder.as_deref(), Some(r"C:\Projects\AE"));
+            assert!(req.forced_start_folder().is_none());
+            assert_eq!(req.file_name_folder.as_deref(), Some(r"C:\Projects\AE"));
             assert_eq!(req.file_name, "project.aep");
+            let default_dir = r"C:\Projects\Default";
+            let explicit_dir = r"C:\Projects\Selected";
+            d.st.borrow_mut().default_folder = Some(default_dir.into());
+            let req = d.request(HWND::default());
+            assert_eq!(req.folder.as_deref(), Some(default_dir));
+            assert!(req.forced_start_folder().is_none());
+            assert_eq!(req.default_folder.as_deref(), Some(default_dir));
+            assert_eq!(req.file_name_folder.as_deref(), Some(r"C:\Projects\AE"));
+            d.st.borrow_mut().folder = Some(explicit_dir.into());
+            let req = d.request(HWND::default());
+            assert_eq!(req.folder.as_deref(), Some(explicit_dir));
+            assert_eq!(req.forced_start_folder().map(String::as_str), Some(explicit_dir));
+        }
+
+        #[test]
+        fn clear_client_data_answers_what_windows_answered() {
+            let folder_failure = || Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+            let cleared = clear_client_data_result(Ok(()), folder_failure());
+            let refused = clear_client_data_result(Err(windows::core::Error::from_hresult(E_ACCESSDENIED)), folder_failure());
+            assert_eq!((cleared.is_ok(), refused.unwrap_err().code()), (true, E_ACCESSDENIED));
         }
     }
 

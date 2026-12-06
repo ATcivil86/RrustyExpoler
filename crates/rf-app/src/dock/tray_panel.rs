@@ -11,8 +11,8 @@ use std::rc::Rc;
 use gpui_kit::*;
 use rf_win::dock::layout::Rect;
 
-use super::{Hooks, PanelId, Side, Slot, host, host_global, open_hidden, panel};
-use crate::dock::host::Kind;
+use super::{Hooks, PanelId, Side, Slot, host_global, open_hidden, panel};
+use crate::dock::host::{self, Kind, MonId};
 use crate::dock::tray_overflow::OverflowView;
 
 /// The overflow panel.
@@ -43,7 +43,7 @@ impl Hooks for OverflowHooks {
         let _ = self.handle.update(cx, |v, window, cx| v.on_hidden(window, cx));
     }
     fn size(&self, cx: &App) -> (f32, f32) {
-        self.view.read(cx).size(cx)
+        crate::dock::tray_strip::overflow_size_on(host::active(cx), cx)
     }
     fn remove(&self, cx: &mut App) {
         let _ = self.handle.update(cx, |v, window, cx| {
@@ -54,19 +54,19 @@ impl Hooks for OverflowHooks {
 }
 
 /// Makes the panel's window, hidden, and its slot. True when it exists afterwards (made now or before).
-pub(super) fn create(cx: &mut App) -> bool {
+pub(super) fn create(mon: MonId, cx: &mut App) -> bool {
     if panel(cx).is_some_and(|p| p.slot(OVERFLOW).is_some()) {
         return true;
     }
-    let Some((scale, _)) = host::monitor_work(cx) else { return false };
-    let Some(near) = host::visible_glass_rect(Kind::Right, cx) else { return false };
+    let Some((scale, _)) = host::monitor_work_on(mon, cx) else { return false };
+    let Some(near) = host::visible_glass_rect_on(mon, Kind::Right, cx) else { return false };
     // (the tone of this panel is the right island's, as the calendar's and the bell's)
-    let Some(island) = panel(cx).and_then(|p| p.right_island.clone()) else { return false };
-    let display = cx.primary_display().map(|d| d.id());
+    let Some(island) = host::right_island_on(mon, cx).map(|right| right.read(cx).island_glass()) else { return false };
+    let display = host::right_display_on(mon, cx);
     let isl = island.clone();
     // (the window starts at the size the panel has now: its icons' grid, or the empty panel's text; it is fitted again as they change)
-    let size = crate::dock::tray_strip::overflow_size(cx);
-    let Some(handle) = open_hidden(size, display, near, scale, move |window, cx| OverflowView::new(isl, window, cx), cx) else { return false };
+    let size = crate::dock::tray_strip::overflow_size_on(mon, cx);
+    let Some(handle) = open_hidden(size, display, near, scale, move |window, cx| OverflowView::new(mon, isl, window, cx), cx) else { return false };
     let Ok(view) = handle.entity(cx) else { return false };
     let hwnd = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).unwrap_or(0);
     if hwnd == 0 {
@@ -77,21 +77,21 @@ pub(super) fn create(cx: &mut App) -> bool {
     true
 }
 
-/// The chevron's click: opens the overflow panel, closes it when it is the open one.
-pub fn toggle_overflow(cx: &mut App) {
-    // (the tray strip is the home dock's)
-    super::more::toggle_made(OVERFLOW, crate::dock::host::MonId::HOME, cx);
+pub fn toggle_overflow_on(mon: MonId, cx: &mut App) {
+    super::more::toggle_made(OVERFLOW, mon, cx);
 }
 
-/// [`toggle_overflow`] for the keyboard walk in the tray strip: the foreground is the right island then (the strip took the keyboard for
-/// it), so the panel would remember the island as the window to give the keyboard back to when it is closed with Escape, and the
-/// user's program would never get it back. `previous` is the window the strip took the keyboard from (0: none).
-pub fn toggle_overflow_from_keyboard(previous: isize, cx: &mut App) {
+pub fn toggle_overflow_from_keyboard_on(mon: MonId, previous: isize, cx: &mut App) {
     // (only an opening needs it; a closing goes back to what the panel remembered)
     if panel(cx).and_then(|p| p.open) != Some(OVERFLOW) {
         host_global(cx).previous_hint = Some((previous, std::time::Instant::now()));
     }
-    toggle_overflow(cx);
+    toggle_overflow_on(mon, cx);
+}
+
+pub fn overflow_monitor(cx: &App) -> Option<MonId> {
+    let panel = panel(cx)?;
+    (panel.open == Some(OVERFLOW)).then(|| host::active(cx))
 }
 
 /// Where the overflow panel's own content is on the screen (device px, the client area) while it is open; `None` while it is closed or

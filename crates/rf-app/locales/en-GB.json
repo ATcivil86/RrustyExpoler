@@ -2739,5 +2739,10 @@
  "ccae2600": "Each item's size under it; a folder's when its size is known",
  "b40390eb": "Restore the last deleted item",
  "2ed81140": "Empty the Recycle Bin",
- "fb33cf15": "Comes with Shift held while right-clicking, or with \"Always show every command in the right-click menu\" on"
+ "fb33cf15": "Comes with Shift held while right-clicking, or with \"Always show every command in the right-click menu\" on",
+ "a62108e5": "Show Start, search, apps and a clock at the bottom of each monitor. Weather stays on the main monitor. On narrow screens, search collapses to a button and the bell hides if needed.",
+ "359abea7": "Show the notification area on other monitors",
+ "fca0e321": "When the Dock is on every monitor, show app tray icons and system buttons on each one. Hidden icons and menus open on the monitor you click.",
+ "31d52f05": "Centre Start and apps on one panel",
+ "7e435719": "The Start button appears before the first app in the Dock."
 }

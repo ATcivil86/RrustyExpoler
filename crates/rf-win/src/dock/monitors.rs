@@ -232,9 +232,8 @@ impl Content {
         self.primary
     }
 
-    /// The tray strip and the network and volume buttons (and the separator after them) are on the primary monitor's right island only.
-    pub fn system_controls(&self) -> bool {
-        self.primary
+    pub fn system_controls(&self, mirror_tray: bool) -> bool {
+        self.primary || mirror_tray
     }
 
     /// The dock of the primary monitor: all of it, whatever the width (the squeeze of a narrow screen is the middle island's, as before).
@@ -485,14 +484,14 @@ mod tests {
         for area in [200.0, 800.0, 1366.0, 2560.0] {
             assert_eq!(content(true, &wants(area)), Content::HOME, "{area}");
         }
-        assert!(Content::HOME.weather() && Content::HOME.system_controls());
+        assert!(Content::HOME.weather() && Content::HOME.system_controls(false) && Content::HOME.system_controls(true));
     }
 
     #[test]
-    fn a_secondary_dock_never_has_the_weather_the_tray_the_network_or_the_volume() {
+    fn secondary_status_controls_follow_the_mirroring_preference() {
         for area in [400.0, 1440.0, 2560.0] {
             let c = content(false, &wants(area));
-            assert!(!c.weather() && !c.system_controls(), "{area}");
+            assert!(!c.weather() && !c.system_controls(false) && c.system_controls(true), "{area}");
         }
     }
 

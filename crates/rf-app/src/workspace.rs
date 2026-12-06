@@ -99,7 +99,27 @@ struct CompactRestore {
 /// Compact overlay size and minimum (logical px).
 const COMPACT_W: f32 = 420.;
 const COMPACT_H: f32 = 560.;
+const SHELF_W: f32 = 260.;
+const SHELF_MIN_W: f32 = 160.;
+const CONTENT_BORDER_W: f32 = 1.;
+const CONTENT_CARD_RIGHT_MARGIN_W: f32 = 8.;
+#[cfg(target_os = "windows")]
+const COMPACT_MIN: (u16, u16) = (crate::MAIN_WINDOW_MIN_SIZE.0 as u16, 300);
+#[cfg(not(target_os = "windows"))]
 const COMPACT_MIN: (u16, u16) = (340, 300);
+
+fn main_sidebar_visible(sidebar_open: bool, compact_mode: bool, viewport_width: f32, sidebar_width: f32) -> bool {
+    sidebar_open && !compact_mode && viewport_width >= sidebar_width + rf_core::previewpane::LIST_MIN_W
+}
+
+fn shelf_width(shelf_open: bool, main_row_width: f32, right_preview_width: f32) -> Option<f32> {
+    if !shelf_open {
+        return None;
+    }
+    let remaining_width = main_row_width - right_preview_width - rf_core::previewpane::LIST_MIN_W;
+    let width = remaining_width.min(SHELF_W);
+    (width >= SHELF_MIN_W).then_some(width)
+}
 
 /// A tab holds one folder view, or two side by side (dual pane).
 #[derive(Clone)]
@@ -117,6 +137,30 @@ impl Tab {
             _ => &self.left,
         }
     }
+}
+
+struct SessionLabelCache {
+    name: String,
+    font: Font,
+    font_size: Pixels,
+    text_width: f32,
+}
+
+fn session_text_width(
+    cache: &mut Option<SessionLabelCache>,
+    name: &str,
+    font: &Font,
+    font_size: Pixels,
+    measure: impl FnOnce() -> f32,
+) -> f32 {
+    if let Some(previous) = cache
+        && previous.name == name && previous.font == *font && previous.font_size == font_size
+    {
+        return previous.text_width;
+    }
+    let text_width = measure();
+    *cache = Some(SessionLabelCache { name: name.to_owned(), font: font.clone(), font_size, text_width });
+    text_width
 }
 
 pub struct Workspace {
@@ -203,6 +247,7 @@ pub struct Workspace {
     /// The saved session this window holds (opened from it, or saved under it): its name stands at the far left of the tabs, so the
     /// workspace is known at a glance (a Reddit suggestion, 2026-11-18). Shown only while a session of that name is saved.
     session_name: Option<String>,
+    session_label_cache: Option<SessionLabelCache>,
     palette: Option<Entity<crate::command_palette::CommandPalette>>,
     bulk: Option<Entity<crate::bulk_rename::BulkRename>>,
     /// Last window title / session snapshot we pushed (avoid redundant work every frame).
@@ -214,6 +259,7 @@ pub struct Workspace {
     sidebar_edge: i8,
     _sidebar_edge_task: Option<Task<()>>,
     tab_scrolled_to: Option<usize>,
+    tab_strip_w: f32,
     /// Tab being opened with an animation: (its view, a serial so each opening animates anew).
     tab_anim: Option<(Entity<FolderView>, u64)>,
     tab_anim_serial: u64,
@@ -796,7 +842,8 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
         return true;
     }
     if msg.trim() == rf_win::jumplist::NEW_WINDOW_ARG {
-        return crate::open_main_window_made(Some(Location::Home), None, None, cx);
+        let start = untargeted_launch_tab(cx.global::<crate::settings::Settings>());
+        return crate::open_main_window_made(Some(start), None, None, cx);
     }
     if msg.trim() == crate::downloads_view::LAUNCH_ARG {
         crate::downloads_view::open_window(cx);
@@ -816,7 +863,11 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
         Some(file) => (format!("{SELECT_PREFIX}{file}"), true),
         None => (msg, false),
     };
-    let (loc, select) = parse_launch(&msg);
+    let (loc, select) = if msg.trim().is_empty() {
+        (untargeted_launch_tab(cx.global::<crate::settings::Settings>()), None)
+    } else {
+        parse_launch(&msg)
+    };
     // (with "open folders from other programs in a new window" on, no window takes it as a tab: issue 77)
     let list = if cx.global::<crate::settings::Settings>().launch_in_new_window && !ours {
         Vec::new()
@@ -838,6 +889,7 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
                 // desktop, a download manager), so this program is not the one in front and a plain request to come forward was
                 // refused (issue 379). The switcher's way to the front tries harder and flashes the button at worst.
                 let hwnd = crate::look::window::hwnd_of(window);
+                rf_win::window::reveal_workspace(hwnd);
                 if hwnd == 0 || rf_win::switcher::activate::activate(&mut rf_win::switcher::activate::Win32Ops, hwnd) == rf_win::switcher::activate::Outcome::Gone {
                     window.activate_window();
                 }
@@ -1221,6 +1273,7 @@ impl Workspace {
             preview_dock: preview_dock::Dock::new(prefs.preview_height),
             _width_save: None,
             session_name: None,
+            session_label_cache: None,
             palette: None,
             bulk: None,
             last_title: String::new(),
@@ -1229,6 +1282,7 @@ impl Workspace {
             sidebar_edge: 0,
             _sidebar_edge_task: None,
             tab_scrolled_to: None,
+            tab_strip_w: 0.,
             tab_anim: None,
             tab_anim_serial: 0,
             drag_hover_tab: None,
@@ -2875,17 +2929,30 @@ impl Workspace {
 
     fn render_titlebar(&mut self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let popups_open = self.popups_open(cx);
-        // the saved session this window holds, at the far left of the tabs
-        let session_label = self.session_name.clone().filter(|n| cx.global::<crate::settings::Settings>().saved_sessions.iter().any(|s| &s.name == n)).map(|name| {
+        let session_label_name = self.session_name.clone().filter(|name| cx.global::<crate::settings::Settings>().saved_sessions.iter().any(|session| &session.name == name));
+        let control_margin = f32::from(rems(0.25).to_pixels(window.rem_size()));
+        let label_padding = rems(0.5).to_pixels(window.rem_size());
+        let label_gap = rems(0.375).to_pixels(window.rem_size());
+        let session_label_max_w = session_label_max_width(self.viewport_w, control_margin);
+        let session_label_width = session_label_name.as_ref().map(|name| {
+            let font_size = rems(0.75).to_pixels(window.rem_size());
+            let run = window.text_style().to_run(name.len());
+            let width = session_text_width(&mut self.session_label_cache, name, &run.font, font_size, || {
+                f32::from(window.text_system().layout_line(name, font_size, std::slice::from_ref(&run), None).width)
+            });
+            session_label_natural_width(width, f32::from(label_padding), f32::from(label_gap)).min(session_label_max_w)
+        });
+        let session_label = session_label_name.map(|name| {
             h_flex()
                 .id("session-name")
                 .flex_shrink_0()
-                .max_w(px(180.))
+                .max_w(px(session_label_max_w))
+                .overflow_hidden()
                 .h(px(26.))
                 .mb(px(3.))
-                .ml_1()
-                .px_2()
-                .gap_1p5()
+                .ml(px(control_margin))
+                .px(label_padding)
+                .gap(label_gap)
                 .items_center()
                 .rounded(theme::RADIUS_SM)
                 .bg(p.hover)
@@ -2894,9 +2961,10 @@ impl Workspace {
                 .text_xs()
                 .text_color(p.text_secondary)
                 .when(!popups_open, |d| d.tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Kayıtlı oturum")).build(w, cx)))
-                .child(Icon::new(L::Layers).size(px(13.)).text_color(p.accent))
+                .child(Icon::new(L::Layers).size(px(SESSION_ICON_SIZE)).text_color(p.accent))
                 .child(div().min_w_0().truncate().child(name))
         });
+        let tab_strip_w = titlebar_tabs_width(self.viewport_w, session_label_width, control_margin);
         let mut tabs = h_flex()
             .id("tabs")
             // content-sized, shrinks (and scrolls) only when there is not enough room
@@ -2904,22 +2972,20 @@ impl Workspace {
             .min_w_0()
             .h_full()
             .items_end()
-            .gap_1()
-            .pl_1()
+            .gap(px(control_margin))
+            .pl(px(control_margin))
             .overflow_x_scroll()
             .track_scroll(&self.tab_scroll)
             // Keep TitleBar's WindowControlArea::Drag from making tabs HTCAPTION on Windows (which skips SetCapture and breaks tab drag-out).
             .occlude();
-        if self.tab_scrolled_to != Some(self.active) {
-            // only when the active tab changes, so manual scrolling is not fought every frame
+        if should_scroll_active_tab(self.tab_scrolled_to, self.active, self.tab_strip_w, tab_strip_w) {
             self.tab_scrolled_to = Some(self.active);
             self.tab_scroll.scroll_to_item(self.active);
         }
+        self.tab_strip_w = tab_strip_w;
         // Equal-width tabs that share the strip (like Files / WinUI TabView "Equal"): wide
         // while there are few, shrinking as more open, scrolling only below the minimum.
-        let strip = (self.viewport_w - 150. - TITLEBAR_LEAD - 40.).max(120.);
-        let n = self.tabs.len().max(1) as f32;
-        let tab_w = ((strip - 4.) / n - 4.).clamp(TAB_MIN_W, TAB_MAX_W);
+        let tab_w = equal_tab_width(tab_strip_w, self.tabs.len(), control_margin);
         // Settings > Appearance > "Tabs as wide as their names" (issue 119): each tab its measured name plus its icon and buttons, within
         // the same limits; the buttons are in that width, so they always show
         let fit_names = cx.global::<crate::settings::Settings>().tabs_fit_names;
@@ -3235,9 +3301,9 @@ impl Workspace {
         let new_tab = div()
             .id("new-tab")
             .flex_shrink_0()
-            .ml_1()
+            .ml(px(control_margin))
             .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Yeni sekme  (Ctrl+T)")).build(w, cx))
-            .size(px(28.))
+            .size(px(TITLEBAR_NEW_TAB_SIZE))
             // (level with the tabs and the tab actions button in both looks: issue 168)
             .mb(px(2.))
             .flex()
@@ -3290,7 +3356,7 @@ impl Workspace {
                     .h_full()
                     // explicit width: the component's title bar never shrinks its content, so
                     // many tabs would push the window buttons off-screen (min/max/close ~140 px)
-                    .w(px((self.viewport_w - 150.).max(200.)))
+                    .w(px((self.viewport_w - TITLEBAR_WINDOW_BUTTONS_W).max(0.)))
                     .min_w_0()
                     .overflow_hidden()
                     .items_end()
@@ -5938,6 +6004,10 @@ impl Workspace {
 
 /// Title bar: width of the leading corner button, tab width range.
 const TITLEBAR_LEAD: f32 = 32.;
+const TITLEBAR_WINDOW_BUTTONS_W: f32 = 150.;
+const TITLEBAR_NEW_TAB_SIZE: f32 = 28.;
+const SESSION_LABEL_MAX_W: f32 = 180.;
+const SESSION_ICON_SIZE: f32 = 13.;
 /// New tab: the "+" box grows to a tab, then the next "+" slides out from behind it.
 const TAB_ANIM_MS: u64 = 200;
 const PLUS_ANIM_MS: u64 = 160;
@@ -6042,6 +6112,28 @@ const RAIL_W: f32 = 56.;
 const RAIL_OUT_MS: u64 = 240;
 const RAIL_BOUNCE: f32 = 0.18;
 const RAIL_IN_MS: u64 = 130;
+
+fn session_label_max_width(viewport_width: f32, control_margin: f32) -> f32 {
+    (titlebar_tabs_width(viewport_width, None, control_margin) - TAB_MIN_W - control_margin).clamp(0., SESSION_LABEL_MAX_W)
+}
+
+fn session_label_natural_width(text_width: f32, padding: f32, gap: f32) -> f32 {
+    text_width + SESSION_ICON_SIZE + gap + 2. * padding + 2.
+}
+
+fn equal_tab_width(strip_width: f32, tabs: usize, gap: f32) -> f32 {
+    (strip_width / tabs.max(1) as f32 - gap).clamp(TAB_MIN_W, TAB_MAX_W)
+}
+
+fn titlebar_tabs_width(viewport_width: f32, session_label_width: Option<f32>, control_margin: f32) -> f32 {
+    let titlebar_width = (viewport_width - TITLEBAR_WINDOW_BUTTONS_W).max(0.);
+    let session_label_width = session_label_width.map_or(0., |width| width + control_margin);
+    (titlebar_width - TITLEBAR_LEAD - TITLEBAR_NEW_TAB_SIZE - control_margin - session_label_width).max(0.)
+}
+
+fn should_scroll_active_tab(last_scrolled_tab: Option<usize>, active_tab: usize, last_strip_width: f32, strip_width: f32) -> bool {
+    last_scrolled_tab != Some(active_tab) || strip_width < last_strip_width
+}
 
 /// The width of the sidebar that is coming out of the rail, for how far out it is (0: the rail's own width, 1: the full width;
 /// past 1 while the spring swings, by a few px). Never narrower than the rail.
@@ -6541,6 +6633,13 @@ fn breadcrumbs(path: &Path, real: bool) -> Vec<(String, Location)> {
     out
 }
 
+pub(crate) fn untargeted_launch_tab(settings: &crate::settings::Settings) -> Location {
+    if settings.startup == crate::settings::StartupPref::Pages {
+        return settings.startup_pages.first().and_then(|page| parse_location(page)).unwrap_or(Location::Home);
+    }
+    Location::Home
+}
+
 fn parse_location(text: &str) -> Option<Location> {
     let t = text.trim().trim_matches('"');
     if t.is_empty() {
@@ -6549,6 +6648,12 @@ fn parse_location(text: &str) -> Option<Location> {
     let lower = t.to_lowercase();
     if lower == "home" || lower == "ana sayfa" {
         return Some(Location::Home);
+    }
+    if t.starts_with(SHELL_PREFIX) {
+        return Some(parse_launch(t).0);
+    }
+    if let Some(place) = Location::from_shell_name(t) {
+        return Some(place);
     }
     // Environment variables like %USERPROFILE%; a drive or server path written as Explorer writes it (e:/ -> E:\)
     let expanded = rf_core::addrcmd::tidy_typed_path(&expand_env(t));
@@ -6869,9 +6974,8 @@ impl Render for Workspace {
         let filter_strip = self.render_filter_bar(&p, window, cx);
         // Adaptive layout (as Files does): a narrow window gives the list its room first by
         // hiding the preview, then the sidebar. The settings themselves are not changed.
-        const LIST_MIN: f32 = 380.;
         let side_w = if self.sidebar_rail { RAIL_W } else { self.sidebar_w };
-        let show_sidebar = self.sidebar_open && self.compact.is_none() && self.viewport_w >= side_w + LIST_MIN;
+        let show_sidebar = main_sidebar_visible(self.sidebar_open, self.compact.is_some(), self.viewport_w, side_w);
         // (at the right this is the old rule, `viewport_w >= preview_w + LIST_MIN + sidebar`; at the bottom the height decides)
         let preview_bottom = self.preview_at_bottom(cx);
         let side_used = if show_sidebar { side_w } else { 0. };
@@ -7179,16 +7283,21 @@ impl Render for Workspace {
                 }
             }
         };
-        let shelf = self.shelf_open.then(|| {
+        let pane_shown = self.preview_open && self.compact.is_none() && room_for_preview && self.active_tab().read(cx).location().path().is_some();
+        let right_preview_width = if pane_shown && !preview_bottom { self.preview_w } else { 0. };
+        let content_left_border_w = if windows_theme { 0. } else { CONTENT_BORDER_W };
+        let content_right_inset_w = if !windows_theme && !compact { CONTENT_BORDER_W + CONTENT_CARD_RIGHT_MARGIN_W } else { 0. };
+        let main_row_width = (self.viewport_w - content_side_used - content_left_border_w - content_right_inset_w).max(0.);
+        let shelf_w = shelf_width(self.shelf_open, main_row_width, right_preview_width);
+        let shelf = shelf_w.map(|width| {
             div()
-                .w(px(260.))
+                .w(px(width))
                 .flex_shrink_0()
                 .h_full()
                 .border_l_1()
                 .border_color(p.divider)
                 .child(self.shelf.clone())
         });
-        let pane_shown = self.preview_open && self.compact.is_none() && room_for_preview && self.active_tab().read(cx).location().path().is_some();
         // the hosted preview handler is a separate window: hide it whenever something of ours
         // could be under it (pane closed, a dialog or the Status Center open, palette, bulk rename)
         let overlay_open = crate::prompt::current(window, cx).is_some() || crate::conflict_dialog::current(window, cx).is_some() || self.ops.read(cx).open || self.palette.is_some() || self.bulk.is_some() || crate::organizer::is_open(window, cx) || crate::prop_chooser::is_open(window, cx) || crate::torrent_choice::is_open(window, cx);
@@ -7743,6 +7852,20 @@ mod tests {
 #[cfg(test)]
 mod launch_tests {
     use super::{SELECT_PREFIX, parse_launch};
+
+    #[test]
+    fn configured_this_pc_is_a_shell_folder_for_a_new_or_background_window() {
+        let settings = crate::settings::Settings {
+            startup: crate::settings::StartupPref::Pages,
+            startup_pages: vec!["shell:MyComputerFolder".into()],
+            ..Default::default()
+        };
+        let expected = rf_core::Location::this_pc();
+        assert_eq!(super::parse_location(&settings.startup_pages[0]), Some(expected.clone()));
+        assert_eq!(super::untargeted_launch_tab(&settings), expected);
+        assert_eq!(parse_launch("shell:MyComputerFolder").0, expected);
+    }
+
     use rf_core::Location;
     use std::path::PathBuf;
 
@@ -7916,6 +8039,112 @@ mod pane_tests {
         assert_eq!(next_pane(Pane::Name, false, true, true), Pane::List);
         assert_eq!(next_pane(Pane::Name, true, false, true), Pane::Address, "the box is the last stop: it goes round");
         assert_eq!(next_pane(Pane::Address, false, true, true), Pane::Name);
+    }
+}
+
+#[cfg(test)]
+mod sidebar_width_tests {
+    use super::main_sidebar_visible;
+    use rf_core::previewpane::LIST_MIN_W;
+
+    #[test]
+    fn narrow_main_window_hides_sidebar_and_restores_it_when_widened() {
+        let saved_sidebar_width = 232.;
+        let minimum_test_width = 320.;
+
+        assert!(!main_sidebar_visible(true, false, minimum_test_width, saved_sidebar_width));
+        assert!(main_sidebar_visible(true, false, saved_sidebar_width + LIST_MIN_W, saved_sidebar_width));
+    }
+
+    #[test]
+    fn compact_mode_keeps_the_sidebar_hidden_at_wide_sizes() {
+        let saved_sidebar_width = 232.;
+        let expanded_width = saved_sidebar_width + LIST_MIN_W;
+
+        assert!(!main_sidebar_visible(true, true, expanded_width, saved_sidebar_width));
+    }
+}
+
+#[cfg(test)]
+mod responsive_chrome_tests {
+    use super::{
+        CONTENT_BORDER_W, CONTENT_CARD_RIGHT_MARGIN_W, SESSION_LABEL_MAX_W, SHELF_MIN_W, SHELF_W, TAB_MIN_W,
+        TITLEBAR_LEAD, TITLEBAR_NEW_TAB_SIZE, TITLEBAR_WINDOW_BUTTONS_W, session_label_max_width, session_text_width, shelf_width,
+        should_scroll_active_tab, titlebar_tabs_width,
+    };
+
+    #[test]
+    fn shelf_leaves_the_minimum_list_width_and_returns_when_the_window_expands() {
+        let content_row_at_320 = 320. - 8. - CONTENT_BORDER_W - CONTENT_CARD_RIGHT_MARGIN_W - CONTENT_BORDER_W;
+        let content_row_at_min_shelf = 558. - 8. - CONTENT_BORDER_W - CONTENT_CARD_RIGHT_MARGIN_W - CONTENT_BORDER_W;
+        let content_row_at_full_shelf = 658. - 8. - CONTENT_BORDER_W - CONTENT_CARD_RIGHT_MARGIN_W - CONTENT_BORDER_W;
+
+        assert_eq!(shelf_width(true, content_row_at_320, 0.), None);
+        assert_eq!(shelf_width(true, content_row_at_min_shelf, 0.), Some(SHELF_MIN_W));
+        assert_eq!(shelf_width(true, content_row_at_full_shelf, 0.), Some(SHELF_W));
+        assert_eq!(shelf_width(false, content_row_at_full_shelf, 0.), None);
+    }
+
+    #[test]
+    fn shelf_accounts_for_the_right_preview_before_taking_list_width() {
+        assert_eq!(shelf_width(true, 640., 100.), Some(SHELF_MIN_W));
+        assert_eq!(shelf_width(true, 639., 100.), None);
+    }
+
+    #[test]
+    fn narrower_tab_strip_scrolls_the_same_active_tab_and_widening_keeps_manual_position() {
+        assert!(should_scroll_active_tab(Some(2), 2, 112., 72.));
+        assert!(!should_scroll_active_tab(Some(2), 2, 72., 112.));
+        assert!(!should_scroll_active_tab(Some(2), 2, 72., 72.));
+        assert!(should_scroll_active_tab(Some(1), 2, 72., 72.));
+    }
+
+    #[test]
+    fn long_session_label_keeps_the_plus_and_minimum_tab_viewport_at_320_pixels() {
+        let label_max_width = session_label_max_width(320., 4.);
+        assert_eq!(label_max_width, 30.);
+        assert_eq!(session_label_max_width(1000., 4.), SESSION_LABEL_MAX_W);
+        assert_eq!(titlebar_tabs_width(320., Some(label_max_width), 4.), TAB_MIN_W);
+    }
+
+    #[test]
+    fn titlebar_tab_width_accounts_for_the_new_tab_button_with_its_padding() {
+        for margin in [3., 4., 6.] {
+            let tabs = titlebar_tabs_width(1000., None, margin);
+            assert_eq!(tabs + TITLEBAR_LEAD + TITLEBAR_NEW_TAB_SIZE + margin + TITLEBAR_WINDOW_BUTTONS_W, 1000.);
+        }
+    }
+
+    #[test]
+    fn two_equal_tabs_and_a_measured_session_label_fit_at_both_text_sizes() {
+        for (margin, padding, gap, expected_label) in [(4., 8., 6., 117.), (5., 10., 7.5, 122.5)] {
+            let label = super::session_label_natural_width(80., padding, gap);
+            assert_eq!(label, expected_label);
+            let strip = titlebar_tabs_width(600., Some(label), margin);
+            let tabs = 2. * (super::equal_tab_width(strip, 2, margin) + margin);
+            assert_eq!(tabs + margin + label + TITLEBAR_LEAD + margin + TITLEBAR_NEW_TAB_SIZE + TITLEBAR_WINDOW_BUTTONS_W, 600.);
+        }
+    }
+
+    #[test]
+    fn session_text_is_measured_only_when_shaping_inputs_change() {
+        use gpui_kit::{font, px, FontWeight};
+        let regular = font("Segoe UI");
+        let mut bold = regular.clone();
+        bold.weight = FontWeight::BOLD;
+        let mut cached = None;
+        let mut measurements = 0;
+        for (name, font, size, expected) in [
+            ("One", &regular, 12., 1), ("One", &regular, 12., 1), ("Two", &regular, 12., 2),
+            ("Two", &regular, 14., 3), ("Two", &bold, 14., 4), ("Two", &bold, 14., 4),
+        ] {
+            let width = session_text_width(&mut cached, name, font, px(size), || {
+                measurements += 1;
+                measurements as f32
+            });
+            assert_eq!(width, expected as f32);
+        }
+        assert_eq!(measurements, 4);
     }
 }
 

@@ -1,31 +1,93 @@
-//! The real taskbar windows (shell plan E1): list them, hide them, show them. THE ONLY FILE THAT HIDES OR SHOWS A WINDOW OF EXPLORER'S.
-//! NOT RUN by the author: `hide` and `show` change another process's windows, and no test or example calls them (a test in
-//! `tests/tb_static.rs` scans the sources to keep it that way). `list` and the process queries only read.
-//!
-//! * A window is found by enumerating top-level windows and reading the class; the owner is asked for its process id, its start time
-//!   and whether it runs `explorer.exe` from the Windows folder. Nothing is sent to any window to find out.
-//! * `set_visible` checks again, at the moment of the call, that the handle still is a window of the recorded class owned by the
-//!   recorded process (id and start time), and refuses otherwise.
-//! * The change is queued with `SWP_ASYNCWINDOWPOS`: a plain `SetWindowPos` on another process's window waits for that process's
-//!   thread, and Explorer may be hung or restarting at the very moment the taskbar has to come back (or the host's thread would hang
-//!   with it). Queued, the call returns at once. Whether the change happened is then read with `IsWindowVisible`.
-//! * Only `SWP_HIDEWINDOW` / `SWP_SHOWWINDOW` with no move, size, z-order or activation change. No `ShowWindow`, no message, no
-//!   `ABM_SETSTATE`, no registry.
+//! Reads and shows or hides native Explorer taskbar windows. Older hosts also saved an opacity marker on those windows.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::PathBuf;
 
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{COLORREF, CloseHandle, ERROR_SUCCESS, FILETIME, GetLastError, HWND, LPARAM, RECT, SetLastError};
 use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SetWindowPos,
+    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetLayeredWindowAttributes, GetPropW, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, RemovePropW, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowLongW, SetWindowPos, WS_EX_LAYERED,
 };
-use windows::core::{BOOL, PWSTR};
+use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
 use crate::sys::TaskbarVisibility;
-use crate::tbmodel::{self, HideRecord, LiveWindow, Target};
+use crate::tbmodel::{self, HideRecord, LiveWindow, OriginalOpacity, Target};
+
+const OPACITY_OWNER: PCWSTR = w!("RustyFiles.Taskbar.OriginalOpacity.v1");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LayerAttributes {
+    color_key: COLORREF,
+    alpha: u8,
+    flags: LAYERED_WINDOW_ATTRIBUTES_FLAGS,
+}
+
+impl LayerAttributes {
+    fn transparent(self) -> bool {
+        self.flags.contains(LWA_ALPHA) && self.alpha == 0
+    }
+}
+
+fn extended_style(hwnd: HWND) -> Result<u32, String> {
+    unsafe {
+        SetLastError(ERROR_SUCCESS);
+        let style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        if style == 0 && GetLastError() != ERROR_SUCCESS {
+            return Err("cannot read the taskbar's extended style".into());
+        }
+        Ok(style as u32)
+    }
+}
+
+fn remove_layered_bit(hwnd: HWND) -> Result<(), String> {
+    let previous = extended_style(hwnd)?;
+    let wanted = previous & !WS_EX_LAYERED.0;
+    if wanted != previous {
+        unsafe {
+            SetLastError(ERROR_SUCCESS);
+            if SetWindowLongW(hwnd, GWL_EXSTYLE, wanted as i32) == 0 && GetLastError() != ERROR_SUCCESS {
+                return Err("cannot change the taskbar's layered style".into());
+            }
+        }
+    }
+    if extended_style(hwnd)? & WS_EX_LAYERED.0 != 0 {
+        return Err("the layered style did not take effect".into());
+    }
+    Ok(())
+}
+
+fn layer_attributes(hwnd: HWND) -> Result<LayerAttributes, String> {
+    let mut color_key = COLORREF(0);
+    let mut alpha = 0;
+    let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
+    unsafe { GetLayeredWindowAttributes(hwnd, Some(&mut color_key), Some(&mut alpha), Some(&mut flags)) }.map_err(|err| err.to_string())?;
+    Ok(LayerAttributes { color_key, alpha, flags })
+}
+
+fn write_alpha(hwnd: HWND, attributes: LayerAttributes) -> Result<(), String> {
+    unsafe { SetLayeredWindowAttributes(hwnd, attributes.color_key, attributes.alpha, attributes.flags) }.map_err(|err| err.to_string())?;
+    let observed = layer_attributes(hwnd)?;
+    if observed.flags != attributes.flags || observed.alpha != attributes.alpha || (attributes.flags.contains(LWA_COLORKEY) && observed.color_key != attributes.color_key) {
+        return Err("taskbar opacity readback differs".into());
+    }
+    Ok(())
+}
+
+const MASK_APPLIED: usize = 1 << 9;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MaskMark {
+    original: OriginalOpacity,
+    applied: bool,
+}
+
+fn marked_opacity(hwnd: HWND) -> Option<MaskMark> {
+    let code = unsafe { GetPropW(hwnd, OPACITY_OWNER) }.0 as usize;
+    Some(MaskMark { original: OriginalOpacity::from_code(code & !MASK_APPLIED)?, applied: code & MASK_APPLIED != 0 })
+}
 
 /// When the process started, in FILETIME ticks; None when it cannot be asked (gone, or not ours to ask).
 pub fn process_start_time(pid: u32) -> Option<u64> {
@@ -85,6 +147,7 @@ unsafe extern "system" fn collect_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let explorer = *c.explorer.entry(pid).or_insert_with(|| pid != 0 && runs_windows_explorer(pid));
         let mut r = RECT::default();
         let _ = GetWindowRect(hwnd, &mut r);
+        let mark = if explorer { marked_opacity(hwnd) } else { None };
         c.found.push(LiveWindow {
             handle: hwnd.0 as isize,
             class,
@@ -92,6 +155,7 @@ unsafe extern "system" fn collect_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
             start: if pid != 0 { process_start_time(pid).unwrap_or(0) } else { 0 },
             explorer,
             visible: IsWindowVisible(hwnd).as_bool(),
+            legacy_opacity: mark.map(|mark| mark.original),
             rect: [r.left, r.top, r.right, r.bottom],
         });
     }
@@ -106,6 +170,57 @@ pub fn list_taskbar_windows() -> Result<Vec<LiveWindow>, String> {
     Ok(c.found)
 }
 
+fn target_window(target: &Target) -> Result<HWND, String> {
+    let hwnd = HWND(target.handle as *mut c_void);
+    unsafe {
+        let mut class_name = [0u16; 64];
+        let len = GetClassNameW(hwnd, &mut class_name);
+        if len <= 0 || String::from_utf16_lossy(&class_name[..len as usize]) != target.class || !tbmodel::is_taskbar_class(&target.class) {
+            return Err("the recorded taskbar class changed".into());
+        }
+        let mut owner_pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut owner_pid));
+        if owner_pid != target.pid || target.start == 0 || process_start_time(owner_pid) != Some(target.start) || !runs_windows_explorer(owner_pid) {
+            return Err("the recorded taskbar owner changed".into());
+        }
+    }
+    Ok(hwnd)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LayerRestore {
+    Keep,
+    RemoveLayeredBit,
+    WriteAlpha(LayerAttributes),
+    Retry,
+}
+
+fn restore_layer(mark: MaskMark, current: Option<LayerAttributes>) -> LayerRestore {
+    match (mark.original, current) {
+        (OriginalOpacity::Unlayered, None) if !mark.applied => LayerRestore::RemoveLayeredBit,
+        (_, None) => LayerRestore::Retry,
+        (OriginalOpacity::Unlayered, Some(layer)) if (!mark.applied && layer.flags.0 == 0) || (layer.transparent() && layer.flags == LWA_ALPHA) => {
+            LayerRestore::RemoveLayeredBit
+        }
+        (OriginalOpacity::Alpha(alpha), Some(layer)) if layer.transparent() => LayerRestore::WriteAlpha(LayerAttributes { alpha, ..layer }),
+        (OriginalOpacity::Unlayered, Some(layer)) if layer.transparent() => LayerRestore::WriteAlpha(LayerAttributes { alpha: 255, ..layer }),
+        _ => LayerRestore::Keep,
+    }
+}
+
+fn restore_opacity(hwnd: HWND, mark: MaskMark) -> Result<(), String> {
+    if extended_style(hwnd)? & WS_EX_LAYERED.0 != 0 {
+        match restore_layer(mark, layer_attributes(hwnd).ok()) {
+            LayerRestore::Keep => (),
+            LayerRestore::RemoveLayeredBit => remove_layered_bit(hwnd)?,
+            LayerRestore::WriteAlpha(layer) => write_alpha(hwnd, layer)?,
+            LayerRestore::Retry => return Err("cannot verify current layered taskbar attributes".into()),
+        }
+    }
+    unsafe { RemovePropW(hwnd, OPACITY_OWNER) }.map_err(|err| err.to_string())?;
+    Ok(())
+}
+
 pub fn is_visible(handle: isize) -> bool {
     // SAFETY: a plain query.
     unsafe { IsWindowVisible(HWND(handle as *mut c_void)).as_bool() }
@@ -113,41 +228,36 @@ pub fn is_visible(handle: isize) -> bool {
 
 /// Hides or shows ONE window that is still the window `t` names. Queued (see the module docs): `Ok` means "asked", not "done".
 pub fn set_visible(t: &Target, visible: bool) -> Result<(), String> {
-    let hwnd = HWND(t.handle as *mut c_void);
-    // SAFETY: plain queries, then one SetWindowPos on a window whose class and owner were just checked.
+    let hwnd = target_window(t)?;
+    if let Some(mark) = marked_opacity(hwnd) {
+        if !visible {
+            return Err("cannot hide a taskbar awaiting opacity restoration".into());
+        }
+        restore_opacity(hwnd, mark)?;
+    }
+    if visible && t.opacity.is_some() {
+        return Ok(());
+    }
     unsafe {
-        let mut buf = [0u16; 64];
-        let n = GetClassNameW(hwnd, &mut buf);
-        if n <= 0 || String::from_utf16_lossy(&buf[..n as usize]) != t.class || !tbmodel::is_taskbar_class(&t.class) {
-            return Err("the window is not the one that was recorded (class)".into());
-        }
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if pid != t.pid || t.start == 0 || process_start_time(pid) != Some(t.start) {
-            return Err("the window is not the one that was recorded (owner)".into());
-        }
         let action = if visible { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
         SetWindowPos(hwnd, None, 0, 0, 0, 0, action | SWP_ASYNCWINDOWPOS | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE).map_err(|e| e.to_string())
     }
 }
 
-/// Waits (briefly, in small steps: half a second at most) until `targets` are visible and returns how many still are not. The
-/// change asked for by `set_visible` is queued in Explorer's own thread, so this is the only way to know that it happened. A
-/// handle that is not a window any more is counted as hidden here; callers pass windows they have just seen exist.
 pub fn wait_visible(targets: &[Target]) -> usize {
+    let restored = |target: &Target| match target_window(target) {
+        Ok(hwnd) => marked_opacity(hwnd).is_none() && (target.opacity.is_some() || unsafe { IsWindowVisible(hwnd) }.as_bool()),
+        Err(_) => !unsafe { IsWindow(Some(HWND(target.handle as *mut c_void))) }.as_bool(),
+    };
     for _ in 0..10 {
-        if targets.iter().all(|t| is_visible(t.handle)) {
+        if targets.iter().all(&restored) {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    targets.iter().filter(|t| !is_visible(t.handle)).count()
+    targets.iter().filter(|target| !restored(target)).count()
 }
 
-/// Waits (briefly, in small steps: half a second at most) until `targets` are hidden and returns the ones that still are visible.
-/// The change asked for by `set_visible` is queued in Explorer's own thread, so this is the only way to know that the hide
-/// happened; nothing else (the dock's edge, the work areas) is touched for a window that is still visible. A handle that is not a
-/// window any more counts as hidden.
 pub fn wait_hidden(targets: &[Target]) -> Vec<Target> {
     for _ in 0..10 {
         if targets.iter().all(|t| !is_visible(t.handle)) {
@@ -191,5 +301,31 @@ impl TaskbarVisibility for RealTaskbar {
         let plan = tbmodel::plan_restore(rec, &live);
         show_and_verify(&plan.show)?;
         Ok(plan.restored_count())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_guard_can_undo_a_crash_at_each_opacity_write() {
+        let pending = MaskMark { original: OriginalOpacity::Unlayered, applied: false };
+        let transparent = LayerAttributes { alpha: 0, color_key: COLORREF(0), flags: LWA_ALPHA };
+        assert_eq!(restore_layer(pending, None), LayerRestore::RemoveLayeredBit);
+        assert_eq!(restore_layer(pending, Some(transparent)), LayerRestore::RemoveLayeredBit);
+        let applied = MaskMark { applied: true, ..pending };
+        assert_eq!(restore_layer(applied, None), LayerRestore::Retry);
+        assert_eq!(restore_layer(applied, Some(transparent)), LayerRestore::RemoveLayeredBit);
+    }
+
+    #[test]
+    fn a_foreign_color_key_and_flags_survive_the_alpha_round_trip() {
+        let original = LayerAttributes { alpha: 173, color_key: COLORREF(0x123456), flags: LWA_ALPHA | LWA_COLORKEY };
+        let mark = MaskMark { original: OriginalOpacity::Alpha(173), applied: true };
+        assert_eq!(restore_layer(mark, Some(LayerAttributes { alpha: 0, ..original })), LayerRestore::WriteAlpha(original));
+        assert_eq!(restore_layer(mark, Some(LayerAttributes { alpha: 83, ..original })), LayerRestore::Keep);
+        let plain = MaskMark { original: OriginalOpacity::Unlayered, applied: true };
+        assert_eq!(restore_layer(plain, Some(LayerAttributes { alpha: 0, ..original })), LayerRestore::WriteAlpha(LayerAttributes { alpha: 255, ..original }));
     }
 }

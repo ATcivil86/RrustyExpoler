@@ -3,6 +3,11 @@
 //!
 //! Blocks (shell enumeration, a few hundred ms): call from a worker thread.
 
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{BHID_EnumItems, IEnumShellItems, IShellItem, SHCreateItemFromParsingName, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING};
 use windows::core::PCWSTR;
@@ -11,6 +16,74 @@ use crate::shell::ensure_com;
 use crate::wide::wide;
 
 const APPS_FOLDER: &str = "shell:AppsFolder";
+const TASKBAR_TARGET_CACHE_TTL: Duration = Duration::from_secs(300);
+
+static TASKBAR_TARGET_CACHE: OnceLock<Mutex<HashMap<String, CachedTaskbarTarget>>> = OnceLock::new();
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TaskbarApp {
+    pub id: String,
+    pub target: Option<PathBuf>,
+    pub name: String,
+}
+
+struct CachedTaskbarTarget {
+    target: Option<PathBuf>,
+    cached_at: Instant,
+}
+
+fn taskbar_target(id: &str) -> Option<PathBuf> {
+    use windows::Win32::Storage::EnhancedStorage::PKEY_Link_TargetParsingPath;
+    use windows::Win32::UI::Shell::IShellItem2;
+    if std::path::Path::new(id).is_absolute() || id.contains('!') { return None }
+    let name = wide(format!("{APPS_FOLDER}\\{id}"));
+    unsafe {
+        let item: IShellItem2 = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None).ok()?;
+        let value = item.GetString(&PKEY_Link_TargetParsingPath).ok()?;
+        let path = value.to_string().ok();
+        CoTaskMemFree(Some(value.0.cast()));
+        path.filter(|path| std::path::Path::new(path).is_absolute()).map(|path| PathBuf::from(path.to_lowercase()))
+    }
+}
+
+pub fn taskbar_apps(ids: Vec<String>) -> Vec<TaskbarApp> {
+    let normalized_ids: Vec<(String, String)> = ids.into_iter().map(|id| (id.to_lowercase(), id)).collect();
+    if normalized_ids.is_empty() {
+        return Vec::new();
+    }
+
+    let cache = TASKBAR_TARGET_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut cache = cache.lock().unwrap_or_else(|error| error.into_inner());
+    cache.retain(|_, entry| entry.cached_at.elapsed() < TASKBAR_TARGET_CACHE_TTL);
+
+    let mut unresolved_ids = Vec::new();
+    let mut scheduled_ids = HashSet::new();
+    for (normalized_id, source_id) in &normalized_ids {
+        if cache.contains_key(normalized_id) || !scheduled_ids.insert(normalized_id.clone()) {
+            continue;
+        }
+        if std::path::Path::new(source_id).is_absolute() || source_id.contains('!') {
+            cache.insert(normalized_id.clone(), CachedTaskbarTarget { target: None, cached_at: Instant::now() });
+        } else {
+            unresolved_ids.push((normalized_id.clone(), source_id.clone()));
+        }
+    }
+    if !unresolved_ids.is_empty() {
+        let lookup_ids: Vec<String> = unresolved_ids.iter().map(|(_, source_id)| source_id.clone()).collect();
+        if let Some(targets) = crate::sta::call(Duration::from_secs(3), move || lookup_ids.iter().map(|id| taskbar_target(id)).collect::<Vec<_>>()) {
+            let cached_at = Instant::now();
+            for ((normalized_id, _), target) in unresolved_ids.into_iter().zip(targets) {
+                cache.insert(normalized_id, CachedTaskbarTarget { target, cached_at });
+            }
+        }
+    }
+
+    normalized_ids
+        .into_iter()
+        .map(|(id, _)| TaskbarApp { target: cache.get(&id).and_then(|entry| entry.target.clone()), id, name: String::new() })
+        .collect()
+}
+
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct App {

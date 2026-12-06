@@ -2739,5 +2739,10 @@
  "ccae2600": "Kunkin kohteen koko sen alla; kansion koko, kun se tiedetään",
  "b40390eb": "Palauta viimeksi poistettu kohde",
  "2ed81140": "Tyhjennä roskakori",
- "fb33cf15": "Näkyy, kun Vaihto on painettuna hiiren oikealla napsautettaessa, tai kun ”Näytä aina kaikki komennot pikavalikossa” on käytössä"
+ "fb33cf15": "Näkyy, kun Vaihto on painettuna hiiren oikealla napsautettaessa, tai kun ”Näytä aina kaikki komennot pikavalikossa” on käytössä",
+ "a62108e5": "Jokaisen näytön alareunassa näkyvät Käynnistä-painike, haku, sovellukset ja kello. Sää näkyy edelleen päänäytöllä. Kapeilla näytöillä hakukenttä muuttuu painikkeeksi ja ilmoituskello piilotetaan tarvittaessa.",
+ "359abea7": "Näytä ilmaisinalue muilla näytöillä",
+ "fca0e321": "Kun Dock on jokaisella näytöllä, kussakin Dockissa näkyvät sovellusten ilmaisinalueen kuvakkeet ja järjestelmäpainikkeet. Piilotetut kuvakkeet ja valikot avautuvat sillä näytöllä, jota napsautat.",
+ "31d52f05": "Keskitä Käynnistä-painike ja sovellukset samaan paneeliin",
+ "7e435719": "Käynnistä-painike näkyy Dockissa ennen ensimmäistä sovellusta."
 }
