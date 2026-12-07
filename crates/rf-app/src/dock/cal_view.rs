@@ -68,7 +68,13 @@ pub fn size() -> (f32, f32) {
 
 /// The language of the names.
 pub fn lang() -> Lang {
-    if crate::i18n::is_tr() { Lang::Tr } else { Lang::En }
+    if crate::i18n::is_tr() {
+        Lang::Tr
+    } else if crate::i18n::active().code().starts_with("es") {
+        Lang::Es
+    } else {
+        Lang::En
+    }
 }
 
 /// The chosen day and today: what the keys and the buttons change.
