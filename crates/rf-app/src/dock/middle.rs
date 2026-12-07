@@ -920,10 +920,21 @@ impl MiddleIsland {
             self.pointer_left(cx);
         }
         self.drag_raise = None;
-        let Some(DockItem::App(app)) = self.items.get(ix).cloned() else { return };
         if files.is_empty() {
             return;
         }
+        // files let go on the Recycle Bin go into it, as on Explorer's desktop and the macOS Dock (discussion 1287). Windows' own engine,
+        // so its undo (Ctrl+Z in a file manager) and its prompts are the usual ones; off this thread, the engine can take a while.
+        if let Some(DockItem::Place(Place::RecycleBin)) = self.items.get(ix) {
+            std::thread::spawn(move || {
+                if let Err(e) = rf_win::fileops::delete(&files, false) {
+                    log::warn!("dock: the files dropped on the Recycle Bin could not be moved there: {e:#}");
+                }
+            });
+            cx.notify();
+            return;
+        }
+        let Some(DockItem::App(app)) = self.items.get(ix).cloned() else { return };
         let launch = app.launch.clone().or_else(|| {
             let exe = app.windows.first().and_then(|&w| rf_win::dock::launch::program_of_window(w))?;
             Some(rf_win::dock::Launch::Exe { path: exe, args: String::new() })
