@@ -656,15 +656,21 @@ pub(crate) fn city_line(city: &str) -> String {
 /// The page: the intro, then the sections. A control that needs the dock is drawn dimmed and inert, with a line that says why;
 /// it is never left out, so it is found by the search and the user sees where it is. `size_slider` is the size row's slider, built by
 /// the caller (it needs the app's focus handles); without one the row shows the value.
-pub(crate) fn page(p: &Palette, s: &Settings, size_slider: Option<AnyElement>) -> Vec<AnyElement> {
+pub(crate) fn page(p: &Palette, s: &Settings, size_slider: Option<AnyElement>, side_card: Option<AnyElement>) -> Vec<AnyElement> {
     let mut out: Vec<AnyElement> = vec![div().pb_1().text_sm().text_color(p.text_secondary).child(intro()).into_any_element()];
     let mut size_slider = size_slider;
+    let mut side_card = side_card;
     for (sec, rows) in grouped(&entries()) {
         crate::settings_view::part_at(out.len(), sec.sub());
         out.push(section(p, sec.title_at(s.dock_position)));
         for e in rows {
             let slider = if matches!(e.control, Control::Size(..)) { size_slider.take() } else { None };
             out.push(row(p, s, &e, slider));
+            if e.field == "dock_size"
+                && let Some(card) = side_card.take()
+            {
+                out.push(card);
+            }
             // the parts the file holds off, in one line with its button, right under the one switch
             if e.field == "dock_enabled" {
                 out.extend(held_off_card(p, s));
@@ -956,7 +962,8 @@ mod tests {
                 // (`dock_status_order` and `dock_status_hidden` are on this page too: the list of the right island's own buttons, a card of
                 // its own at the end of the right island's section, `dock/status_card.rs`, added by `page` above)
                 // (`dock_cc_hidden` is on this page too: what our control centre shows, a card of its own: `dock/cc_card.rs`)
-                let own_cards = ["dock_weather_location", "dock_status_order", "dock_status_hidden", "dock_cc_hidden"];
+                // (`dock_side_same`, `dock_side_size` live in the side-islands size card right under `dock_size`: `dock/side_card.rs`)
+                let own_cards = ["dock_weather_location", "dock_status_order", "dock_status_hidden", "dock_cc_hidden", "dock_side_same", "dock_side_size"];
                 let ours = (name.starts_with("dock_") || name.starts_with("shell_")) && name != "shell_submenu" && !overrides.contains(&name) && !own_cards.contains(&name) && name != "dock_one_switch";
                 (ours && rest.contains(':') && !rest.contains('(')).then(|| name.to_string())
             })
