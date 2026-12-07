@@ -147,6 +147,14 @@ pub fn set_rounded_no_border(hwnd: isize) {
     }
 }
 
+/// The colour of the thin border Windows 11 draws around this window, as a COLORREF (0x00BBGGRR).
+pub fn set_border_color(hwnd: isize, colorref: u32) {
+    use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DwmSetWindowAttribute};
+    unsafe {
+        let _ = DwmSetWindowAttribute(HWND(hwnd as *mut _), DWMWA_BORDER_COLOR, &colorref as *const _ as _, std::mem::size_of::<u32>() as u32);
+    }
+}
+
 pub fn set_dark_mode(hwnd: isize, dark: bool) {
     use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
     let v: i32 = dark as i32;
@@ -246,10 +254,16 @@ pub fn enable(hwnd: isize) {
 /// The owner is enabled first. The asking app disabled it for the dialog and enables it again only once our answer reaches it,
 /// which can be after our window is gone: a disabled owner can't take the foreground, so Windows gave it to another app and the
 /// browser fell behind it (Firefox, whose dialogs run in a helper process that can't take the foreground back itself).
-pub fn hand_foreground(owner: isize) {
+///
+/// The foreground goes to the owner's top-level window. WHY (a Discord report, 2026-12-04, Zen browser: "Cancel download file
+/// minimized the browser"; its log named a different owner window for every dialog, never the one in front): a Firefox-based
+/// browser gives a dialog a small hidden CHILD window of its own as the owner, made for that one dialog and destroyed after it.
+/// A child window cannot be the foreground window, so the browser did not get the foreground back and the window behind it came
+/// to the front when ours closed. Returns the window the foreground was handed to and whether Windows took it, for the log.
+pub fn hand_foreground(owner: isize) -> (isize, bool) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
-    use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, GA_ROOT, GetAncestor, GetWindowThreadProcessId, SetForegroundWindow};
     unsafe {
         let h = HWND(owner as *mut _);
         let mut pid = 0u32;
@@ -258,7 +272,12 @@ pub fn hand_foreground(owner: isize) {
             let _ = AllowSetForegroundWindow(pid);
         }
         let _ = EnableWindow(h, true);
-        let _ = SetForegroundWindow(h);
+        let root = GetAncestor(h, GA_ROOT);
+        let top = if root.is_invalid() { h } else { root };
+        if top != h {
+            let _ = EnableWindow(top, true);
+        }
+        (top.0 as isize, SetForegroundWindow(top).as_bool())
     }
 }
 
@@ -430,4 +449,23 @@ pub fn exists(hwnd: isize) -> bool {
 /// The window in front (0 when none).
 pub fn foreground() -> isize {
     unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize }
+}
+
+/// Makes a popup window click-through (`WS_EX_TRANSPARENT`) so mouse events pass through to the window underneath.
+pub fn set_click_through(hwnd: isize) {
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowLongPtrW, WS_EX_TRANSPARENT};
+    let h = HWND(hwnd as *mut _);
+    unsafe {
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
+        let _ = SetWindowLongPtrW(h, GWL_EXSTYLE, (ex | WS_EX_TRANSPARENT.0) as isize);
+    }
+}
+
+/// Screen rectangle `[left, top, right, bottom]` of `hwnd` in device px (`None` when invalid).
+pub fn rect_of(hwnd: isize) -> Option<[i32; 4]> {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    let mut r = RECT::default();
+    unsafe { GetWindowRect(HWND(hwnd as *mut _), &mut r).ok()? };
+    Some([r.left, r.top, r.right, r.bottom])
 }

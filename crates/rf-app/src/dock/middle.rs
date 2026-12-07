@@ -109,6 +109,8 @@ pub struct MiddleIsland {
     slots: Vec<Slot>,
     /// Per item: the key its icon is cached under and where the icon can come from, best first (worked out once per refresh, not per frame).
     icon_srcs: Vec<Option<(String, Vec<IconSource>)>>,
+    /// The Recycle Bin turned while its icon was loading: that load may bring the old state's picture, so it is asked again after.
+    bin_again: bool,
     icons: IconCache,
     /// The same icons at every size they are drawn at (the rest size, the peak and the steps between, see `icon_levels`): what is
     /// drawn comes from here, `icons` keeps the largest picture of each for the menus and the state of the loads.
@@ -190,6 +192,8 @@ pub struct MiddleIsland {
     drag_watch: Option<gpui_kit::Task<()>>,
     /// The apps (keys) that have a window asking for attention: their icon carries a dot (`rf_win::dock::attention`).
     wanting: Vec<String>,
+    /// The apps with a badge on one of their windows (`rf_win::dock::badges`), each with its pictures.
+    badges: Vec<BadgePics>,
     /// With the pinned apps that are not running in the left island (`Settings::dock_pins_left`): those apps, with their icon's key and
     /// sources. The home dock's island holds them and loads their pictures; the left island draws them (`left.rs`).
     left_pins: Vec<(rf_win::dock::DockApp, String, Vec<IconSource>)>,
@@ -237,6 +241,7 @@ impl MiddleIsland {
             items: Vec::new(),
             slots: Vec::new(),
             icon_srcs: Vec::new(),
+            bin_again: false,
             icons: IconCache::default(),
             levels: LevelStore::default(),
             // (the dock is not in the host's list yet while its islands are made: a secondary dock's unit is asked for at its first load)
@@ -276,6 +281,7 @@ impl MiddleIsland {
             last_slots: Vec::new(),
             drag_watch: None,
             wanting: Vec::new(),
+            badges: Vec::new(),
             left_pins: Vec::new(),
         };
         // (the app menu tells it when the dock's own pin list changed)
@@ -287,6 +293,15 @@ impl MiddleIsland {
                 me.last_shape = shape;
                 let (groups, foreground) = (me.last_groups.clone(), me.last_foreground);
                 me.apply(groups, foreground, cx);
+            }
+        })
+        .detach();
+        // the Recycle Bin filled or emptied (issue 887): only the bin's icon is asked for again, and its old picture stays until then
+        cx.observe_global::<super::bin_feed::BinState>(|me: &mut Self, cx| {
+            if me.icons.mark_stale_key(&super::bin_feed::icon_key()) {
+                me.load_icons(cx);
+            } else {
+                me.bin_again = true;
             }
         })
         .detach();
@@ -369,7 +384,8 @@ impl MiddleIsland {
         let wanting = wanting_attention(&items);
         let attention_changed = wanting != self.wanting;
         self.wanting = wanting;
-        if attention_changed && items == self.items {
+        let badges_changed = self.take_badges(&items, cx);
+        if (attention_changed || badges_changed) && items == self.items {
             cx.notify();
             return;
         }
@@ -465,6 +481,15 @@ impl MiddleIsland {
         // (docks of several monitors ask for the same icons: with the same sizes they share one load, see `icons::load_levels_shared`)
         let shared = host::dock_count(cx) > 1;
         let mut wanted: Vec<(String, Vec<IconSource>)> = self.icon_srcs.iter().flatten().cloned().collect();
+        // (the Recycle Bin, its state known: the picture of that state first, the shell's after it, see `recycle_bin_icon`)
+        if let Some(full) = cx.try_global::<super::bin_feed::BinState>().and_then(|s| s.full) {
+            let bin = super::bin_feed::icon_key();
+            for (_, srcs) in wanted.iter_mut().filter(|(k, _)| *k == bin) {
+                if let Some(own) = rf_win::dock::model::recycle_bin_icon(full) {
+                    srcs.insert(0, own);
+                }
+            }
+        }
         // (and the pictures of the pinned apps the left island shows)
         wanted.extend(self.left_pins.iter().map(|(_, key, srcs)| (key.clone(), srcs.clone())));
         for (key, src) in wanted {
@@ -490,6 +515,12 @@ impl MiddleIsland {
                         icon_levels::retire(vec![old], cx);
                     }
                     let retry = me.icons.finish(&key, top, Instant::now());
+                    if me.bin_again && key == super::bin_feed::icon_key() {
+                        me.bin_again = false;
+                        if me.icons.mark_stale_key(&key) {
+                            me.load_icons(cx);
+                        }
+                    }
                     cx.notify();
                     // a picture for the left island's launchers: it draws again
                     if me.left_pins.iter().any(|(_, k, _)| *k == key)
@@ -643,6 +674,35 @@ impl MiddleIsland {
 
     /// The icon of item `ix` for a picture `logical_px` wide in a window at the monitor's scale (the preview and the menu draw it at
     /// their own sizes), if it has been loaded: the kept picture nearest above that size, so it is not reduced by much.
+    /// Reads the badges of the apps' windows and makes a picture of each new one; `true` when a badge came, changed or went. The
+    /// pictures no longer drawn go back to the toolkit after this update (as the tray strip's do).
+    fn take_badges(&mut self, items: &[DockItem], cx: &mut Context<Self>) -> bool {
+        let mut next = Vec::new();
+        for item in items {
+            let DockItem::App(a) = item else { continue };
+            let Some(b) = rf_win::dock::badges::of(&a.windows) else { continue };
+            let kept = self.badges.iter().find(|p| p.key == a.key && p.generation == b.generation).map(|p| (p.src, p.images.clone()));
+            if let Some((src, images)) = kept.or_else(|| badge_images(&b.picture)) {
+                next.push(BadgePics { key: a.key.clone(), generation: b.generation, src, images });
+            }
+        }
+        let same = next.len() == self.badges.len() && next.iter().zip(&self.badges).all(|(n, o)| n.key == o.key && n.generation == o.generation);
+        let old = std::mem::replace(&mut self.badges, next);
+        let retired: Vec<_> = old
+            .into_iter()
+            .flat_map(|p| p.images)
+            .filter(|img| !self.badges.iter().any(|p| p.images.iter().any(|n| std::sync::Arc::ptr_eq(img, n))))
+            .collect();
+        if !retired.is_empty() {
+            cx.defer(move |cx| {
+                for img in retired {
+                    cx.drop_image(img, None);
+                }
+            });
+        }
+        !same
+    }
+
     fn icon_for(&self, ix: usize, logical_px: f32, cx: &App) -> Option<std::sync::Arc<RenderImage>> {
         let (key, _) = self.icon_srcs.get(ix)?.as_ref()?;
         match self.levels.get(key) {
@@ -850,7 +910,7 @@ impl MiddleIsland {
                 }
                 let Some(DockItem::App(app)) = me.items.get(ix) else { return };
                 let foreground = rf_win::dock::foreground_root();
-                if let rf_win::dock::ClickAction::Raise(h) = model::click_action(&app.windows, foreground) {
+                if let rf_win::dock::ClickAction::Raise(h) = model::click_action(&app.windows, foreground, rf_win::window::is_minimized(foreground)) {
                     std::thread::spawn(move || rf_win::dock::launch::activate(h));
                 }
             });
@@ -864,10 +924,21 @@ impl MiddleIsland {
             self.pointer_left(cx);
         }
         self.drag_raise = None;
-        let Some(DockItem::App(app)) = self.items.get(ix).cloned() else { return };
         if files.is_empty() {
             return;
         }
+        // files let go on the Recycle Bin go into it, as on Explorer's desktop and the macOS Dock (discussion 1287). Windows' own engine,
+        // so its undo (Ctrl+Z in a file manager) and its prompts are the usual ones; off this thread, the engine can take a while.
+        if let Some(DockItem::Place(Place::RecycleBin)) = self.items.get(ix) {
+            std::thread::spawn(move || {
+                if let Err(e) = rf_win::fileops::delete(&files, false) {
+                    log::warn!("dock: the files dropped on the Recycle Bin could not be moved there: {e:#}");
+                }
+            });
+            cx.notify();
+            return;
+        }
+        let Some(DockItem::App(app)) = self.items.get(ix).cloned() else { return };
         let launch = app.launch.clone().or_else(|| {
             let exe = app.windows.first().and_then(|&w| rf_win::dock::launch::program_of_window(w))?;
             Some(rf_win::dock::Launch::Exe { path: exe, args: String::new() })
@@ -934,7 +1005,7 @@ impl MiddleIsland {
     /// A click on an app: what it does is `model::click_action`'s, how the icon answers is `feedback::answer`'s.
     fn click_app(&mut self, ix: usize, app: rf_win::dock::DockApp, cx: &mut Context<Self>) {
         let foreground = rf_win::dock::foreground_root();
-        let action = model::click_action(&app.windows, foreground);
+        let action = model::click_action(&app.windows, foreground, rf_win::window::is_minimized(foreground));
         // (an app that is not running and cannot be started: nothing to do, as before)
         if action == rf_win::dock::ClickAction::Start && app.launch.is_none() {
             return;
@@ -1413,6 +1484,15 @@ impl Render for MiddleIsland {
                     };
                     // an app whose window asks for attention (Discord on a message): a dot at the icon's top right, inside its box
                     let wants = matches!(item, DockItem::App(a) if self.wanting.contains(&a.key));
+                    // the badge the app put on its taskbar button (a chat's unread count), at the icon's bottom right as on the taskbar
+                    let badge = match item {
+                        DockItem::App(a) => self.badges.iter().find(|p| p.key == a.key).and_then(|p| {
+                            // (a whole multiple of the picture's pixels, at exactly that many device px: no sampling between them)
+                            let (k, side) = rf_win::dock::badges::drawn(p.src, w * scale, p.images.len() as u32);
+                            p.images.get(k.max(1) as usize - 1).map(|img| (img.clone(), side / scale))
+                        }),
+                        _ => None,
+                    };
                     // the app's sound level, while the wheel has just been turned over this icon
                     let hud = match (item, &self.vol_hud) {
                         (DockItem::App(a), Some(h)) if h.key == a.key => Some(vol_hud_look(h.level)),
@@ -1457,6 +1537,7 @@ impl Render for MiddleIsland {
                                     .child(div().mt(u(w * 0.03)).w(u(bar)).h(u(w * 0.05)).rounded_full().bg(track).child(div().h_full().w(u(bar * fill)).rounded_full().bg(ink))),
                             )
                         })
+                        .when_some(badge, |d, (img, side)| d.child(gpui_kit::img(img).absolute().bottom(u(0.0)).right(u(0.0)).size(u(side))))
                         .when(wants, |d| {
                             let r = (w * 0.26).clamp(7.0, 14.0);
                             d.child(
@@ -1613,6 +1694,25 @@ impl Render for MiddleIsland {
 }
 
 /// The keys of the apps that have a window asking for attention.
+/// One app's badge as the dock draws it: the picture's side and the picture with its pixels repeated once, twice, ... (`images[k - 1]`,
+/// as many as `rf_win::dock::badges::repeated` keeps), so that each icon size finds one to draw without stretching it.
+struct BadgePics {
+    key: String,
+    generation: u64,
+    src: u32,
+    images: Vec<std::sync::Arc<RenderImage>>,
+}
+
+/// A badge's pictures as the toolkit draws them (the tray host keeps it as straight BGRA, what `RenderImage` takes).
+fn badge_images(p: &rf_win::trayhost::IconBitmap) -> Option<(u32, Vec<std::sync::Arc<RenderImage>>)> {
+    let to_image = |b: rf_win::trayhost::IconBitmap| {
+        let buf = image::RgbaImage::from_raw(b.width, b.height, b.bgra)?;
+        Some(std::sync::Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
+    };
+    let images: Vec<_> = (1..=rf_win::dock::badges::MAX_FACTOR).map_while(|k| rf_win::dock::badges::repeated(p, k).and_then(to_image)).collect();
+    (!images.is_empty()).then(|| (p.width.max(p.height), images))
+}
+
 fn wanting_attention(items: &[DockItem]) -> Vec<String> {
     items
         .iter()

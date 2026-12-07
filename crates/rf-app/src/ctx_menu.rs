@@ -141,7 +141,7 @@ impl FolderView {
         };
         if shift || cx.global::<crate::settings::Settings>().menu.always_classic {
             // power users: the full classic Explorer menu (extended verbs); or always, by the setting
-            self.show_native_menu(background, cx);
+            self.show_native_menu(background, window, cx);
             return;
         }
         let items = if background { Vec::new() } else { self.selection_paths() };
@@ -170,6 +170,9 @@ impl FolderView {
         let send_to = !background && send_to_fits(&items, cx);
         let drives = if send_to { self.send_to_drives(cx) } else { Vec::new() };
         let send_items = items.clone();
+        // the selection's and the folder's names, which programs write into their commands ("Compress to "Song.zip""): taken out
+        // where commands are hidden one by one, so a command is the same one whatever it is given
+        let names = variable_names(&items, &dir);
         // the packaged apps' commands of Windows 11's new menu (issue 107), read on the worker with their icons
         let pkg_items = if background { vec![dir.clone()] } else { items.clone() };
         // a menu prepared while the pointer rested on these same items is used as it is (Settings › "Prepare the menu ahead"); any
@@ -200,7 +203,7 @@ impl FolderView {
                     }
                 };
                 let (open_with, own_later) = if open_with_later.is_some() { (None, own) } else { (Some(with_own_programs(&me, own, open_with)), Vec::new()) };
-                let more = with_packaged(packaged, more, cx.global::<crate::settings::Settings>().menu.prefer_classic_commands);
+                let more = with_packaged(packaged, more, &cx.global::<crate::settings::Settings>().menu, &names);
                 if let Pending::Ready(v) = &more {
                     remember_more(more_key.clone(), v.is_empty());
                 }
@@ -232,7 +235,11 @@ impl FolderView {
                 match filled {
                     Ok(subs) => {
                         for (k, children) in subs {
-                            let items = Pending::Ready(Rc::new(to_items(&me, session, &tidy(children), cx)));
+                            let items = if Some(k) == open_with_later {
+                                Pending::Ready(Rc::new(open_with_items(&me, session, children, cx)))
+                            } else {
+                                Pending::Ready(Rc::new(to_items(&me, session, &tidy(children), cx)))
+                            };
                             if Some(k) == open_with_later {
                                 let open_with = with_own_programs(&me, own_later.take().unwrap_or_default(), items);
                                 m.update(cx, |m, cx| m.set_pending("openwith", open_with, cx));
@@ -436,16 +443,19 @@ impl FolderView {
         }
         if self.is_search() && items.len() == 1 {
             let p = items[0].clone();
-            v.push(Item::action(t!("Dosya konumunu aç"), icon(L::FolderOpen), act(me, move |v, _, cx| {
-                if let (Some(parent), Some(name)) = (p.parent(), p.file_name()) {
-                    v.set_reselect(name.to_string_lossy().into_owned());
-                    v.navigate(Location::Path(parent.to_path_buf()), cx);
-                }
-            })));
+            v.push(Item::action(t!("Dosya konumunu aç"), icon(L::FolderOpen), act(me, move |v, _, cx| v.show_location(&p, cx))));
         }
         v.push(Item::Separator);
         if mp.copy_path {
-            v.push(Item::action(t!("Öğe yolunu kopyala"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path(cx))).hint(crate::keymap_editor::menu_keys("Ctrl+Shift+C", cx)));
+            // the same in quotation marks, as File Explorer's "Copy as path" gives it, beside the row (discussion 1033: pasting into a
+            // terminal a path with a space in it; Ctrl+Alt+C did it already, but nothing in the menu said so)
+            v.push(
+                Item::action(t!("Öğe yolunu kopyala"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path(cx)))
+                    .hint(crate::keymap_editor::menu_keys("Ctrl+Shift+C", cx))
+                    .side(L::Quote, t!("Tırnak içinde kopyala"), false, act(me, |v, _, cx| v.copy_path_with(true, cx)))
+                    // (its keys apart from its name: as a row of its own they go to the shortcut column, issue 1400)
+                    .side_keys("Ctrl+Alt+C"),
+            );
         }
         // The commands seldom needed come with Shift held (Shift+right click, Shift+F10), as Explorer's extended commands do, or always
         // with Settings › General › "Always show every command" (the full menus are long).
@@ -472,9 +482,17 @@ impl FolderView {
                 cx.emit(FolderEvent::OpenInNewTab(Location::DiskUsage(d.clone())))
             })));
         }
-        if single_dir && mp.pin {
-            let d = target_dir.clone();
-            v.push(Item::action(t!("Kenar çubuğuna sabitle"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
+        match pin_kind(items, single_dir).filter(|_| mp.pin) {
+            Some(false) => {
+                let d = target_dir.clone();
+                v.push(Item::action(t!("Kenar çubuğuna sabitle"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
+            }
+            // a shortcut: the folder it points at, read when pressed (issue 1325)
+            Some(true) => {
+                let link = items[0].clone();
+                v.push(Item::action(t!("Kenar çubuğuna sabitle"), icon(L::Pin), act(me, move |v, _, cx| v.pin_shortcut(link.clone(), cx))));
+            }
+            None => {}
         }
         // a folder of the user's own in the sidebar's Drives section (issue 408)
         if full && single_dir && crate::archive_view::split(&target_dir).is_none() && target_dir.parent().is_some() {
@@ -516,11 +534,18 @@ impl FolderView {
         // type-specific actions (Files: rotate, set as background, install font, run as administrator)
         let type_from = v.len();
         if !items.is_empty() && items.iter().all(|p| rf_win::rotate::can_rotate(p) && crate::archive_view::split(p).is_none()) {
-            // one row, two halves: left and right
-            v.push(Item::Pair {
-                left: crate::fluent_menu::Half::new(t!("Sola döndür"), L::RotateCcwSquare, act(me, |v, w, cx| v.rotate_selection(false, w, cx))),
-                right: crate::fluent_menu::Half::new(t!("Sağa döndür"), L::RotateCwSquare, act(me, |v, w, cx| v.rotate_selection(true, w, cx))),
-            });
+            // one row, two halves: left and right; two rows when the two names are too long to share one (issue 1145: in Polish
+            // "Obróć w lewo" stood cut off beside "Obróć w prawo")
+            let (left, right) = (t!("Sola döndür"), t!("Sağa döndür"));
+            if pair_fits(left, right) {
+                v.push(Item::Pair {
+                    left: crate::fluent_menu::Half::new(left, L::RotateCcwSquare, act(me, |v, w, cx| v.rotate_selection(false, w, cx))),
+                    right: crate::fluent_menu::Half::new(right, L::RotateCwSquare, act(me, |v, w, cx| v.rotate_selection(true, w, cx))),
+                });
+            } else {
+                v.push(Item::action(left, icon(L::RotateCcwSquare), act(me, |v, w, cx| v.rotate_selection(false, w, cx))));
+                v.push(Item::action(right, icon(L::RotateCwSquare), act(me, |v, w, cx| v.rotate_selection(true, w, cx))));
+            }
         }
         if items.len() == 1 {
             let p = items[0].clone();
@@ -597,6 +622,19 @@ impl FolderView {
                 let _ = w;
             }));
         }
+        // Print, for files Windows has a print command for (issue 1125; a switch in Settings, off by default). Looked up for a short
+        // selection only: each file's type is asked.
+        if mp.print && !in_archive && !items.is_empty() && items.len() <= 32 && items.iter().all(|p| p.is_file() && rf_win::fileactions::has_verb(p, "print")) {
+            let files = items.to_vec();
+            v.push(Item::action(t!("Yazdır"), icon(L::Printer), move |_, _| {
+                let files = files.clone();
+                rf_win::sta::run(move |owner| {
+                    if let Err(e) = rf_win::ctxmenu::invoke_verb(owner, &ShellTarget::Items(files), "print", cursor()) {
+                        log::warn!("print: {e:#}");
+                    }
+                });
+            }));
+        }
         raise(&mut v, type_from, &mut type_at);
         v.push(Item::Separator);
 
@@ -611,6 +649,23 @@ impl FolderView {
                 Some(f) => Item::sub_click(t!("Sıkıştır"), compress_icon, sub_items, move |_, cx| quick_compress(cx, quick_items.clone(), f)),
                 None => Item::sub(t!("Sıkıştır"), compress_icon, sub_items),
             });
+        }
+        // pictures: into another format, next to the originals (the converter; nothing for a selection that is not all pictures)
+        if mp.convert && !in_archive {
+            let targets = convert_targets(items);
+            let archive_targets = archive_convert_targets(items);
+            if !targets.is_empty() {
+                v.push(Item::sub(t!("Dönüştür"), icon(L::Replace), convert_menu(items, &targets)));
+            } else if !archive_targets.is_empty() {
+                // archives: into another archive format, each beside itself (the converter's step 1e)
+                v.push(Item::sub(t!("Dönüştür"), icon(L::Replace), archive_convert_menu(items, &archive_targets)));
+            } else {
+                // text files: plain text, Markdown and HTML into one another
+                let text_targets = text_convert_targets(items);
+                if !text_targets.is_empty() {
+                    v.push(Item::sub(t!("Dönüştür"), icon(L::Replace), text_convert_menu(items, &text_targets)));
+                }
+            }
         }
         // a .torrent file, with HyperDownload installed: downloaded next to it
         if items.len() == 1
@@ -670,7 +725,7 @@ impl FolderView {
         if !in_archive && crate::ferry::running(cx) {
             v.push(Item::sub(t!("Ferry ile gönder"), icon(L::Send), crate::ferry::menu_items(items, cx)));
         }
-        if items.len() > 1 && !self.is_search() && !in_archive {
+        if !self.is_search() && !in_archive && crate::bulk_rename::can_bulk_rename(items) {
             let b = items.to_vec();
             v.push(Item::action(t!("Toplu yeniden adlandır…"), icon(L::PencilLine), act(me, move |_, _, cx| cx.emit(FolderEvent::BulkRename(b.clone())))).hint("F2"));
         }
@@ -723,7 +778,7 @@ impl FolderView {
         let mp = cx.global::<crate::settings::Settings>().menu.clone();
         let mut v: Vec<Item> = Vec::new();
         v.push(Item::sub(t!("Sayfa düzeni"), icon(L::LayoutGrid), layout_items(me, mode, self.grid_style, cx)));
-        v.push(Item::sub(t!("Sırala"), icon(L::ArrowUpDown), sort_items(me, sort, self.sort_offers(cx))));
+        v.push(Item::sub(t!("Sırala"), icon(L::ArrowUpDown), sort_items(me, sort, self.sort_offers(cx), self.property_sort_items(me, cx))));
         let mut group_menu = group_items(me, group);
         group_menu.extend(self.property_group_items(me, cx));
         v.push(Item::sub(t!("Gruplandır"), icon(L::ListTree), group_menu));
@@ -862,14 +917,15 @@ fn layout_items(me: &Me, mode: ViewMode, style: crate::folder_view::GridStyle, c
     ]
 }
 
-fn sort_items(me: &Me, sort: rf_core::SortSpec, offers: crate::folder_view::sort_ext::SortOffers) -> Vec<Item> {
+fn sort_items(me: &Me, sort: rf_core::SortSpec, offers: crate::folder_view::sort_ext::SortOffers, props: (Vec<Item>, bool)) -> Vec<Item> {
+    let (prop_items, by_prop) = props;
     let by = |label: &str, k: SortKey| {
         Item::action(label.to_string(), MenuIcon::None, act(me, move |v, _, cx| {
             let mut s = v.sort;
             s.key = k;
             v.set_sort_spec(s, cx)
         }))
-        .checked(sort.key == k)
+        .checked(sort.key == k && !by_prop)
     };
     let dir_item = |label: &str, d: SortDir| {
         Item::action(label.to_string(), MenuIcon::None, act(me, move |v, _, cx| {
@@ -896,6 +952,8 @@ fn sort_items(me: &Me, sort: rf_core::SortSpec, offers: crate::folder_view::sort
     if offers.sync {
         v.push(by(t!("Eşitleme durumu"), SortKey::Sync));
     }
+    // properties (Date taken, the folder's property columns): in every layout, not only from a Details column's header
+    v.extend(prop_items);
     v.push(Item::Separator);
     v.push(dir_item(t!("Artan"), SortDir::Asc));
     v.push(dir_item(t!("Azalan"), SortDir::Desc));
@@ -1044,6 +1102,13 @@ impl FolderView {
                         icon(L::ArrowLeftRight),
                         act(&me, |v, _, cx| v.invert_selected_items(cx)),
                     )),
+                    // (discussion 1419: the right-click menu's "Select same type" here too, and on the bar when asked for)
+                    ("selectsame", Item::action(
+                        t!("Aynı türdekileri seç"),
+                        icon(L::Files),
+                        act(&me, |v, _, cx| v.select_same_type(cx)),
+                    )
+                    .enabled(!none)),
                     ("", Item::Separator),
                     ("props", Item::action(
                         t!("Özellikler"),
@@ -1065,7 +1130,7 @@ impl FolderView {
                 // Files' layout: Sort ▸ / Group ▸, then the folder/file order; these apply to
                 // this folder only (each folder remembers its own) unless "sync" is on
                 let mut v = vec![
-                    Item::sub(t!("Sırala"), icon(L::ArrowUpDown), sort_items(&me, self.sort, self.sort_offers(cx))),
+                    Item::sub(t!("Sırala"), icon(L::ArrowUpDown), sort_items(&me, self.sort, self.sort_offers(cx), self.property_sort_items(&me, cx))),
                     Item::sub(t!("Gruplandır"), icon(L::ListTree), {
                         // (the chosen property columns follow the fixed keys; none chosen: nothing is added)
                         let mut g = group_items(&me, self.group);
@@ -1146,6 +1211,8 @@ fn select_items(me: &Me, has_selection: bool, cx: &App) -> Vec<Item> {
         Item::action(t!("Tümünü seç"), icon(L::SquareCheck), act(me, |v, _, cx| v.select_all_items(cx))).hint(crate::keymap_editor::menu_keys("Ctrl+A", cx)),
         Item::action(t!("Hiçbirini seçme"), icon(L::Square), act(me, |v, _, cx| v.select_no_items(cx))).enabled(has_selection),
         Item::action(t!("Seçimi tersine çevir"), icon(L::ArrowLeftRight), act(me, |v, _, cx| v.invert_selected_items(cx))),
+        // (discussion 906)
+        Item::action(t!("Aynı türdekileri seç"), icon(L::Files), act(me, |v, _, cx| v.select_same_type(cx))).enabled(has_selection),
     ]
 }
 
@@ -1182,6 +1249,146 @@ fn archive_stem(items: &[PathBuf]) -> Option<(PathBuf, String)> {
         rf_core::history::display_name(&dir)
     };
     Some((dir, stem))
+}
+
+/// The picture formats the selection `items` can be converted to; empty when one of them is no picture the converter takes.
+/// Told by the names alone (no disk is asked while the menu is built): a folder named like a picture fails in the work, by name.
+fn convert_targets(items: &[PathBuf]) -> Vec<rf_convert::PictureFormat> {
+    let exts: Vec<String> = items.iter().map(|p| rf_convert::ext_of(p)).collect();
+    rf_convert::picture_targets(exts.iter().map(String::as_str))
+}
+
+/// The archive formats a selection of archives can be turned into: zip, 7z and tar.zst, less the one every item already is. Empty
+/// when an item is no archive rustyfiles reads (told by the name, as for pictures).
+fn archive_convert_targets(items: &[PathBuf]) -> Vec<rf_archive::Format> {
+    use rf_archive::Format;
+    if items.is_empty() || !items.iter().all(|p| crate::archive_view::is_browsable(p)) {
+        return Vec::new();
+    }
+    let is = |p: &PathBuf, f: Format| p.to_string_lossy().to_lowercase().ends_with(&format!(".{}", f.extension()));
+    [Format::Zip, Format::SevenZ, Format::TarZst].into_iter().filter(|&f| !items.iter().all(|p| is(p, f))).collect()
+}
+
+/// The text formats the selection `items` can be turned into (`rf_convert::text_targets`); empty when one of them is no text file
+/// of those formats.
+fn text_convert_targets(items: &[PathBuf]) -> Vec<rf_convert::TextFormat> {
+    let exts: Vec<String> = items.iter().map(|p| rf_convert::ext_of(p)).collect();
+    rf_convert::text_targets(exts.iter().map(String::as_str))
+}
+
+fn text_convert_menu(items: &[PathBuf], targets: &[rf_convert::TextFormat]) -> Vec<Item> {
+    targets
+        .iter()
+        .map(|&format| {
+            let items = items.to_vec();
+            Item::action(format.label().to_string(), icon(L::FileText), move |_, cx| crate::status_center::convert_texts(cx, items.clone(), format))
+        })
+        .collect()
+}
+
+fn archive_convert_menu(items: &[PathBuf], targets: &[rf_archive::Format]) -> Vec<Item> {
+    targets
+        .iter()
+        .map(|&format| {
+            let items = items.to_vec();
+            let label = match format {
+                rf_archive::Format::Zip => "ZIP".to_string(),
+                other => other.extension().to_string(),
+            };
+            Item::action(label, icon(L::FileArchive), move |_, cx| {
+                crate::status_center::convert_archives(cx, items.clone(), format)
+            })
+        })
+        .collect()
+}
+
+/// The "Dönüştür" submenu: one row a target format. A click converts every selected picture, next to its original, as the
+/// options last chosen say; a click with Shift held asks for the options first (quality, size). The last row says so.
+fn convert_menu(items: &[PathBuf], targets: &[rf_convert::PictureFormat]) -> Vec<Item> {
+    let mut rows: Vec<Item> = targets
+        .iter()
+        .map(|&format| {
+            let items = items.to_vec();
+            Item::action(format.label(), icon(L::FileImage), move |window, cx| {
+                if shift_down() {
+                    convert_options_dialog(items.clone(), format, window, cx);
+                } else {
+                    crate::status_center::convert_pictures(cx, items.clone(), format, rf_convert::PictureOptions::default());
+                }
+            })
+        })
+        .collect();
+    rows.push(Item::Separator);
+    rows.push(Item::action(t!("Shift+tık: seçenekler"), MenuIcon::None, |_, _| {}).enabled(false));
+    rows
+}
+
+/// The qualities and the longest sides the options dialog offers.
+const CONVERT_QUALITIES: [u8; 6] = [60, 75, 85, 90, 95, 100];
+const CONVERT_SIDES: [u32; 5] = [4000, 2560, 1920, 1280, 800];
+
+/// What the options dialog's two rows stand for: the quality at `quality` (the usual 90 when out of range) and the longest side at
+/// `side` (0: the picture's own size).
+fn convert_options(quality: usize, side: usize) -> rf_convert::PictureOptions {
+    rf_convert::PictureOptions {
+        quality: CONVERT_QUALITIES.get(quality).copied().unwrap_or(90),
+        max_side: side.checked_sub(1).and_then(|i| CONVERT_SIDES.get(i)).copied(),
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod convert_tests {
+    use super::{archive_convert_targets, convert_options};
+
+    #[test]
+    fn archives_are_offered_the_other_archive_formats() {
+        use rf_archive::Format;
+        use std::path::PathBuf;
+        let p = |s: &str| PathBuf::from(s);
+        assert_eq!(archive_convert_targets(&[p("a.zip")]), [Format::SevenZ, Format::TarZst]);
+        assert_eq!(archive_convert_targets(&[p("a.RAR"), p("b.tar.gz")]), [Format::Zip, Format::SevenZ, Format::TarZst]);
+        assert_eq!(archive_convert_targets(&[p("a.zip"), p("b.7z")]), [Format::Zip, Format::SevenZ, Format::TarZst], "a mixed selection");
+        assert!(archive_convert_targets(&[p("a.zip"), p("b.txt")]).is_empty(), "not all archives");
+        assert!(archive_convert_targets(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_options_rows_stand_for_a_quality_and_a_longest_side() {
+        let plain = convert_options(3, 0);
+        assert_eq!((plain.quality, plain.max_side), (90, None), "the rows as the dialog opens: what a plain click does");
+        assert_eq!(plain, rf_convert::PictureOptions::default());
+        let small = convert_options(0, 3);
+        assert_eq!((small.quality, small.max_side), (60, Some(1920)));
+        assert_eq!(convert_options(5, 5).max_side, Some(800));
+        // (a row out of range: the usual quality, the picture's own size)
+        let odd = convert_options(99, 99);
+        assert_eq!((odd.quality, odd.max_side), (90, None));
+    }
+}
+
+/// Shift+click on a target of "Dönüştür": the quality (for a format that has one) and the longest side, then the conversion.
+fn convert_options_dialog(items: Vec<PathBuf>, format: rf_convert::PictureFormat, window: &mut Window, cx: &mut App) {
+    use crate::prompt::{Button, Choice, Kind};
+    let quality = std::rc::Rc::new(std::cell::Cell::new(3usize));
+    let side = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    let mut choices = Vec::new();
+    if format.lossy() {
+        choices.push(Choice { label: t!("Kalite").into(), options: CONVERT_QUALITIES.iter().map(|q| SharedString::from(q.to_string())).collect(), selected: quality.clone() });
+    }
+    choices.push(Choice {
+        label: t!("En uzun kenar").into(),
+        options: std::iter::once(SharedString::from(t!("Asıl boyut"))).chain(CONVERT_SIDES.iter().map(|s| SharedString::from(format!("{s} px")))).collect(),
+        selected: side.clone(),
+    });
+    let title = t!("{format} biçimine dönüştür").replace("{format}", format.label());
+    let message = format!("{}: {}", t!("Seçili"), crate::i18n::items(items.len()));
+    let go = Button::new(t!("Dönüştür"), Kind::Primary, move |_, _, cx| {
+        crate::status_center::convert_pictures(cx, items.clone(), format, convert_options(quality.get(), side.get()));
+        Ok(())
+    });
+    let cancel = Button::new(t!("İptal"), Kind::Normal, |_, _, _| Ok(()));
+    crate::prompt::show_with(title, Some(message), None, choices, vec![go, cancel], window, cx);
 }
 
 /// The "Sıkıştır" submenu for `items`: the archive dialog, then ZIP, 7z and (with WinRAR) RAR at once. Also the toolbar's Compress
@@ -1542,21 +1749,47 @@ fn packaged_items(cmds: Vec<Packaged>) -> Vec<Item> {
 ///
 /// A program may register the same command in both menus (NanaZip: "NanaZip" twice, one under the other). It is listed once: the new
 /// menu's entry unless `prefer_classic` (the setting), then the classic one.
-fn with_packaged(packaged: Vec<Packaged>, rest: Pending, prefer_classic: bool) -> Pending {
-    if packaged.is_empty() {
-        return rest;
-    }
+///
+/// Settings › Menu decides which of the two are listed (`program_commands`) and leaves out the commands hidden one by one
+/// (`hidden_commands`); the commands of both are noted for that list ([`seen_commands`]).
+fn with_packaged(packaged: Vec<Packaged>, rest: Pending, prefs: &crate::settings::MenuPrefs, names: &[String]) -> Pending {
+    use crate::settings::ProgramCommands;
+    let prefer_classic = prefs.prefer_classic_commands;
+    let ready = matches!(rest, Pending::Ready(_));
     let mut items = packaged_items(packaged);
     let mut classic: Vec<Item> = match &rest {
         Pending::Ready(r) => r.to_vec(),
         _ => Vec::new(),
     };
+    note_seen(&items, CommandOrigin::NewMenu, names);
+    note_seen(&classic, CommandOrigin::Classic, names);
+    match prefs.program_commands {
+        ProgramCommands::Both => {}
+        ProgramCommands::NewMenu => classic.clear(),
+        ProgramCommands::Classic => items.clear(),
+    }
+    let hidden = |it: &Item| item_title(it).is_some_and(|t| prefs.hidden_commands.contains(&command_key(&t, names).0));
+    items.retain(|it| !hidden(it));
+    classic.retain(|it| !hidden(it));
+    if items.is_empty() {
+        // (what was not ready yet stays so: its rows come later)
+        return if ready { Pending::Ready(Rc::new(tidy_separators(classic))) } else { rest };
+    }
     if prefer_classic {
         inherit_twin_mnemonics(&mut classic, &items);
     } else {
         inherit_twin_mnemonics(&mut items, &classic);
     }
-    let (keep_new, keep_classic) = twins(&items.iter().map(item_title).collect::<Vec<_>>(), &classic.iter().map(item_title).collect::<Vec<_>>(), prefer_classic);
+    let classic_titles: Vec<Option<String>> = classic.iter().map(item_title).collect();
+    let (mut keep_new, mut keep_classic) = twins(&items.iter().map(item_title).collect::<Vec<_>>(), &classic_titles, prefer_classic);
+    let children: Vec<Vec<Option<String>>> = items
+        .iter()
+        .map(|it| match it {
+            Item::Sub { items: crate::fluent_menu::Sub::Items(list), .. } => list.iter().map(item_title).collect(),
+            _ => Vec::new(),
+        })
+        .collect();
+    group_twins(&children, &classic_titles, prefer_classic, &mut keep_new, &mut keep_classic);
     let mut k = keep_new.into_iter();
     items.retain(|_| k.next().unwrap_or(true));
     let mut k = keep_classic.into_iter();
@@ -1620,6 +1853,78 @@ fn inherit_twin_mnemonics(kept: &mut [Item], dropped: &[Item]) {
     }
 }
 
+/// Which menu of Windows' a program's command comes from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum CommandOrigin {
+    NewMenu,
+    Classic,
+}
+
+thread_local! {
+    /// The programs' commands seen in menus since rustyfiles started, by plain name: their name as shown and the menu they came from.
+    static SEEN: std::cell::RefCell<std::collections::BTreeMap<String, (String, CommandOrigin)>> =
+        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+fn note_seen(items: &[Item], origin: CommandOrigin, names: &[String]) {
+    SEEN.with(|seen| {
+        let mut seen = seen.borrow_mut();
+        for it in items {
+            if let Some(title) = item_title(it).filter(|t| !t.trim().is_empty()) {
+                let (key, shown) = command_key(&title, names);
+                seen.entry(key).or_insert((shown, origin));
+            }
+        }
+    });
+}
+
+/// The names programs may write into their commands for these items: each one's file name and name without extension, and the
+/// folder's name (for several items), the longest first.
+fn variable_names(items: &[PathBuf], dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = items
+        .iter()
+        .flat_map(|p| [p.file_name(), p.file_stem()])
+        .chain([dir.file_name()])
+        .flatten()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| n.chars().count() >= 2)
+        .collect();
+    names.sort_by_key(|n| std::cmp::Reverse(n.len()));
+    names.dedup();
+    names
+}
+
+/// A command as it is hidden and listed: its name with the items' `names` it carries taken out ("Compress to "Song.zip"" →
+/// "Compress to "….zip""), also where the program cut one short with an ellipsis ("Extract to strata-engine-0.1.58-win..." →
+/// "Extract to …"). (Its key, compared as `plain_title` compares; the name as listed.)
+pub(crate) fn command_key(title: &str, names: &[String]) -> (String, String) {
+    const MARK: char = '\u{1}';
+    let mut t = title.replace('&', "");
+    for n in names {
+        if t.contains(n.as_str()) {
+            t = t.replace(n.as_str(), &MARK.to_string());
+            continue;
+        }
+        // a start of the name, of 6 characters or more, cut short with an ellipsis
+        let cuts: Vec<usize> = n.char_indices().map(|(i, _)| i).filter(|&i| n[..i].chars().count() >= 6).collect();
+        for &end in cuts.iter().rev() {
+            let start = &n[..end];
+            if let Some(found) = ["...", "…"].iter().map(|e| format!("{start}{e}")).find(|cut| t.contains(cut.as_str())) {
+                t = t.replace(&found, &MARK.to_string());
+                break;
+            }
+        }
+    }
+    let shown = t.replace(MARK, "…");
+    (plain_title(&shown), shown)
+}
+
+/// The programs' commands seen in menus since rustyfiles started (Settings › Menu lists them to be hidden): (plain name, name as
+/// shown, its menu), in plain name order.
+pub(crate) fn seen_commands() -> Vec<(String, String, CommandOrigin)> {
+    SEEN.with(|s| s.borrow().iter().map(|(k, (shown, o))| (k.clone(), shown.clone(), *o)).collect())
+}
+
 /// A row's name, `None` for a separator.
 fn item_title(it: &Item) -> Option<String> {
     match it {
@@ -1633,12 +1938,65 @@ fn item_title(it: &Item) -> Option<String> {
 /// keys, case, and a trailing ellipsis): one of each pair goes, the classic one unless `prefer_classic`. Rows without a twin and
 /// separators always stay.
 fn twins(new: &[Option<String>], classic: &[Option<String>], prefer_classic: bool) -> (Vec<bool>, Vec<bool>) {
-    let plain = |s: &String| s.replace('&', "").trim().trim_end_matches("...").trim_end_matches('…').trim().to_lowercase();
+    // (also without an access key written after the title in brackets, as East Asian menus have it: "Bandizip(&B)", issue 902:
+    // the classic Bandizip row was never taken for the packaged one's twin, and both were listed)
+    let plain = |s: &String| plain_title(s);
     let n: Vec<Option<String>> = new.iter().map(|t| t.as_ref().map(plain).filter(|t| !t.is_empty())).collect();
     let c: Vec<Option<String>> = classic.iter().map(|t| t.as_ref().map(plain).filter(|t| !t.is_empty())).collect();
     let in_c = |t: &Option<String>| t.is_some() && c.contains(t);
     let in_n = |t: &Option<String>| t.is_some() && n.contains(t);
     (n.iter().map(|t| !(prefer_classic && in_c(t))).collect(), c.iter().map(|t| prefer_classic || !in_n(t)).collect())
+}
+
+/// [`twins`] for a submenu of the new menu whose commands the classic menu lists one by one (issue 902, Bandizip 7.47: "Bandizip" with
+/// three commands in it, and the same three in the classic part). The classic rows that are twins of its commands go; with
+/// `prefer_classic` the submenu goes instead, but only when the classic menu has every one of its commands. `children` holds each new
+/// row's commands (empty for a row that is no submenu).
+fn group_twins(children: &[Vec<Option<String>>], classic: &[Option<String>], prefer_classic: bool, keep_new: &mut [bool], keep_classic: &mut [bool]) {
+    let c: Vec<Option<String>> = classic.iter().map(|t| t.as_deref().map(plain_title).filter(|t| !t.is_empty())).collect();
+    for (i, kids) in children.iter().enumerate() {
+        let kids: Vec<String> = kids.iter().flatten().map(|t| plain_title(t)).filter(|t| !t.is_empty()).collect();
+        if kids.is_empty() || !keep_new.get(i).copied().unwrap_or(false) {
+            continue;
+        }
+        let has = |k: &String| c.iter().any(|t| t.as_ref() == Some(k));
+        if prefer_classic && kids.iter().all(has) {
+            keep_new[i] = false;
+            continue;
+        }
+        for (j, t) in c.iter().enumerate() {
+            if t.as_ref().is_some_and(|t| kids.contains(t)) {
+                keep_classic[j] = false;
+            }
+        }
+    }
+}
+
+/// A title as [`twins`] compares it: without access keys, case, and a trailing ellipsis.
+fn plain_title(s: &str) -> String {
+    strip_bracket_key(&s.replace('&', "")).trim().trim_end_matches("...").trim_end_matches('…').trim().to_lowercase()
+}
+
+/// Whether "Pin to sidebar" is offered for `items`, and how: `Some(false)` for one folder, `Some(true)` for one `.lnk` shortcut (its
+/// folder is read when the row is pressed: issue 1325, a desktop shortcut to a folder could not be pinned), else `None`. Pure.
+fn pin_kind(items: &[PathBuf], single_dir: bool) -> Option<bool> {
+    match items {
+        [_] if single_dir => Some(false),
+        [p] if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) => Some(true),
+        _ => None,
+    }
+}
+
+/// A title without a one-letter access key in brackets at its end ("Bandizip (B)" -> "Bandizip"), with the `&` already gone. Pure.
+fn strip_bracket_key(title: &str) -> &str {
+    let t = title.trim_end();
+    let cut = |open: char, close: char| {
+        let inner = t.strip_suffix(close)?;
+        let at = inner.rfind(open)?;
+        let key = &inner[at + open.len_utf8()..];
+        (key.chars().count() == 1 && key.chars().all(|c| c.is_alphanumeric())).then(|| t[..at].trim_end())
+    };
+    cut('(', ')').or_else(|| cut('（', '）')).unwrap_or(t)
 }
 
 /// No separator first, last, or after another one (rows were taken out between them).
@@ -1681,6 +2039,55 @@ mod terminal_tests {
 }
 
 #[cfg(test)]
+mod program_commands_tests {
+    use super::{Packaged, item_title, plain_title, with_packaged};
+    use crate::fluent_menu::{Item, MenuIcon, Pending};
+    use crate::settings::{MenuPrefs, ProgramCommands};
+    use std::rc::Rc;
+
+    fn titles(p: &Pending) -> Vec<String> {
+        match p {
+            Pending::Ready(v) => v.iter().map(|it| item_title(it).unwrap_or_else(|| "-".into())).collect(),
+            _ => vec!["(not ready)".into()],
+        }
+    }
+
+    #[test]
+    fn the_menu_lists_the_programs_commands_settings_asks_for() {
+        let new = || vec![Packaged { id: 0, title: "Bandizip".into(), mnemonic: None, icon: None, enabled: true, sub: Vec::new() }];
+        let classic = || Pending::Ready(Rc::new(vec![Item::action("&Hashes", MenuIcon::None, |_, _| {}), Item::action("Extract here...", MenuIcon::None, |_, _| {})]));
+        let mut prefs = MenuPrefs::default();
+        assert_eq!(titles(&with_packaged(new(), classic(), &prefs, &[])), ["Bandizip", "-", "&Hashes", "Extract here..."]);
+        prefs.program_commands = ProgramCommands::NewMenu;
+        assert_eq!(titles(&with_packaged(new(), classic(), &prefs, &[])), ["Bandizip"]);
+        prefs.program_commands = ProgramCommands::Classic;
+        assert_eq!(titles(&with_packaged(new(), classic(), &prefs, &[])), ["&Hashes", "Extract here..."]);
+        // hidden one by one, whatever their access keys and ellipsis
+        prefs.program_commands = ProgramCommands::Both;
+        prefs.hidden_commands = vec![plain_title("Hashes"), plain_title("bandizip")];
+        assert_eq!(titles(&with_packaged(new(), classic(), &prefs, &[])), ["Extract here..."]);
+        assert_eq!(plain_title("E&xtract here…"), "extract here");
+    }
+
+    #[test]
+    fn a_command_is_the_same_whatever_file_it_names() {
+        use super::{command_key, variable_names};
+        use std::path::{Path, PathBuf};
+        let song = variable_names(&[PathBuf::from(r"E:\Music\03. Dragon Valley.flac")], Path::new(r"E:\Music"));
+        let other = variable_names(&[PathBuf::from(r"C:\x\notes.txt")], Path::new(r"C:\x"));
+        assert_eq!(command_key("Comprimir a \"03. Dragon Valley.zip\"", &song), command_key("Comprimir a \"notes.zip\"", &other));
+        assert_eq!(command_key("Comprimir a \"03. Dragon Valley.zip\"", &song).1, "Comprimir a \"….zip\"");
+        // .zip and .7z stay two commands
+        assert_ne!(command_key("Comprimir a \"notes.zip\"", &other).0, command_key("Comprimir a \"notes.7z\"", &other).0);
+        // a name the program cut short
+        let long = variable_names(&[PathBuf::from(r"E:\strata-engine-0.1.58-windows-x86_64.tar.gz")], Path::new(r"E:\"));
+        assert_eq!(command_key("Extraer en strata-engine-0.1.58-win...\\", &long).1, "Extraer en …\\");
+        // a command without the item's name is left as it is
+        assert_eq!(command_key("&Hashes", &song), ("hashes".to_string(), "Hashes".to_string()));
+    }
+}
+
+#[cfg(test)]
 mod twin_tests {
     use super::twins;
 
@@ -1700,6 +2107,32 @@ mod twin_tests {
         assert_eq!(twins(&t(&["Open"]), &t(&["Open with Code"]), false), (vec![true], vec![true]));
         // an ellipsis and the case are not a difference; separators never count as twins
         assert_eq!(twins(&t(&["Share…", ""]), &t(&["share...", ""]), false), (vec![true, true], vec![false, true]));
+        // issue 902: an East Asian menu writes the access key after the title
+        assert_eq!(twins(&t(&["Bandizip"]), &t(&["Bandizip(&B)"]), false), (vec![true], vec![false]));
+        assert_eq!(twins(&t(&["Bandizip"]), &t(&["Bandizip (&B)"]), false), (vec![true], vec![false]));
+        // (a real word in brackets is no access key)
+        assert_eq!(twins(&t(&["Open"]), &t(&["Open (new)"]), false), (vec![true], vec![true]));
+    }
+
+    /// Issue 902 again (Bandizip 7.47): the new menu groups its commands under one "Bandizip" submenu while the classic menu lists the
+    /// same commands one by one; they were both shown. The submenu stays and its commands leave the classic part, or with the setting
+    /// the classic rows stay and the submenu goes (only when every one of its commands is there).
+    #[test]
+    fn a_submenu_whose_commands_the_classic_menu_lists_is_shown_once() {
+        use super::group_twins;
+        let classic = t(&["Extract Here(&E)", "Extract to \"a\\\"(&X)", "Open with Bandizip(&O)", "", "TortoiseGit"]);
+        let children = vec![Vec::new(), t(&["Extract Here", "Extract to \"a\\\"", "Open with Bandizip"])];
+        let (mut keep_new, mut keep_classic) = (vec![true, true], vec![true; 5]);
+        group_twins(&children, &classic, false, &mut keep_new, &mut keep_classic);
+        assert_eq!((keep_new, keep_classic), (vec![true, true], vec![false, false, false, true, true]));
+        let (mut keep_new, mut keep_classic) = (vec![true, true], vec![true; 5]);
+        group_twins(&children, &classic, true, &mut keep_new, &mut keep_classic);
+        assert_eq!((keep_new, keep_classic), (vec![true, false], vec![true; 5]));
+        // a submenu with a command the classic menu lacks stays with the setting too; only its twins leave the classic part
+        let children = vec![t(&["Extract Here", "Compress"])];
+        let (mut keep_new, mut keep_classic) = (vec![true], vec![true; 5]);
+        group_twins(&children, &classic, true, &mut keep_new, &mut keep_classic);
+        assert_eq!((keep_new, keep_classic), (vec![true], vec![false, true, true, true, true]));
     }
 }
 
@@ -1830,6 +2263,20 @@ mod send_to_tests {
     }
 }
 
+/// The rows of "Open with": the shell's, but "Choose another app" (the `openas` verb) is ours, the chooser shown directly as a double
+/// click on a type nothing opens shows it: the verb goes through the type's registry keys, which a security suite (360 Total Security)
+/// rewrites, and its window then came up blank (issue 1147).
+fn open_with_items(me: &Me, session: u64, children: Vec<ShellItem>, cx: &mut App) -> Vec<Item> {
+    let v = tidy(children);
+    let at = v.iter().position(|c| c.verb.eq_ignore_ascii_case("openas"));
+    let Some(at) = at else { return to_items(me, session, &v, cx) };
+    let label = v[at].label.clone();
+    let rest: Vec<ShellItem> = v.into_iter().enumerate().filter(|(i, _)| *i != at).map(|(_, c)| c).collect();
+    let mut items = to_items(me, session, &rest, cx);
+    items.insert(at.min(items.len()), Item::action(label, icon(L::LayoutGrid), act(me, |v, _, _| v.open_with())));
+    items
+}
+
 fn split_shell_items(me: &Me, session: u64, shell: Vec<ShellItem>, background: bool, send_to_names: &[String], cx: &mut App) -> (Pending, Pending, Pending) {
     let is_hidden = |it: &ShellItem| !it.verb.is_empty() && HIDDEN_VERBS.contains(&it.verb.to_ascii_lowercase().as_str());
     let has_child_verb = |it: &ShellItem, verb: &str| it.children.iter().any(|c| c.verb.eq_ignore_ascii_case(verb));
@@ -1858,7 +2305,7 @@ fn split_shell_items(me: &Me, session: u64, shell: Vec<ShellItem>, background: b
     let more = to_items(me, session, &tidy(more_src), cx);
 
     let open_with = match open_with {
-        Some(v) => Pending::Ready(Rc::new(to_items(me, session, &tidy(v), cx))),
+        Some(v) => Pending::Ready(Rc::new(open_with_items(me, session, v, cx))),
         None => Pending::Ready(Rc::new(vec![Item::action(t!("Başka bir uygulama seç"), icon(L::LayoutGrid), act(me, |v, _, _| v.open_with()))])),
     };
     let new = match new.filter(|_| background) {
@@ -1962,16 +2409,25 @@ fn to_items(me: &Me, session: u64, items: &[ShellItem], cx: &mut App) -> Vec<Ite
 
 fn invoke_shell(me: &Me, session: u64, id: u32, cx: &mut App) {
     let (tx, rx) = oneshot::channel();
+    let dir = me.upgrade().and_then(|v| v.read(cx).current_dir());
     rf_win::sta::run(move |owner| {
         let r = rf_win::ctxmenu::invoke(owner, session, id, cursor());
         if let Err(e) = &r {
             log::warn!("shell command: {e:#}");
         }
-        let _ = tx.send(r.ok());
+        // (a command of Windows' own changes the folder behind our back: as in `show_native_menu`)
+        let touched = matches!(r, Ok(MenuOutcome::Invoked(_))).then(|| dir.map(|d| crate::status_center::within(&[d]))).flatten();
+        let _ = tx.send((r.ok(), touched));
     });
     let me = me.clone();
     cx.spawn(async move |cx| {
-        let outcome = rx.await;
+        let (outcome, touched) = match rx.await {
+            Ok((o, t)) => (Ok(o), t),
+            Err(e) => (Err(e), None),
+        };
+        if let Some(t) = &touched {
+            cx.update(|cx| crate::workspace::reread_touched(t, cx));
+        }
         let _ = me.update(cx, |v, cx| {
             let shell_folder = matches!(v.location(), Location::Shell { .. });
             match outcome {
@@ -1982,6 +2438,7 @@ fn invoke_shell(me: &Me, session: u64, id: u32, cx: &mut App) {
                 }
                 // what the shell did on a device (a deletion, a new folder) isn't watched: list again
                 Ok(Some(MenuOutcome::Invoked(_) | MenuOutcome::Rename)) if shell_folder => v.refresh(cx),
+                Ok(Some(MenuOutcome::OpenLocation(target))) => v.show_location(&target, cx),
                 _ => {}
             }
         });
@@ -2077,14 +2534,21 @@ mod new_menu_tests {
 }
 
 /// The More menu's commands, by the keys the toolbar knows them by (`MORE_EXIT` is the menu's own Exit).
-pub const MORE_KEYS: [&str; 8] = ["undo", "redo", "selectall", "selectnone", "invertsel", "props", "settings", MORE_EXIT];
+pub const MORE_KEYS: [&str; 9] = ["undo", "redo", "selectall", "selectnone", "invertsel", "selectsame", "props", "settings", MORE_EXIT];
 /// The key of the More menu's Exit: listed in `toolbar_hidden` when it is turned off (issue 443).
 pub const MORE_EXIT: &str = "more-exit";
+/// A command left out of the More menu by the user is listed in `toolbar_hidden` under this prefix ("more:undo"); Exit keeps its own
+/// key, `MORE_EXIT`.
+pub const MORE_HIDE_PREFIX: &str = "more:";
 
 /// Whether the More menu leaves the command `key` out: a command that stands on the toolbar as a button of its own is not asked for
 /// there a second time (issue 402), as Explorer's "See more" has only what its bar has no room for (the bar hidden: all of them);
 /// Exit, when it is turned off (issue 443).
 pub fn more_left_out(st: &crate::settings::Settings, key: &str) -> bool {
+    // hidden from the menu by name (issue 406: a command switched off on the bar fell into More, and some wanted it gone)
+    if st.toolbar_hidden.iter().any(|h| h.strip_prefix(MORE_HIDE_PREFIX) == Some(key)) {
+        return true;
+    }
     match key {
         MORE_EXIT => st.toolbar_hidden.iter().any(|h| h == key),
         // (on the bar unless hidden, in either look)
@@ -2095,6 +2559,14 @@ pub fn more_left_out(st: &crate::settings::Settings, key: &str) -> bool {
 }
 
 /// The More menu would have nothing in it: its button is not drawn (issue 443).
+/// Whether two labels fit side by side in one row of the menu, as the two halves of an `Item::Pair`: each half has about half the
+/// menu's text width beside its icon. Counted in characters (the menu's font is not measured here); a wide character (CJK) counts
+/// as two. Pure.
+pub(crate) fn pair_fits(left: &str, right: &str) -> bool {
+    let width = |s: &str| s.chars().map(|c| if (c as u32) >= 0x1100 && !c.is_ascii() && c.len_utf8() >= 3 { 2 } else { 1 }).sum::<usize>();
+    width(left) <= 11 && width(right) <= 11
+}
+
 pub fn more_is_empty(st: &crate::settings::Settings) -> bool {
     MORE_KEYS.iter().all(|k| more_left_out(st, k))
 }
@@ -2105,7 +2577,7 @@ pub fn more_all_disabled(st: &crate::settings::Settings, can_undo: bool, can_red
     MORE_KEYS.iter().filter(|k| !more_left_out(st, k)).all(|&k| match k {
         "undo" => !can_undo,
         "redo" => !can_redo,
-        "selectnone" => !any_selected,
+        "selectnone" | "selectsame" => !any_selected,
         _ => false,
     })
 }
@@ -2136,13 +2608,25 @@ mod more_tests {
         assert!(!more_left_out(&s, MORE_EXIT), "Exit is there unless turned off");
         s.toolbar_hidden.push(MORE_EXIT.into());
         assert!(more_left_out(&s, MORE_EXIT));
-        for k in ["undo", "redo", "selectall", "selectnone", "invertsel", "settings"] {
+        for k in ["undo", "redo", "selectall", "selectnone", "invertsel", "selectsame", "settings"] {
             s.toolbar_extra.push(k.into());
         }
         s.toolbar_hidden.retain(|h| h != "props");
         assert!(more_is_empty(&s), "every command on the bar and Exit off");
         s.show_toolbar = false;
         assert!(!more_is_empty(&s), "with the bar hidden the menu has them all");
+    }
+
+    /// A command hidden from the More menu by name stays out of it whether or not it is on the bar (issue 406).
+    #[test]
+    fn a_command_hidden_from_more_is_left_out_even_off_the_bar() {
+        let mut s = crate::settings::Settings::default();
+        assert!(!more_left_out(&s, "selectnone"), "off the bar: in More, as before");
+        s.toolbar_hidden.push(format!("{}selectnone", super::MORE_HIDE_PREFIX));
+        assert!(more_left_out(&s, "selectnone"));
+        assert!(!more_left_out(&s, "selectall"), "only the one named");
+        s.show_toolbar = false;
+        assert!(more_left_out(&s, "selectnone"), "with the bar hidden too");
     }
 
     #[test]
@@ -2179,5 +2663,36 @@ mod access_key_tests {
         own_access_keys(&mut items);
         let keys: Vec<Option<char>> = items.iter().map(|i| i.mnemonic_char()).collect();
         assert_eq!(keys, [Some('o'), Some('w'), Some('u'), Some('x'), None]);
+    }
+}
+
+#[cfg(test)]
+mod pair_tests {
+    /// Issue 1145: two halves of one row only while both names are short enough.
+    #[test]
+    fn rotate_left_and_right_share_a_row_only_when_their_names_are_short() {
+        assert!(super::pair_fits("Sola döndür", "Sağa döndür"), "Turkish fits");
+        assert!(super::pair_fits("向左旋转", "向右旋转"), "Chinese fits");
+        assert!(!super::pair_fits("Obróć w lewo", "Obróć w prawo"), "Polish goes on two rows");
+        assert!(!super::pair_fits("Rotate left", "Rotate right"), "a 12-character name too");
+        assert!(!super::pair_fits("左に回転させる操作です", "右"), "wide characters count double");
+    }
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::pin_kind;
+    use std::path::PathBuf;
+
+    /// Issue 1325: a shortcut on the desktop to a folder could not be pinned to the sidebar (the row was only there for folders). A
+    /// single `.lnk` gets the row too; its folder is read when it is pressed (off the UI thread).
+    #[test]
+    fn a_folder_or_a_single_shortcut_can_be_pinned() {
+        let p = |s: &str| vec![PathBuf::from(s)];
+        assert_eq!(pin_kind(&p(r"C:\Users\me\Music"), true), Some(false));
+        assert_eq!(pin_kind(&p(r"C:\Users\me\Desktop\Projects.lnk"), false), Some(true));
+        assert_eq!(pin_kind(&p(r"C:\Users\me\Desktop\Projects.LNK"), false), Some(true));
+        assert_eq!(pin_kind(&p(r"C:\Users\me\Desktop\notes.txt"), false), None);
+        assert_eq!(pin_kind(&[PathBuf::from("a.lnk"), PathBuf::from("b.lnk")], false), None);
     }
 }

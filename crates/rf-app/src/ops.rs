@@ -39,6 +39,9 @@ const MENU_EXTRACT_SMART: u32 = 21;
 const MENU_EXTRACT_PICK: u32 = 22;
 const MENU_TERMINAL_ADMIN: u32 = 23;
 const MENU_HYPERDOWNLOAD: u32 = 24;
+const MENU_FERRY: u32 = 25;
+/// The rows of the classic menu's second menu for Ferry: a device nearby each, then the settings.
+const MENU_FERRY_BASE: u32 = 10_000;
 
 /// Whether one of our own rows in the classic menu ([`FolderView::show_native_menu`]) is shown under Settings › Context menu, by
 /// the same switches as in our right-click menu (`ctx_menu`): issue 620, with "Always the classic Windows menu" on the rows switched
@@ -554,30 +557,7 @@ impl FolderView {
         });
         cx.spawn(async move |this, cx| {
             let Ok(Some((paths, _))) = rx.await else { return };
-            let work = cx.background_spawn(async move {
-                let mut made = Vec::new();
-                for p in paths {
-                    let stem = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Kısayol".into());
-                    // never overwrite: "x.lnk", "x (2).lnk", …
-                    let mut link = dir.join(format!("{stem}.lnk"));
-                    let mut n = 2;
-                    while link.exists() {
-                        link = dir.join(format!("{stem} ({n}).lnk"));
-                        n += 1;
-                    }
-                    match rf_win::shortcut::create(&link, &p) {
-                        Ok(()) => made.push(link),
-                        Err(e) => log::warn!("shortcut {link:?}: {e:#}"),
-                    }
-                }
-                // Ctrl+Z takes these shortcuts away. Without a record it undid the operation BEFORE them: after a copy of two
-                // pictures and a mistaken "Paste shortcut", Ctrl+Z sent the two pictures to the Recycle Bin and left the shortcut
-                // (a Discord report, 1.0.0).
-                if !made.is_empty() {
-                    crate::undo::push(crate::undo::UndoOp::CreatedAll { paths: made });
-                }
-            });
-            work.await;
+            cx.background_spawn(async move { make_shortcuts(&paths, &dir) }).await;
             let _ = this.update(cx, |v, cx| v.refresh(cx));
         })
         .detach();
@@ -676,6 +656,18 @@ impl FolderView {
                         rf_win::sta::run(move |owner| {
                             if let Err(e) = rf_win::ctxmenu::invoke_verb(owner, &target, "paste", (0, 0)) {
                                 log::warn!("paste from the Recycle Bin: {e:#}");
+                            }
+                        });
+                    }
+                    // a bare name with no folder (VMware's copy out of a virtual machine puts only "file.txt" on the clipboard and
+                    // makes the file when the shell's own paste asks for it, issue 1029: our copy failed with "file not found"):
+                    // Windows' own paste, which File Explorer uses
+                    Some((paths, _)) if paths.iter().any(|p| !p.is_absolute()) => {
+                        log::info!("paste: the clipboard names {} item(s) without a folder; Windows' own paste takes it", paths.len());
+                        let target = rf_win::ctxmenu::ShellTarget::Background(dir.clone());
+                        rf_win::sta::run(move |owner| {
+                            if let Err(e) = rf_win::ctxmenu::invoke_verb(owner, &target, "paste", (0, 0)) {
+                                log::warn!("paste of items without a folder: {e:#}");
                             }
                         });
                     }
@@ -1092,6 +1084,8 @@ impl FolderView {
                         let _ = this.update(cx, |v, cx| v.rename_failed(cx));
                         return;
                     }
+                    // a folder that is renamed: nothing of ours may hold one under it (issue 1236; see `workspace::release_paths`)
+                    let _ = cx.update(|cx| crate::workspace::release_paths(std::slice::from_ref(&f2), cx));
                     let ftp = rf_win::ftp::is_ftp(&f2);
                     let result = loop {
                         let (tx, rx) = oneshot::channel::<anyhow::Result<bool>>();
@@ -1147,7 +1141,7 @@ impl FolderView {
         self.current_dir().or_else(|| items.first().and_then(|p| p.parent()).map(|p| p.to_path_buf()))
     }
 
-    pub fn show_native_menu(&mut self, background: bool, cx: &mut Context<Self>) {
+    pub fn show_native_menu(&mut self, background: bool, window: &mut Window, cx: &mut Context<Self>) {
         let items = if background { Vec::new() } else { self.selection_paths() };
         let Some(dir) = self.menu_dir(&items) else { return };
         let background = background || items.is_empty();
@@ -1175,7 +1169,7 @@ impl FolderView {
                 v.push(item(MENU_TERMINAL_ADMIN, t!("Terminalde yönetici olarak aç")));
             }
             v.push(item(MENU_COPY_PATH, t!("Yolu kopyala\tCtrl+Shift+C")));
-            if items.len() > 1 && !self.is_search() {
+            if !self.is_search() && crate::bulk_rename::can_bulk_rename(&items) {
                 v.push(item(MENU_BULK_RENAME, t!("Toplu yeniden adlandır…\tF2")));
             }
             if !items.is_empty() && items.iter().all(|p| rf_archive::is_supported(p)) {
@@ -1200,6 +1194,11 @@ impl FolderView {
             v.push(item(MENU_7Z, t!("7z olarak sıkıştır")));
             v.push(item(MENU_TAGS, t!("Etiketle…")));
             v.push(item(MENU_SHELF, t!("Rafa ekle\tCtrl+Shift+S")));
+            // as in our own menu, where it is a submenu (issue 1074: "Send with Ferry" was missing with "Always the classic
+            // Windows menu" on); here it opens a second menu with the devices, as "Tag…" does
+            if crate::ferry::running(cx) && !items.iter().any(|p| crate::archive_view::split(p).is_some() && !p.exists()) {
+                v.push(item(MENU_FERRY, t!("Ferry ile gönder")));
+            }
             if self.dual {
                 if single_dir {
                     v.push(item(MENU_OTHER_OPEN, t!("Diğer panelde aç")));
@@ -1220,7 +1219,8 @@ impl FolderView {
         }
         let tag_items = items.clone();
         let paste_dir_ui = dir.clone();
-        let (tx, rx) = oneshot::channel::<(MenuOutcome, Option<(Vec<PathBuf>, Transfer)>)>();
+        let (tx, rx) = oneshot::channel::<(MenuOutcome, Option<(Vec<PathBuf>, Transfer)>, Option<rf_core::touched::Touched>)>();
+        let shell_dir = dir.clone();
         // (until the menu is answered: see `native_menu`)
         self.native_menu = true;
         cx.notify();
@@ -1246,14 +1246,30 @@ impl FolderView {
             } else {
                 None
             };
-            let _ = tx.send((r, clip));
+            // A command of Windows' own (a deletion, a new item) changes the folder behind our back: where no change notice comes (a
+            // WSL distribution's folder, many network drives) the panes showing it are read again (asked here, off the UI thread).
+            let touched = matches!(r, MenuOutcome::Invoked(_)).then(|| crate::status_center::within(&[shell_dir]));
+            let _ = tx.send((r, clip, touched));
         });
+        let handle = window.window_handle();
         cx.spawn(async move |this, cx| {
-            let (outcome, clip) = rx.await.unwrap_or((MenuOutcome::Dismissed, None));
+            let (outcome, clip, touched) = rx.await.unwrap_or((MenuOutcome::Dismissed, None, None));
+            if let Some(t) = &touched {
+                cx.update(|cx| crate::workspace::reread_touched(t, cx));
+            }
             let _ = this.update(cx, |v, cx| {
                 v.native_menu = false;
                 cx.notify();
             });
+            // The menu is shown for the shell thread's own window, brought to the front for it, and that window stays in front after
+            // the menu closes. The rename box would then open in an inactive window, with no selection and no caret.
+            if outcome == MenuOutcome::Rename {
+                let _ = handle.update(cx, |_, window, _| {
+                    if !window.is_window_active() {
+                        window.activate_window();
+                    }
+                });
+            }
             let _ = this.update(cx, |v, cx| match outcome {
                 MenuOutcome::Custom(MENU_PASTE) => {
                     if let Some((paths, kind)) = clip {
@@ -1266,6 +1282,7 @@ impl FolderView {
                     v.request_rename();
                     cx.notify();
                 }
+                MenuOutcome::OpenLocation(target) => v.show_location(&target, cx),
                 MenuOutcome::Custom(MENU_NEW_FOLDER) => v.create_new(true, cx),
                 MenuOutcome::Custom(MENU_NEW_TEXT) => v.create_new(false, cx),
                 MenuOutcome::Custom(MENU_COPY_PATH) => v.copy_path(cx),
@@ -1305,6 +1322,7 @@ impl FolderView {
                     }
                 }
                 MenuOutcome::Custom(MENU_TAGS) => v.tag_menu(tag_items.clone(), cx),
+                MenuOutcome::Custom(MENU_FERRY) => v.ferry_menu(tag_items.clone(), cx),
                 MenuOutcome::Custom(MENU_SHELF) => cx.emit(crate::folder_view::FolderEvent::AddToShelf(tag_items.clone())),
                 MenuOutcome::Custom(MENU_OTHER_OPEN) => {
                     cx.emit(crate::folder_view::FolderEvent::OpenInOtherPane(rf_core::Location::Path(target_dir.clone())))
@@ -1462,6 +1480,7 @@ pub(crate) fn drag_paths_out(items: Vec<PathBuf>) {
         unsafe {
             let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
         }
+        rf_win::dnd::drag_asked();
         rf_win::sta::run_drag(move |owner| {
             if let Err(e) = rf_win::dnd::drag_out(owner, ui_thread, &items) {
                 log::warn!("drag: {e:#}");
@@ -1501,6 +1520,37 @@ impl FolderView {
         .detach();
     }
 
+    /// Second popup of the classic menu's "Send with Ferry": the devices nearby, and Ferry's settings (issue 1074).
+    pub fn ferry_menu(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let peers = crate::ferry::peers(cx);
+        let mut items: Vec<ExtraItem> = peers.iter().enumerate().map(|(i, p)| ExtraItem { id: MENU_FERRY_BASE + i as u32, label: p.name.clone(), enabled: true }).collect();
+        if items.is_empty() {
+            items.push(ExtraItem { id: MENU_FERRY_BASE - 1, label: t!("Yakında cihaz yok").to_string(), enabled: false });
+        }
+        let settings_id = MENU_FERRY_BASE + peers.len() as u32;
+        items.push(ExtraItem { id: settings_id, label: t!("Ferry ayarları…").to_string(), enabled: true });
+        let (tx, rx) = oneshot::channel::<Option<u32>>();
+        rf_win::sta::run(move |owner| {
+            let mut pt = POINT::default();
+            unsafe {
+                let _ = GetCursorPos(&mut pt);
+            }
+            let _ = tx.send(rf_win::ctxmenu::show_simple(owner, (pt.x, pt.y), &items));
+        });
+        cx.spawn(async move |_, cx| {
+            if let Ok(Some(id)) = rx.await {
+                cx.update(|cx| {
+                    if id == settings_id {
+                        crate::ferry::open_settings(cx);
+                    } else if let Some(peer) = id.checked_sub(MENU_FERRY_BASE).and_then(|i| peers.get(i as usize)) {
+                        crate::ferry::send(peer, paths.clone(), cx);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
     pub fn pin(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
         let current: Vec<PathBuf> = self.places_pinned_paths(cx);
         crate::settings::update(cx, |s| {
@@ -1511,6 +1561,22 @@ impl FolderView {
             s.pinned = Some(v);
         });
         self.refresh_places(cx);
+    }
+
+    /// "Pin to sidebar" on a `.lnk` shortcut: the folder it points at is pinned, read off the UI thread (issue 1325). A shortcut to
+    /// anything else pins nothing.
+    pub fn pin_shortcut(&mut self, link: PathBuf, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let l = link.clone();
+            let folder = cx.background_executor().spawn(async move { crate::folder_view::shortcut_folder(&l) }).await;
+            match folder {
+                Some(dir) => {
+                    let _ = this.update(cx, |this, cx| this.pin(dir, cx));
+                }
+                None => log::info!("pin: {} does not point at a folder", link.display()),
+            }
+        })
+        .detach();
     }
 
     /// Our Properties window for the selection (or the current folder when nothing is selected).
@@ -1572,6 +1638,19 @@ impl FolderView {
 mod tests {
     // not `super::*`: gpui's `test` macro would shadow the built-in one
     use super::{Flattened, fileops, flatten, reflatten, unflatten};
+
+    /// Issue 862: the keys whose cursor says "link" make shortcuts; Ctrl alone still copies and Shift alone moves.
+    #[test]
+    fn alt_or_ctrl_shift_at_the_drop_makes_shortcuts_when_the_source_allows_links() {
+        use gpui_windows::dnd_hint::{COPY, LINK, MOVE};
+        let all = COPY | MOVE | LINK;
+        assert!(super::drop_makes_links(false, false, true, all), "Alt");
+        assert!(super::drop_makes_links(true, true, false, all), "Ctrl+Shift");
+        assert!(!super::drop_makes_links(true, false, false, all), "Ctrl: a copy");
+        assert!(!super::drop_makes_links(false, true, false, all), "Shift: a move");
+        assert!(!super::drop_makes_links(false, false, false, all));
+        assert!(!super::drop_makes_links(false, false, true, COPY), "a copy-only source (an archive) is copied");
+    }
     use super::{
         MENU_7Z, MENU_BULK_RENAME, MENU_COPY_PATH, MENU_EXTRACT_HERE, MENU_EXTRACT_PICK, MENU_EXTRACT_SMART, MENU_EXTRACT_TO,
         MENU_NEW_FOLDER, MENU_NEW_TAB, MENU_NEW_TEXT, MENU_OPEN_LOCATION, MENU_OTHER_COPY, MENU_OTHER_MOVE, MENU_OTHER_OPEN, MENU_PASTE,
@@ -1718,6 +1797,37 @@ mod tests {
     }
 }
 
+/// Makes a shortcut (.lnk) in `dir` to each of `paths`, never over an existing file ("x.lnk", "x (2).lnk", …), and records them for
+/// Ctrl+Z. Blocks (the shell, the disk): worker thread only.
+pub(crate) fn make_shortcuts(paths: &[std::path::PathBuf], dir: &std::path::Path) {
+    let mut made = Vec::new();
+    for p in paths {
+        let stem = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Kısayol".into());
+        let mut link = dir.join(format!("{stem}.lnk"));
+        let mut n = 2;
+        while link.exists() {
+            link = dir.join(format!("{stem} ({n}).lnk"));
+            n += 1;
+        }
+        match rf_win::shortcut::create(&link, p) {
+            Ok(()) => made.push(link),
+            Err(e) => log::warn!("shortcut {link:?}: {e:#}"),
+        }
+    }
+    // Ctrl+Z takes these shortcuts away. Without a record it undid the operation BEFORE them: after a copy of two
+    // pictures and a mistaken "Paste shortcut", Ctrl+Z sent the two pictures to the Recycle Bin and left the shortcut
+    // (a Discord report, 1.0.0).
+    if !made.is_empty() {
+        crate::undo::push(crate::undo::UndoOp::CreatedAll { paths: made });
+    }
+}
+
+/// Whether a drop makes shortcuts instead of moving or copying (issue 862): Alt, or Ctrl+Shift, held at the drop, as in Explorer and as
+/// the drag's cursor already says (`gpui_windows::dnd_hint`), when the drag's source allows links (`allowed`, `dnd_hint` bits).
+pub(crate) fn drop_makes_links(ctrl: bool, shift: bool, alt: bool, allowed: u32) -> bool {
+    (alt || (ctrl && shift)) && allowed & gpui_windows::dnd_hint::LINK != 0
+}
+
 /// Copy or move for files dropped from another program (or another of our processes): [`rf_win::dnd::default_transfer`], but a
 /// copy when the drag's source does not allow moving (an archive's files extracted for the drag, a phone, a mail's attachment).
 /// Moving them anyway took the source's own files away, and Windows refused the drop outright before the GPUI fork chose an effect
@@ -1728,6 +1838,21 @@ pub(crate) fn drop_transfer(sources: &[std::path::PathBuf], dest: &std::path::Pa
     if kind == rf_win::fileops::Transfer::Move && dnd_hint::allowed() & dnd_hint::MOVE == 0 { rf_win::fileops::Transfer::Copy } else { kind }
 }
 
+/// Files dropped on a file whose type has a drop handler (`program_launch::takes_drops`): the shell's handler gets them, as Explorer
+/// hands them over (issue 865). On the shell thread, which owns COM; a refusal is told like a program that could not be started.
+pub(crate) fn drop_on_handler(target: PathBuf, files: Vec<PathBuf>, window: &mut Window, cx: &mut App) {
+    let window = window.window_handle();
+    let (tx, rx) = futures::channel::oneshot::channel();
+    rf_win::sta::run(move |owner| {
+        let _ = tx.send(rf_win::sendto::drop_on(owner, &target, &files));
+    });
+    cx.spawn(async move |cx| {
+        if let Ok(Err(err)) = rx.await {
+            let _ = window.update(cx, |_, window, cx| crate::program_launch::launch_error(err, window, cx));
+        }
+    }).detach();
+}
+
 pub(crate) fn drop_on_program(program: PathBuf, files: Vec<PathBuf>, window: &mut Window, cx: &mut App) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_SHIFT};
     let ctrl = unsafe { GetAsyncKeyState(VK_CONTROL.0 as i32) < 0 } || gpui_windows::dnd_hint::allowed() & gpui_windows::dnd_hint::MOVE == 0;
@@ -1736,8 +1861,8 @@ pub(crate) fn drop_on_program(program: PathBuf, files: Vec<PathBuf>, window: &mu
     let (tx, rx) = futures::channel::oneshot::channel();
     // COM work must not queue behind the shell STA's own modal drag.
     std::thread::spawn(move || {
-        let args = files.iter().map(|p| p.as_os_str().to_owned()).collect();
-        let result = crate::program_launch::launch(program, args, true, None);
+        let args = files.iter().map(|p| crate::program_launch::Arg::Path(p.as_os_str().to_owned())).collect();
+        let result = crate::program_launch::launch(program, args, None);
         let _ = tx.send((files, result));
     });
     cx.spawn(async move |cx| {

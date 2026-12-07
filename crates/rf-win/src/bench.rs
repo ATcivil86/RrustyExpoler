@@ -459,6 +459,11 @@ pub fn measure_launch(app: &App, arg: &std::ffi::OsStr, title: &str, quiet: Dura
     for (k, v) in &app.env {
         cmd.env(k, v);
     }
+    // File Explorer's window is the one measured: "Catch Explorer windows" must leave it alone (issue 1326: it was taken over and
+    // opened in rustyfiles, so Explorer's half measured nothing)
+    if app.kind == AppKind::Explorer {
+        crate::explorer_catch::quiet_for(timeout + Duration::from_secs(2));
+    }
     let mut child = cmd.spawn().map_err(|e| anyhow::anyhow!("{}: {e}", app.exe.display()))?;
     let child_pid = child.id();
 
@@ -486,7 +491,8 @@ pub fn measure_launch(app: &App, arg: &std::ffi::OsStr, title: &str, quiet: Dura
     let window_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let h = hwnd(win.hwnd);
     unsafe {
-        let _ = MoveWindow(h, 80, 80, SIZE.0, SIZE.1, true);
+        let (x, y) = origin();
+        let _ = MoveWindow(h, x, y, SIZE.0, SIZE.1, true);
         // On top of everything, without taking the focus: Windows opens a window started from
         // the background behind the active one, and some apps draw less (or not at all) while
         // covered, which would skew the comparison. Every app is measured visible.
@@ -638,6 +644,16 @@ pub fn shell_copy_quiet(sources: &[PathBuf], dest_dir: &Path) -> anyhow::Result<
 
 #[cfg(test)]
 mod tests {
+    /// Issue 1326: with "Catch Explorer windows" on, a test folder opened in rustyfiles itself, its window was titled "rf-bench ..."
+    /// and the end of the open phase closed it with the others: the app quit in the middle of the test. Our own windows never go.
+    #[test]
+    fn the_test_never_closes_rustyfiles_own_windows() {
+        use super::{Win, to_close};
+        let w = |hwnd, pid, title: &str| Win { hwnd, pid, title: title.into() };
+        let wins = [w(1, 10, "rf-bench 100000 - File Explorer"), w(2, 20, "bench/rf-bench 100000 - rustyfiles"), w(3, 10, "Downloads")];
+        assert_eq!(to_close(&wins, 20), vec![1]);
+    }
+
     /// Only the windows of the test folders are closed at the end of a run, whatever the app writes around the folder's name.
     #[test]
     fn only_test_folder_windows_count_as_left_over() {
@@ -772,12 +788,25 @@ pub fn windows_of(pid: u32) -> Vec<(isize, String)> {
     windows().into_iter().filter(|w| w.pid == pid).map(|w| (w.hwnd, w.title)).collect()
 }
 
+/// Where measured windows go (screen pixels): 80,80, or `RF_BENCH_ORIGIN=x,y` to put them on another monitor, so the main one stays
+/// free for whoever sits at the computer while a long comparison runs.
+fn origin() -> (i32, i32) {
+    std::env::var("RF_BENCH_ORIGIN")
+        .ok()
+        .and_then(|v| {
+            let (x, y) = v.split_once(',')?;
+            Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+        })
+        .unwrap_or((80, 80))
+}
+
 /// Puts a window on top at the measuring size without taking the focus (as [`measure_launch`]
 /// does for the windows it opens).
 pub fn place_on_top(hwnd_raw: isize) {
     use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowPos};
     unsafe {
-        let _ = SetWindowPos(hwnd(hwnd_raw), Some(HWND_TOPMOST), 80, 80, SIZE.0, SIZE.1, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        let (x, y) = origin();
+        let _ = SetWindowPos(hwnd(hwnd_raw), Some(HWND_TOPMOST), x, y, SIZE.0, SIZE.1, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 }
 
@@ -797,11 +826,17 @@ pub fn process_memory(pid: u32) -> Option<(u64, u64, u32)> {
 /// a window an app opened after its measurement gave up on it (Files kept one open overnight on 2026-12-02). Only `WM_CLOSE`, and only
 /// to windows whose title names a test folder.
 pub fn close_test_windows() -> usize {
-    let left: Vec<Win> = windows().into_iter().filter(|w| is_test_title(&w.title)).collect();
-    for w in &left {
-        post_close(w.hwnd);
+    let left = to_close(&windows(), std::process::id());
+    for &h in &left {
+        post_close(h);
     }
     left.len()
+}
+
+/// The test folders' windows of other programs: never one of this process (issue 1326: a folder the Explorer catch had opened in
+/// rustyfiles itself carries the test folder's name too, and closing it quit the app in the middle of the test).
+fn to_close(wins: &[Win], own_pid: u32) -> Vec<isize> {
+    wins.iter().filter(|w| w.pid != own_pid && is_test_title(&w.title)).map(|w| w.hwnd).collect()
 }
 
 fn is_test_title(title: &str) -> bool {

@@ -49,6 +49,8 @@ pub const UNFOLD_MS: f32 = 380.0;
 pub const UNFOLD_BOUNCE: f32 = 0.25;
 /// A click on the speaker is the "latest" state for this long, while the audio thread has not yet answered with a snapshot.
 pub const MUTE_PENDING_MS: u64 = 1_000;
+/// Minimum spacing between two volume-preview beeps during rapid wheel scrolling or held arrow keys.
+pub const VOLUME_CHIME_COOLDOWN_MS: u64 = 180;
 /// A slider's width in its card (the card's inner width less the buttons at its ends).
 pub const SLIDER_W: f32 = 240.0;
 
@@ -886,6 +888,7 @@ pub fn network_icon(g: NetworkGlyph) -> L {
         NetworkGlyph::WiFi(2) => L::WifiHigh,
         NetworkGlyph::WiFi(_) => L::Wifi,
         NetworkGlyph::Other => L::Network,
+        NetworkGlyph::NoInternet => L::GlobeOff,
     }
 }
 
@@ -933,6 +936,28 @@ pub fn battery_icon(s: &BatterySnapshot) -> L {
     }
 }
 
+/// What colour the battery button takes with "show the battery level" on: none while it has enough, green while it charges, orange
+/// and then red as it runs low on the battery (plugged in it is never low: it is filling or full).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatteryTone {
+    Plain,
+    Charging,
+    Low,
+    Critical,
+}
+
+/// The battery's tone, from its last reading. 25 % and 15 % are where the orange and the red start.
+pub fn battery_tone(s: &BatterySnapshot) -> BatteryTone {
+    if s.charging {
+        return BatteryTone::Charging;
+    }
+    match s.percent {
+        Some(p) if !s.on_ac && p <= 15 => BatteryTone::Critical,
+        Some(p) if !s.on_ac && p <= 25 => BatteryTone::Low,
+        _ => BatteryTone::Plain,
+    }
+}
+
 // ------------------------------------------------------------------ the slider
 
 /// What a click on the speaker asks for. `pending` is what the previous click asked for and how many ms ago: until the audio thread
@@ -974,6 +999,16 @@ pub fn slider_fraction_at(x: f32, left: f32, width: f32) -> f32 {
     let thumb = crate::liquid::SL_REST_W;
     let run = (width - thumb).max(1.0);
     ((x - left - thumb / 2.0) / run).clamp(0.0, 1.0)
+}
+
+/// What a keyboard or wheel step on the volume slider should do about the preview chime, given how many ms ago the last one played:
+/// `None` means play right away; `Some(wait_ms)` means wait `wait_ms` before playing a single trailing chime so rapid steps do not
+/// stutter over each other and the final volume is still heard.
+pub fn volume_chime_delay(since_last_ms: Option<u64>) -> Option<u64> {
+    match since_last_ms {
+        Some(elapsed) if elapsed < VOLUME_CHIME_COOLDOWN_MS => Some(VOLUME_CHIME_COOLDOWN_MS - elapsed),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -1566,6 +1601,7 @@ mod tests {
     fn every_symbol_follows_its_state() {
         assert_eq!(network_icon(NetworkGlyph::Off), L::WifiOff);
         assert_eq!(network_icon(NetworkGlyph::Ethernet), L::EthernetPort);
+        assert_eq!(network_icon(NetworkGlyph::NoInternet), L::GlobeOff, "issue 1325: Windows' globe for no internet");
         let steps: Vec<L> = (0..=3).map(|s| network_icon(NetworkGlyph::WiFi(s))).collect();
         assert_eq!(steps, vec![L::WifiZero, L::WifiLow, L::WifiHigh, L::Wifi]);
         assert_eq!(volume_icon(VolumeGlyph::Muted), L::VolumeX);
@@ -1647,6 +1683,16 @@ mod tests {
     }
 
     #[test]
+    fn volume_chime_plays_at_once_past_cooldown_and_defers_rapid_steps() {
+        assert_eq!(volume_chime_delay(None), None);
+        assert_eq!(volume_chime_delay(Some(0)), Some(VOLUME_CHIME_COOLDOWN_MS));
+        assert_eq!(volume_chime_delay(Some(50)), Some(VOLUME_CHIME_COOLDOWN_MS - 50));
+        assert_eq!(volume_chime_delay(Some(VOLUME_CHIME_COOLDOWN_MS - 1)), Some(1));
+        assert_eq!(volume_chime_delay(Some(VOLUME_CHIME_COOLDOWN_MS)), None);
+        assert_eq!(volume_chime_delay(Some(VOLUME_CHIME_COOLDOWN_MS + 500)), None);
+    }
+
+    #[test]
     fn every_turkish_text_the_model_uses_has_an_english_pair() {
         // (tr_en panics on a missing pair; this walks every state)
         for link in [Link::Disconnected, Link::Ethernet, Link::WiFi { name: "a".into(), bars: 4 }, Link::Cellular, Link::Other] {
@@ -1680,5 +1726,26 @@ mod mixer_tests {
         assert_eq!(mixer_rows(0), 2, "nothing plays: a line that says so, and the way to Windows' page");
         assert_eq!(mixer_rows(1), 2);
         assert_eq!(mixer_rows(5), 6);
+    }
+}
+
+#[cfg(test)]
+mod battery_tone_tests {
+    use super::{BatteryTone, battery_tone};
+    use rf_win::sysstatus::power::BatterySnapshot;
+
+    fn b(percent: u8, charging: bool, on_ac: bool) -> BatterySnapshot {
+        BatterySnapshot { present: true, percent: Some(percent), charging, on_ac, ..Default::default() }
+    }
+
+    /// A user on Discord (2026-12-05): the white icon gave no warning before the laptop ran out.
+    #[test]
+    fn the_battery_turns_orange_then_red_only_on_the_battery() {
+        assert_eq!(battery_tone(&b(80, false, false)), BatteryTone::Plain);
+        assert_eq!(battery_tone(&b(25, false, false)), BatteryTone::Low);
+        assert_eq!(battery_tone(&b(15, false, false)), BatteryTone::Critical);
+        assert_eq!(battery_tone(&b(10, true, true)), BatteryTone::Charging, "charging wins over low");
+        assert_eq!(battery_tone(&b(10, false, true)), BatteryTone::Plain, "plugged in but not charging: not a warning");
+        assert_eq!(battery_tone(&BatterySnapshot { present: true, ..Default::default() }), BatteryTone::Plain, "no reading");
     }
 }

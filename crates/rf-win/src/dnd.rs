@@ -10,7 +10,7 @@ use windows::core::BOOL;
 use windows::Win32::System::Com::{CoTaskMemFree, IDataObject};
 use windows::Win32::System::Ole::{DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId};
-use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsWindowVisible, SW_HIDE, ShowWindow};
+use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetSystemMetrics, GetWindowThreadProcessId, IsWindowVisible, SM_SWAPBUTTON, SW_HIDE, ShowWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{ILFindLastID, SHCreateDataObject, SHDoDragDrop, SHParseDisplayName};
@@ -120,24 +120,110 @@ fn copy_only_at(sources: &[PathBuf], now: Instant) -> bool {
 
 fn drag_out_allowing(owner: HWND, ui_thread: u32, items: &[PathBuf], allowed: DROPEFFECT) -> anyhow::Result<DROPEFFECT> {
     let data = data_object(items)?;
+    let waited = asked_ms_ago();
     unsafe {
         // The button may already be up (very short drags) — don't start a drag then.
         let down = |vk: i32| (GetAsyncKeyState(vk) as u16 & 0x8000) != 0;
         if !down(VK_LBUTTON.0 as i32) && !down(VK_RBUTTON.0 as i32) {
+            log::warn!("drag: not begun, the button was up again {} after the drag was asked for", ms(waited));
             return Ok(DROPEFFECT(0));
+        }
+        if waited.is_some_and(|w| w >= 200) {
+            log::warn!("drag: begins {} after it was asked for", ms(waited));
         }
         let me = GetCurrentThreadId();
         let attached = ui_thread != 0 && AttachThreadInput(me, ui_thread, true).as_bool();
+        buttons_into_key_state();
         let serial = DRAGS.fetch_add(1, Ordering::SeqCst) + 1;
         DRAGGING.store(true, Ordering::SeqCst);
+        let began = Instant::now();
         let r = SHDoDragDrop(Some(owner), &data, None, allowed);
         DRAGGING.store(false, Ordering::SeqCst);
+        // (a drag that Windows ends at once never showed: it took the button for up, or could not take the mouse)
+        let took = began.elapsed().as_millis();
+        if took < 60 {
+            log::warn!("drag: Windows ended it after {took} ms ({r:?}); the thread's input was {}", if attached { "joined to the window's" } else { "NOT joined to the window's" });
+        }
         if attached {
             let _ = AttachThreadInput(me, ui_thread, false);
         }
         put_away_drag_images(serial);
         Ok(r?)
     }
+}
+
+/// Writes the mouse buttons and Ctrl, Shift and Alt, as they are held right now, into this thread's key state.
+///
+/// WHY. Windows' drag loop, and the shell's drag source that tells it when to drop, read the buttons from the key state of the
+/// calling thread's input queue (`GetKeyState`), not from the buttons themselves. Our drags run on a thread of their own, joined to
+/// the window's input just before (`AttachThreadInput`), and Windows' documentation says of that call: "key state, which can be
+/// ascertained by calls to the GetKeyState or GetKeyboardState function, is reset after a call to AttachThreadInput". A loop that
+/// finds no button down drops at once, where the drag began, which looks like a drag that never started (issue 1067: "roughly 1
+/// out of every 5 attempts"). So what is really held is written back after the join. Tried with a real mouse on 2026-12-04: the
+/// log line below came at the start of each of 26 drags (the left button read "up" while it was held), and none of those drags
+/// was lost or ended at once.
+/// Whether the line about a wrong key state was written in this run already.
+static SAID_KEY_STATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn buttons_into_key_state() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardState, SetKeyboardState, VK_CONTROL, VK_MENU, VK_SHIFT};
+    let mut state = [0u8; 256];
+    unsafe {
+        if GetKeyboardState(&mut state).is_err() {
+            return;
+        }
+        let swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+        for vk in [VK_LBUTTON.0, VK_RBUTTON.0, VK_CONTROL.0, VK_SHIFT.0, VK_MENU.0] {
+            let held = (GetAsyncKeyState(physical_button(vk, swapped) as i32) as u16 & 0x8000) != 0;
+            let was = state[vk as usize] & 0x80 != 0;
+            // (said once a run: on the first PC it was tried on with a real mouse, 2026-12-04, the left button read "up" at the
+            // start of every one of 26 drags, so this is the rule after the join, not an accident worth a line each time)
+            if held != was && !SAID_KEY_STATE.swap(true, Ordering::Relaxed) {
+                log::warn!("drag: the key state of the drag's thread had key {vk:#04x} {} while it is {} (written back; said once a run)", if was { "down" } else { "up" }, if held { "down" } else { "up" });
+            }
+            state[vk as usize] = (state[vk as usize] & !0x80) | if held { 0x80 } else { 0 };
+        }
+        let _ = SetKeyboardState(&state);
+    }
+}
+
+/// The physical button to ask `GetAsyncKeyState` about for the key `vk` of the key state (issue 1159).
+///
+/// WHY. `GetAsyncKeyState` reads the physical buttons, the key state holds the logical ones. With the buttons swapped in Windows'
+/// mouse settings the primary (logical left) button is the physical right one; reading the physical left one for it wrote "up"
+/// for the button that was held, and the drag dropped where it began.
+fn physical_button(vk: u16, swapped: bool) -> u16 {
+    match vk {
+        _ if !swapped => vk,
+        v if v == VK_LBUTTON.0 => VK_RBUTTON.0,
+        v if v == VK_RBUTTON.0 => VK_LBUTTON.0,
+        _ => vk,
+    }
+}
+
+/// When the window last asked for a drag (`drag_asked`), for the log of a drag that did not begin.
+static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Called on the window's thread at the moment a press has become a drag, before the drag is handed to the drag thread.
+///
+/// WHY (issue 1067: "starting a drag intermittently fails, roughly 1 out of every 5 attempts", still there after three changes that
+/// were each made by reasoning: a thread of its own for drags, pointer messages kept while a task runs, the first move followed
+/// outside the list). Nothing said where a drag was lost. Now each way it can be lost between here and Windows' own drag loop
+/// writes one line to the log: the drag thread still busy with the drag before, the button up again when its turn came, a late
+/// start, a drag Windows ended at once.
+pub fn drag_asked() {
+    if DRAGGING.load(Ordering::SeqCst) {
+        log::warn!("drag: asked for while the drag before it has not ended: it waits for that one");
+    }
+    *ASKED.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
+}
+
+fn asked_ms_ago() -> Option<u128> {
+    ASKED.lock().unwrap_or_else(|p| p.into_inner()).take().map(|t| t.elapsed().as_millis())
+}
+
+fn ms(waited: Option<u128>) -> String {
+    waited.map_or_else(|| "an unknown time".to_string(), |w| format!("{w} ms"))
 }
 
 /// The drags started so far (each one's number lets a late clean-up see that a newer drag has begun meanwhile).
@@ -287,6 +373,17 @@ mod tests {
         assert!(is_invalid_drop_as(&[PathBuf::from(r"C:\a")], Path::new(r"C:\a\sub"), Transfer::Copy));
     }
 
+
+    #[test]
+    fn with_the_buttons_swapped_the_held_primary_button_is_read_from_the_right_one() {
+        let (l, r, ctrl) = (VK_LBUTTON.0, VK_RBUTTON.0, windows::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL.0);
+        assert_eq!(physical_button(l, false), l);
+        assert_eq!(physical_button(r, false), r);
+        // (issue 1159: before, the physical left button stood for the logical left one even with the buttons swapped)
+        assert_eq!(physical_button(l, true), r);
+        assert_eq!(physical_button(r, true), l);
+        assert_eq!(physical_button(ctrl, true), ctrl, "keys are not swapped");
+    }
 
     #[test]
     fn a_file_dragged_copy_only_is_copied_by_our_own_windows_even_on_the_same_drive() {

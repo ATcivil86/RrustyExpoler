@@ -73,7 +73,8 @@ pub struct DiskUsageView {
 impl DiskUsageView {
     pub fn new(root: PathBuf, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
-            scan: Some(DiskScan::start(root.clone())),
+            // on a spinning NTFS disk with the administrator switch on, the file table comes first (#1155); the walk is the fallback
+            scan: Some(DiskScan::start_with(root.clone(), crate::admin_helper::fast_tree)),
             root,
             progress: (0, 0),
             tree: None,
@@ -421,6 +422,10 @@ impl Render for DiskUsageView {
         let cells: Vec<(u32, Rect, bool, bool)> = self.layout(aw, ah).iter().map(|c| (c.id, c.rect, c.head, c.nested)).collect();
         let t = self.tree.as_ref().expect("tree");
         let mut map = div().relative().size_full().overflow_hidden();
+        // a folder's label is measured as it is drawn, to tell how much of "name  size  share" fits (issue 1217)
+        let xs = px(f32::from(window.rem_size()) * 0.75);
+        let style = window.text_style();
+        let measure = |s: &str| f32::from(window.text_system().layout_line(s, xs, &[style.to_run(s.len())], None).width);
         for (i, &(id, r, head, nested)) in cells.iter().enumerate() {
             let is_dir = t.is_dir(id);
             let cat = category_of(t, id);
@@ -467,17 +472,50 @@ impl Render for DiskUsageView {
             // a folder's body sits behind its children: only its strip and the empty part take
             // clicks, which is the same folder either way
             let label_color = if is_dir { p.text } else { gpui::white() };
+            let weight = t.weight(id, metric);
+            let share = t.parent(id).map(|up| t.weight(up, metric)).and_then(|whole| share_text(weight, whole));
+            // a folder shows its size and share after its name as far as they fit, the share first to go (issue 1217); the strip is
+            // semibold, measured in the regular weight, hence the slack
+            let fits = |room: f32| {
+                let (name, size) = (measure(t.name(id)), measure(&format::size(weight)));
+                label_parts(name + 4., size, share.as_deref().map_or(f32::INFINITY, measure), 6., room)
+            };
             if head {
-                cell = cell.px_1p5().flex().items_center().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(label_color).whitespace_nowrap().child(div().overflow_hidden().text_ellipsis().child(format!("{}  {}", t.name(id), format::size(t.weight(id, metric)))));
+                let (_, with_share) = fits(r.w - 12.);
+                cell = cell.px_1p5().flex().items_center().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(label_color).whitespace_nowrap().child(div().min_w_0().overflow_hidden().text_ellipsis().child(t.name(id).to_string()))
+                    // (the size keeps its room: in a narrow column it was the part cut off, issue 1217)
+                    .child(div().flex_shrink_0().ml_1p5().child(format::size(weight)))
+                    .when_some(share.clone().filter(|_| with_share), |d, s| d.child(div().flex_shrink_0().ml_1p5().opacity(0.7).child(s)));
             } else if !is_dir && r.w > 44. && r.h > 20. {
-                let big = r.w > 80. && r.h > 36.;
-                cell = cell.p_1().text_xs().text_color(label_color).child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(t.name(id).to_string())).when(big, |d| {
-                    d.child(div().overflow_hidden().whitespace_nowrap().opacity(0.8).child(format::size(t.weight(id, metric))))
-                });
+                // the size first and the name under it when there is room: a small tile showed a cut name and no size (issue 1217)
+                let two = r.h > 36.;
+                cell = cell
+                    .p_1()
+                    .text_xs()
+                    .text_color(label_color)
+                    .child(div().overflow_hidden().whitespace_nowrap().child(format::size(t.weight(id, metric))))
+                    .when(two, |d| d.child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().opacity(0.85).child(t.name(id).to_string())));
             } else if is_dir && !head && !cells.iter().any(|&(i2, _, h2, _)| h2 && i2 == id) && r.w > 44. && r.h > 20. {
-                // a folder without room for its children (or one inside another folder): just its name
-                cell = cell.p_1().text_xs().text_color(label_color).child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(t.name(id).to_string()));
+                // a folder without room for its children (or one inside another folder): its name, and its size and share when they fit
+                // (issue 1217: a 40 px high folder read just "z")
+                let (with_size, with_share) = fits(r.w - 10.);
+                cell = cell
+                    .p_1()
+                    .flex()
+                    .items_start()
+                    .text_xs()
+                    .text_color(label_color)
+                    .whitespace_nowrap()
+                    .child(div().min_w_0().overflow_hidden().text_ellipsis().child(t.name(id).to_string()))
+                    .when(with_size, |d| d.child(div().flex_shrink_0().ml_1p5().child(format::size(weight))))
+                    .when_some(share.clone().filter(|_| with_share), |d, s| d.child(div().flex_shrink_0().ml_1p5().opacity(0.7).child(s)));
             }
+            // every tile tells its name, size and share of its folder under the pointer, however small it is (issue 1217)
+            let tip = match share {
+                Some(share) => format!("{}\n{}  ·  {share}", t.name(id), format::size(weight)),
+                None => format!("{}\n{}", t.name(id), format::size(weight)),
+            };
+            cell = cell.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx));
             map = map.child(cell);
         }
         let this = cx.entity();
@@ -554,5 +592,50 @@ impl DiskUsageView {
             .child(div().text_color(p.text).child(t!("Disk kullanımı hesaplanıyor…")))
             .child(div().text_sm().text_color(p.text_secondary).child(format!("{} {} · {} · {} s", count(entries), t!("öğe"), format::size(bytes), secs)))
             .child(div().text_xs().text_color(p.text_tertiary).child(t!("Sekmeyi kapatmak taramayı durdurur")))
+    }
+}
+
+/// Which of a folder label's size and share fit in `room` px after its name (widths in px, `gap` before each): the size when the
+/// name and it fit, the share only when all three do; a label too short for the size keeps just the name (issue 1217). Pure.
+fn label_parts(name: f32, size: f32, share: f32, gap: f32, room: f32) -> (bool, bool) {
+    let with_size = name + gap + size;
+    let size_fits = with_size <= room;
+    (size_fits, size_fits && with_size + gap + share <= room)
+}
+
+/// The share `part` has of `whole`, for a tile's tooltip: whole percents written as the list beside writes them (`i18n::pct`), and
+/// "<1%" for a sliver that would read 0%.
+fn share_text(part: u64, whole: u64) -> Option<String> {
+    if whole == 0 {
+        return None;
+    }
+    let pct = part as f64 * 100.0 / whole as f64;
+    Some(if part > 0 && pct < 1.0 { format!("<{}", crate::i18n::pct(1.0)) } else { crate::i18n::pct(pct.round() as f32) })
+}
+
+#[cfg(test)]
+mod share_tests {
+    #[test]
+    fn a_tile_share_is_in_whole_percents_and_a_sliver_is_not_zero() {
+        use super::share_text;
+        use crate::i18n::pct;
+        assert_eq!(share_text(9, 100), Some(pct(9.0)));
+        assert_eq!(share_text(1, 1000), Some(format!("<{}", pct(1.0))));
+        assert_eq!(share_text(0, 1000), Some(pct(0.0)));
+        assert_eq!(share_text(5, 5), Some(pct(100.0)));
+        assert_eq!(share_text(994, 1000), Some(pct(99.0)), "rounded, not cut");
+        assert_eq!(share_text(5, 0), None);
+    }
+
+    #[test]
+    fn a_folder_label_drops_the_share_then_the_size_and_keeps_the_name() {
+        use super::label_parts;
+        // name 20, size 40, share 20, gaps 6: name+size needs 66, all three 92
+        assert_eq!(label_parts(20., 40., 20., 6., 200.), (true, true));
+        assert_eq!(label_parts(20., 40., 20., 6., 92.), (true, true), "exactly enough");
+        assert_eq!(label_parts(20., 40., 20., 6., 91.), (true, false));
+        assert_eq!(label_parts(20., 40., 20., 6., 66.), (true, false));
+        assert_eq!(label_parts(20., 40., 20., 6., 65.), (false, false), "too short for both keeps the name");
+        assert_eq!(label_parts(20., 40., f32::INFINITY, 6., 1000.), (true, false), "no share to show");
     }
 }

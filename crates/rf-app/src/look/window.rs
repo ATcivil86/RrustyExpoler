@@ -169,6 +169,11 @@ impl LookWindow {
                 window.remove_window();
             }
         })];
+        // Windows' light / dark switch: the tooltips and the other toolkit widgets follow it (issue 954)
+        subs.push(cx.observe_window_appearance(window, |_: &mut Self, _, cx| {
+            crate::settings::follow_system_appearance(cx);
+            cx.notify();
+        }));
         // Who changed the size? Right after our own resize it is us (the window may settle on a
         // size a pixel or a frame off the one asked for); any other change is the user's, and
         // that size is then kept for the next files.
@@ -311,7 +316,8 @@ impl LookWindow {
                 Some((r, _)) => Rect { x: r[0] as f32 / scale, y: r[1] as f32 / scale, w: (r[2] - r[0]) as f32 / scale, h: (r[3] - r[1]) as f32 / scale },
                 None => Rect { x: f32::from(b.origin.x), y: f32::from(b.origin.y), w: cur.0, h: cur.1 },
             };
-            let r = geometry::relocate(old, size, work);
+            // (the size is the client area's: the window's own frame is added, see `outer_for_client`)
+            let r = geometry::relocate(old, geometry::outer_for_client(size, old, cur), work);
             self.resizing_until = Some(std::time::Instant::now() + Duration::from_millis(400));
             // Not from inside this update: SetWindowPos delivers the new size at once, while the
             // app is still borrowed, and GPUI drops it ("handling resize: RefCell already

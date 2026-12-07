@@ -140,9 +140,45 @@ fn design_thumbnail(path: &Path, size: u32) -> Option<Bgra> {
     .flatten()
 }
 
+/// A maker of video thumbnails that the program registers (`set_video_thumbnail`): this crate does not depend on the video engine
+/// (rustdecoder, in rf-app), so the engine's maker is handed in. It answers `None` for anything it cannot or may not do, and the
+/// shell makes the thumbnail then, as before.
+static VIDEO_THUMBNAIL: std::sync::OnceLock<fn(&Path, u32) -> Option<Bgra>> = std::sync::OnceLock::new();
+
+/// Registers the maker of video thumbnails (once; a second call is ignored).
+pub fn set_video_thumbnail(f: fn(&Path, u32) -> Option<Bgra>) {
+    let _ = VIDEO_THUMBNAIL.set(f);
+}
+
 pub fn get_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
     if matches!(kind, Kind::Thumbnail) {
         if let Some(b) = design_thumbnail(path, size) {
+            return Ok(b);
+        }
+        // a camera JPEG or RAW from the preview the camera put inside the file (see `embedded_thumb`): tens of times faster than
+        // the shell's decode of the whole picture; a file without such a preview goes on to the shell
+        if crate::embedded_thumb::handles(path)
+            && let Some(b) = crate::embedded_thumb::thumbnail(path, size)
+        {
+            return Ok(b);
+        }
+        // a big JPEG without such a preview from the average of its 8x8 blocks (see `dc_thumb`): 20-28 ms against the shell's
+        // 166-244 ms; a small, progressive or otherwise unusual file goes on to the shell
+        if let Some(b) = crate::dc_thumb::thumbnail(path, size) {
+            return Ok(b);
+        }
+        // a video's first picture decoded on the graphics card by our own engine (4K HEVC 24 ms against the shell's ~400 ms); a
+        // file or codec it cannot do, a black first picture, an error, a timeout and a panic all go on to the shell
+        if crate::embedded_thumb::enabled()
+            && let Some(f) = VIDEO_THUMBNAIL.get()
+            && let Some(b) = f(path, size)
+        {
+            return Ok(b);
+        }
+        // SVG drawings from the file itself (issue 1001): Windows has no thumbnail provider for them either
+        if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+            && let Some(b) = crate::look::decode::svg_thumbnail(path, size)
+        {
             return Ok(b);
         }
         // Photoshop files from the file itself: Windows has no thumbnail provider for them
@@ -154,8 +190,11 @@ pub fn get_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
     }
     // A customised folder's icon straight from the file its desktop.ini names. The shell keeps a folder's desktop.ini in this
     // process: asked again after the icon was changed a second time, it gave the first icon back (issue 65). A file that gives no
-    // picture leaves it to the shell, as before.
+    // picture leaves it to the shell, as before. Only a folder the shell itself would read it for: a plain folder's picture fills the
+    // one slot every plain folder shares, and a NAS's `#recycle` with the Recycle Bin in its desktop.ini gave all of them that icon
+    // (issue 917).
     if matches!(kind, Kind::Icon)
+        && std::fs::metadata(path).is_ok_and(|m| folder_has_own_icon(std::os::windows::fs::MetadataExt::file_attributes(&m)))
         && let Some((file, index)) = crate::folder_custom::folder_icon(path)
     {
         let file = std::path::PathBuf::from(crate::folder_custom::expand_env(&file));
@@ -408,6 +447,30 @@ fn urgent_image(path: &Path, size: u32, kind: Kind) -> Option<Bgra> {
     get_image(path, size, kind).ok()
 }
 
+/// The picture of a worker's request: from our own thumbnail files when they have it (`thumb_disk`), else made as always and,
+/// when that cost something, written there for next time. Only thumbnails (not plain icons) and only what the disk cache
+/// accepts (a file, not too big); anything wrong with the cache ends in making the picture the old way.
+fn make_or_read(req: &Request) -> Option<Bgra> {
+    let make = || get_image(&req.path, req.size, req.kind).ok().map(|b| fit_to(b, kept_px(req.size, req.fit)));
+    let kind = match req.kind {
+        Kind::Thumbnail => 1,
+        Kind::ThumbnailOnly => 2,
+        Kind::Icon => return make(),
+    };
+    let Some((store, key)) = crate::thumb_disk::key_for(&req.path, req.size, req.fit.unwrap_or(0), kind) else { return make() };
+    if let Some(b) = crate::thumb_disk::get_safe(&store, &key) {
+        return Some(b);
+    }
+    let started = std::time::Instant::now();
+    let made = make();
+    if let Some(b) = &made
+        && started.elapsed() >= crate::thumb_disk::MIN_COST
+    {
+        crate::thumb_disk::put_safe(&store, &key, b);
+    }
+    made
+}
+
 /// The lane for the picture the user is looking at (see `ThumbPool`): its own queue and a thread or two.
 struct Lane {
     queue: Arc<Mutex<Vec<Request>>>,
@@ -478,7 +541,7 @@ impl ThumbPool {
                             let req = stack.lock().pop();
                             let Some(req) = req else { break };
                             let started = std::time::Instant::now();
-                            let image = get_image(&req.path, req.size, req.kind).ok().map(|b| fit_to(b, kept_px(req.size, req.fit))).map(Arc::new);
+                            let image = make_or_read(&req).map(Arc::new);
                             on_done(Response { key: req.key, image, dropped: false, waited: started - req.queued, took: started.elapsed(), urgent: false });
                         }
                     }
@@ -788,6 +851,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         assert!(!folder_has_own_icon(a_plain) && folder_has_own_icon(a_own), "plain {a_plain:#x}, customised {a_own:#x}");
         assert!(i_plain.data != i_own.data, "the customised folder's picture is the plain folder's");
+    }
+
+    /// A desktop.ini in a folder that is neither read-only nor a system folder is not read, as the shell does not read it: the
+    /// folder is drawn as a plain one (issue 917, a Synology share's `#recycle` naming the Recycle Bin icon).
+    #[test]
+    fn an_unmarked_folder_with_a_desktop_ini_is_drawn_plain() {
+        let base = std::env::temp_dir().join(format!("rf-foldericon-unmarked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (plain, recycle) = (base.join("plain"), base.join("#recycle"));
+        std::fs::create_dir_all(&plain).unwrap();
+        std::fs::create_dir_all(&recycle).unwrap();
+        std::fs::write(recycle.join("desktop.ini"), "[.ShellClassInfo]\r\nIconFile=%SystemRoot%\\system32\\SHELL32.dll\r\nIconIndex=32\r\n").unwrap();
+        let (i_plain, i_recycle) = (get_image(&plain, 32, Kind::Icon).unwrap(), get_image(&recycle, 32, Kind::Icon).unwrap());
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(i_plain.data == i_recycle.data, "an unmarked folder took the icon its desktop.ini names");
     }
 
     #[test]
