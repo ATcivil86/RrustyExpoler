@@ -345,6 +345,11 @@ pub fn layout_changed(cx: &mut App) {
     refresh(cx);
 }
 
+fn tray_scale(cx: &App) -> f32 {
+    let two_rows = cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_tray_two_rows);
+    host::side_elements(cx).tray_factor(two_rows)
+}
+
 fn refresh(cx: &mut App) {
     if !cx.has_global::<TrayState>() {
         return;
@@ -359,8 +364,8 @@ fn refresh(cx: &mut App) {
         RefreshPlan::WaitForOrder => return,
         RefreshPlan::Apply => {}
     }
-    // (the strip's room is a quarter of the screen in dock units: the cells are dock units wide)
-    let size = super::look::dock_size(cx);
+    // (the strip's room is a quarter of the screen in tray-scaled dock units)
+    let size = super::look::dock_size(cx) * tray_scale(cx);
     let work_width = host::home_work(cx).map(|(scale, work)| work.width() as f32 / (scale * size).max(0.01));
     // (the hidden-icons panel is drawn at the monitor's scale, not the dock's size: its limits are the work area in those px)
     let panel_limits = host::home_work(cx).map(|(scale, work)| ts::OvfLimits::for_work(work.width() as f32 / scale.max(0.01), work.height() as f32 / scale.max(0.01)));
@@ -377,7 +382,7 @@ fn refresh(cx: &mut App) {
 /// The state changed: the island gets its new width, the host its new rectangles, the open panel its new size.
 fn after_change(cx: &mut App) {
     let Some(st) = cx.try_global::<TrayState>() else { return };
-    let (right, extra, gone) = (st.right.clone(), st.lay.extra_width(), st.snap.is_none());
+    let (right, extra, gone) = (st.right.clone(), st.lay.extra_width() * tray_scale(cx), st.snap.is_none());
     if let Some(r) = right.upgrade() {
         r.update(cx, |v, cx| v.set_tray_extra(extra, cx));
     }
@@ -454,8 +459,21 @@ fn read_order(cx: &mut App) {
 
 /// The right island's visible glass and the device px per dock unit (the monitor's scale times the dock's size): what the strip's cells
 /// and chevron are placed with. (The overflow panel's own cells keep the monitor's scale: see `source_rect`.)
+/// Returns the right island's glass (shifted in logical axes so `ts::cell_rect`'s `SIDE_PAD` matches the island's outer padding)
+/// and the device px per tray-scaled dock unit.
 fn glass_and_unit(cx: &App) -> Option<(Rect, f32)> {
-    Some((host::current_glass_rect_on(host::MonId::HOME, Kind::Right, cx)?, rf_win::dock::size::unit(host::home_work(cx)?.0, super::look::dock_size(cx))))
+    let glass = host::current_glass_rect_on(host::MonId::HOME, Kind::Right, cx)?;
+    let base_unit = host::dock_unit_on(host::MonId::HOME, cx)?;
+    let ts_scale = tray_scale(cx);
+    if (ts_scale - 1.0).abs() < 1e-4 {
+        return Some((glass, base_unit));
+    }
+    let tray_unit = base_unit * ts_scale;
+    let shift = device_px(super::plan::SIDE_PAD, base_unit) - device_px(super::plan::SIDE_PAD, tray_unit);
+    let edge = host::dock_edge(cx);
+    let mut g = rf_win::dock::layout::edge_axes(glass, edge);
+    g.left += shift;
+    Some((rf_win::dock::layout::edge_axes(g, edge), tray_unit))
 }
 
 /// What the strip shows now, for the right island's empty-glass test (`empty.rs`): `None` without a strip.
@@ -602,8 +620,8 @@ pub fn strip_element(pal: Palette, cx: &App) -> Option<AnyElement> {
         return None;
     }
     report_rects(cx);
-    // every length below is a dock unit (the default size's logical px) times the dock's size factor
-    let k = super::look::dock_size(cx);
+    // every length below is a dock unit times the dock's size factor and the tray element scale
+    let k = super::look::dock_size(cx) * tray_scale(cx);
     let ring = accent(cx);
     let (hover_bg, drop_bg) = (pal.hover_fill().hsla(), with_alpha(ring, 0.35));
     // the cell a button is held on (until it turns into a drag, which has its own look): the press plate

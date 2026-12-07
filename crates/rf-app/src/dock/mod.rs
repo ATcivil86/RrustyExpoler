@@ -81,6 +81,7 @@ pub mod size_pref;
 pub mod cc_card;
 pub mod status_card;
 pub(crate) mod size_slider;
+pub(crate) mod side_elements_card;
 mod search;
 mod start;
 mod start_button;
