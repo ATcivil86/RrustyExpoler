@@ -2375,6 +2375,15 @@ impl Workspace {
                         .bg(p.hover)
                         .border_1()
                         .border_color(p.border)
+                        .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+                            let k = &ev.keystroke;
+                            // Check before deletion: removing the last character must not navigate.
+                            if k.key == "backspace" && !k.modifiers.modified() && !k.modifiers.shift
+                                && this.filter_input.read(cx).value().is_empty() {
+                                cx.stop_propagation();
+                                this.with_tab(cx, |v, cx| v.up(cx));
+                            }
+                        }))
                         .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                             if ev.keystroke.key == "escape" {
                                 this.toggle_filter_bar(window, cx);
