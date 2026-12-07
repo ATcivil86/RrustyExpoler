@@ -335,7 +335,19 @@ fn running_app_with(group: &str, tasks: &[Task], foreground: isize, has_icon: im
 /// that are not pinned in the order of `groups` (the order the windows first appeared in), then a separator, then the Recycle Bin
 /// and the Downloads folder. A group is taken by the first pin that matches it and by no other.
 pub fn merge(pins: &[PinnedApp], groups: Vec<(String, Vec<Task>)>, foreground: isize) -> Vec<DockItem> {
-    merge_with(pins, groups, foreground, super::iconload::has_own_icon_cached)
+    let mut items = merge_with(pins, groups, foreground, super::iconload::has_own_icon_cached);
+    use_start_menu_icons(&mut items, super::linkicon::start_menu_icon);
+    items
+}
+
+fn use_start_menu_icons(items: &mut [DockItem], start_menu_icon: impl Fn(&Path) -> Option<IconSource>) {
+    for item in items {
+        let DockItem::App(app) = item else { continue };
+        let IconSource::File(program) = &app.icon else { continue };
+        if let Some(icon) = start_menu_icon(program) {
+            app.icon = icon;
+        }
+    }
 }
 
 /// `merge` with the choice of which program files have an icon of their own injected (issue 436: a pin can name a launcher stub
@@ -543,6 +555,15 @@ mod tests {
             launch: Launch::Link(PathBuf::from(format!(r"C:\pins\{name}.lnk"))),
             icon: IconSource::File(PathBuf::from(exe.unwrap_or("x.exe"))),
         }
+    }
+
+    #[test]
+    fn a_running_program_takes_the_picture_its_start_menu_shortcut_was_given() {
+        let mut items = merge_with(&[], vec![group(vec![task(1, r"C:\p\player.exe", None)]), group(vec![task(2, r"C:\o\other.exe", None)])], 0, |_| true);
+        let chosen = IconSource::File(PathBuf::from(r"C:\Users\u\AppData\Roaming\player\icons\official.ico"));
+        use_start_menu_icons(&mut items, |p| (p == Path::new(r"C:\p\player.exe")).then(|| chosen.clone()));
+        let icons: Vec<IconSource> = items.iter().filter_map(|i| if let DockItem::App(a) = i { Some(a.icon.clone()) } else { None }).collect();
+        assert_eq!(icons, vec![chosen, IconSource::File(PathBuf::from(r"C:\o\other.exe"))]);
     }
 
     #[test]
