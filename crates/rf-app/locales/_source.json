@@ -16589,5 +16589,615 @@
   "key": "Shift basılıyken sağ tıklayınca gelir, ya da \"Sağ tık menüsünde her zaman tüm komutlar\" açıkken",
   "tr": "Shift basılıyken sağ tıklayınca gelir, ya da \"Sağ tık menüsünde her zaman tüm komutlar\" açıkken",
   "en": "Comes with Shift held while right-clicking, or with \"Always show every command in the right-click menu\" on"
+ },
+ {
+  "id": "b27d25ae",
+  "key": "Dosyalar",
+  "tr": "Dosyalar",
+  "en": "Files",
+  "note": "a Settings category: settings about files (plural noun)"
+ },
+ {
+  "id": "48c5c99c",
+  "key": "Klavye ve fare",
+  "tr": "Klavye ve fare",
+  "en": "Keyboard and mouse"
+ },
+ {
+  "id": "cd80af1d",
+  "key": "Dock ve kabuk",
+  "tr": "Dock ve kabuk",
+  "en": "Dock and shell"
+ },
+ {
+  "id": "ab95ee8c",
+  "key": "Dil ve bölge",
+  "tr": "Dil ve bölge",
+  "en": "Language and region"
+ },
+ {
+  "id": "02e47e82",
+  "key": "Arayüzün dili, tarih ve boyut biçimi",
+  "tr": "Arayüzün dili, tarih ve boyut biçimi",
+  "en": "The interface's language, date and size format"
+ },
+ {
+  "id": "3ca41397",
+  "key": "Açılışta ne açılır, Windows ile başlatma, arka planda çalışma",
+  "tr": "Açılışta ne açılır, Windows ile başlatma, arka planda çalışma",
+  "en": "What opens at start, starting with Windows, running in the background"
+ },
+ {
+  "id": "6fd6a536",
+  "key": "İşlemler ve bildirimler",
+  "tr": "İşlemler ve bildirimler",
+  "en": "Operations and notifications"
+ },
+ {
+  "id": "3e688b1b",
+  "key": "Kopyalama ilerlemesi, bitince bildirim ve ses",
+  "tr": "Kopyalama ilerlemesi, bitince bildirim ve ses",
+  "en": "Copy progress, a notification and a sound when done"
+ },
+ {
+  "id": "ff6216dd",
+  "key": "Ayarları yedekle",
+  "tr": "Ayarları yedekle",
+  "en": "Back up settings"
+ },
+ {
+  "id": "7735992d",
+  "key": "Ayarları dışa ve içe aktarma, ayar dosyası",
+  "tr": "Ayarları dışa ve içe aktarma, ayar dosyası",
+  "en": "Exporting and importing settings, the settings file"
+ },
+ {
+  "id": "0658ded0",
+  "key": "Tema ve renkler",
+  "tr": "Tema ve renkler",
+  "en": "Theme and colours"
+ },
+ {
+  "id": "ff44eb8f",
+  "key": "Açık ve koyu tema, arka plan, simge teması, yazı tipi",
+  "tr": "Açık ve koyu tema, arka plan, simge teması, yazı tipi",
+  "en": "Light and dark theme, background, icon theme, font"
+ },
+ {
+  "id": "00bf2643",
+  "key": "Animasyonlar, menüler, Dosya Gezgini görünümü, durum çubuğu",
+  "tr": "Animasyonlar, menüler, Dosya Gezgini görünümü, durum çubuğu",
+  "en": "Animations, menus, the File Explorer look, status bar"
+ },
+ {
+  "id": "b802d3d7",
+  "key": "Araç ve adres çubuğu",
+  "tr": "Araç ve adres çubuğu",
+  "en": "Toolbar and address bar"
+ },
+ {
+  "id": "44e59e7f",
+  "key": "Araç çubuğunun düğmeleri ve sırası, adres çubuğu",
+  "tr": "Araç çubuğunun düğmeleri ve sırası, adres çubuğu",
+  "en": "The toolbar's buttons and their order, the address bar"
+ },
+ {
+  "id": "74ec6614",
+  "key": "Bölümler, sürücüler, klasör ağacı, satır yoğunluğu",
+  "tr": "Bölümler, sürücüler, klasör ağacı, satır yoğunluğu",
+  "en": "Sections, drives, folder tree, row density"
+ },
+ {
+  "id": "e826ba72",
+  "key": "Ana Sayfa'nın bölümleri",
+  "tr": "Ana Sayfa'nın bölümleri",
+  "en": "The sections of Home"
+ },
+ {
+  "id": "4ab9bed1",
+  "key": "Yeni sekme, son sekme kapanınca, sekme görünümü",
+  "tr": "Yeni sekme, son sekme kapanınca, sekme görünümü",
+  "en": "New tab, closing the last tab, how tabs look"
+ },
+ {
+  "id": "868936c3",
+  "key": "İki bölme, yönü ve kapanınca ne olacağı",
+  "tr": "İki bölme, yönü ve kapanınca ne olacağı",
+  "en": "Two panes, their direction and what closing one does"
+ },
+ {
+  "id": "2baa1fc4",
+  "key": "Görüntüleme",
+  "tr": "Görüntüleme",
+  "en": "Display",
+  "note": "a Settings page: how files are shown in the file list (views, icons), NOT a monitor"
+ },
+ {
+  "id": "42c24245",
+  "key": "Gizli öğeler, uzantılar, küçük resimler",
+  "tr": "Gizli öğeler, uzantılar, küçük resimler",
+  "en": "Hidden items, extensions, thumbnails"
+ },
+ {
+  "id": "6482acc4",
+  "key": "Düzen ve sıralama",
+  "tr": "Düzen ve sıralama",
+  "en": "Layout and sorting"
+ },
+ {
+  "id": "d84d24a6",
+  "key": "Varsayılan düzen, sıralama, gruplama, sütunlar",
+  "tr": "Varsayılan düzen, sıralama, gruplama, sütunlar",
+  "en": "Default layout, sorting, grouping, columns"
+ },
+ {
+  "id": "43578f86",
+  "key": "Davranış",
+  "tr": "Davranış",
+  "en": "Behaviour",
+  "note": "a Settings page: how the app behaves"
+ },
+ {
+  "id": "856fbc8e",
+  "key": "Tek tıklama, klasörde yazmak, seçim",
+  "tr": "Tek tıklama, klasörde yazmak, seçim",
+  "en": "Single click, typing in a folder, selecting"
+ },
+ {
+  "id": "a7fab8af",
+  "key": "Silme ve adlandırma",
+  "tr": "Silme ve adlandırma",
+  "en": "Deleting and renaming"
+ },
+ {
+  "id": "24b9828c",
+  "key": "Silme onayı, Geri Dönüşüm Kutusu, yeniden adlandırma",
+  "tr": "Silme onayı, Geri Dönüşüm Kutusu, yeniden adlandırma",
+  "en": "Delete confirmation, Recycle Bin, renaming"
+ },
+ {
+  "id": "173597cf",
+  "key": "Kopyalama ve taşıma",
+  "tr": "Kopyalama ve taşıma",
+  "en": "Copying and moving"
+ },
+ {
+  "id": "20b764aa",
+  "key": "Sürükle-bırak, kopyalama hızı ve doğrulama",
+  "tr": "Sürükle-bırak, kopyalama hızı ve doğrulama",
+  "en": "Drag and drop, copy speed and verification"
+ },
+ {
+  "id": "20d7bba1",
+  "key": "Arşivleri açma, sıkıştırma ve çıkarma",
+  "tr": "Arşivleri açma, sıkıştırma ve çıkarma",
+  "en": "Opening archives, compressing and extracting"
+ },
+ {
+  "id": "5e1f74d8",
+  "key": "Klasör boyutları",
+  "tr": "Klasör boyutları",
+  "en": "Folder sizes"
+ },
+ {
+  "id": "be0b0214",
+  "key": "Klasörlerin toplam boyutu, ağ sürücüleri, Everything",
+  "tr": "Klasörlerin toplam boyutu, ağ sürücüleri, Everything",
+  "en": "Folders' total size, network drives, Everything"
+ },
+ {
+  "id": "5bc70b0a",
+  "key": "Yeri ve gösterdiği bilgiler",
+  "tr": "Yeri ve gösterdiği bilgiler",
+  "en": "Where it is and what it shows"
+ },
+ {
+  "id": "321e35cf",
+  "key": "Etiketlerin adları ve renkleri",
+  "tr": "Etiketlerin adları ve renkleri",
+  "en": "The tags' names and colours"
+ },
+ {
+  "id": "426b7ac7",
+  "key": "Klasörlere kısa adlar",
+  "tr": "Klasörlere kısa adlar",
+  "en": "Short names for folders"
+ },
+ {
+  "id": "d35e79f6",
+  "key": "Hangi dosyanın hangi programla açılacağı",
+  "tr": "Hangi dosyanın hangi programla açılacağı",
+  "en": "Which program opens which file"
+ },
+ {
+  "id": "3d09560b",
+  "key": "Menüdeki komutlar ve menünün davranışı",
+  "tr": "Menüdeki komutlar ve menünün davranışı",
+  "en": "The menu's commands and how it behaves"
+ },
+ {
+  "id": "0b0d91c6",
+  "key": "Kısayollar",
+  "tr": "Kısayollar",
+  "en": "Shortcuts",
+  "note": "a Settings page: keyboard shortcuts"
+ },
+ {
+  "id": "afc6097e",
+  "key": "Klavye kısayolları, komut paleti",
+  "tr": "Klavye kısayolları, komut paleti",
+  "en": "Keyboard shortcuts, the command palette"
+ },
+ {
+  "id": "b56e7696",
+  "key": "Kaydırma ve fare",
+  "tr": "Kaydırma ve fare",
+  "en": "Scrolling and mouse"
+ },
+ {
+  "id": "13d59b25",
+  "key": "HyperSearch",
+  "tr": "HyperSearch",
+  "en": "HyperSearch",
+  "note": "product name; keep as is"
+ },
+ {
+  "id": "2d9c376a",
+  "key": "Her yerden arama: kısayolu, web araması, yer imleri",
+  "tr": "Her yerden arama: kısayolu, web araması, yer imleri",
+  "en": "Search from anywhere: its shortcut, web search, bookmarks"
+ },
+ {
+  "id": "ef8842b8",
+  "key": "Dosya arama ve dizin",
+  "tr": "Dosya arama ve dizin",
+  "en": "File search and index"
+ },
+ {
+  "id": "4d047098",
+  "key": "Klasörlerde arama, hızlı arama dizini",
+  "tr": "Klasörlerde arama, hızlı arama dizini",
+  "en": "Searching in folders, the fast search index"
+ },
+ {
+  "id": "8596cd52",
+  "key": "Dock'u açma, boyutu, konumu, gizlenmesi, görünüşü",
+  "tr": "Dock'u açma, boyutu, konumu, gizlenmesi, görünüşü",
+  "en": "Turning the Dock on, its size, position, hiding, look"
+ },
+ {
+  "id": "fbdeb1ee",
+  "key": "Dock: sol ada",
+  "tr": "Dock: sol ada",
+  "en": "Dock: left island",
+  "note": "the Dock is a taskbar replacement made of floating islands; this is the left one"
+ },
+ {
+  "id": "ed296237",
+  "key": "Başlat, arama, hava durumu",
+  "tr": "Başlat, arama, hava durumu",
+  "en": "Start, search, weather"
+ },
+ {
+  "id": "418e817a",
+  "key": "Dock: orta ada",
+  "tr": "Dock: orta ada",
+  "en": "Dock: middle island",
+  "note": "the Dock is a taskbar replacement made of floating islands; this is the middle one"
+ },
+ {
+  "id": "d1f16889",
+  "key": "Uygulamalar, önizlemeler, simgeler",
+  "tr": "Uygulamalar, önizlemeler, simgeler",
+  "en": "Apps, previews, icons"
+ },
+ {
+  "id": "fba2f945",
+  "key": "Dock: sağ ada",
+  "tr": "Dock: sağ ada",
+  "en": "Dock: right island",
+  "note": "the Dock is a taskbar replacement made of floating islands; this is the right one"
+ },
+ {
+  "id": "deb9a86e",
+  "key": "Tepsi, saat, takvim, bildirimler",
+  "tr": "Tepsi, saat, takvim, bildirimler",
+  "en": "Tray, clock, calendar, notifications"
+ },
+ {
+  "id": "b4a99b5e",
+  "key": "rustyfiles masaüstü ve simgeleri",
+  "tr": "rustyfiles masaüstü ve simgeleri",
+  "en": "The rustyfiles desktop and its icons"
+ },
+ {
+  "id": "e25009b5",
+  "key": "Windows ile bütünleşme",
+  "tr": "Windows ile bütünleşme",
+  "en": "Windows integration"
+ },
+ {
+  "id": "e204a129",
+  "key": "Varsayılan dosya yöneticisi, Windows kabuğu, Aç / Kaydet",
+  "tr": "Varsayılan dosya yöneticisi, Windows kabuğu, Aç / Kaydet",
+  "en": "Default file manager, Windows shell, Open / Save"
+ },
+ {
+  "id": "486f0da9",
+  "key": "DirectLook'u açma, penceresi ve davranışı",
+  "tr": "DirectLook'u açma, penceresi ve davranışı",
+  "en": "Turning DirectLook on, its window and behaviour"
+ },
+ {
+  "id": "d277fdce",
+  "key": "Resim zemini, videolar, metin",
+  "tr": "Resim zemini, videolar, metin",
+  "en": "Picture background, videos, text"
+ },
+ {
+  "id": "1b3b360a",
+  "key": "Hangi dosyaların önizleneceği",
+  "tr": "Hangi dosyaların önizleneceği",
+  "en": "Which files are previewed"
+ },
+ {
+  "id": "d92e8497",
+  "key": "Eklentileri kurma ve kaldırma",
+  "tr": "Eklentileri kurma ve kaldırma",
+  "en": "Installing and removing add-ons"
+ },
+ {
+  "id": "d00c5f5b",
+  "key": "Ferry",
+  "tr": "Ferry",
+  "en": "Ferry",
+  "note": "product name of the LAN file transfer; keep as is"
+ },
+ {
+  "id": "2891216e",
+  "key": "Yakındaki cihazlara dosya gönderme",
+  "tr": "Yakındaki cihazlara dosya gönderme",
+  "en": "Sending files to devices nearby"
+ },
+ {
+  "id": "a48901b7",
+  "key": "Klasörleri kurallarla düzenleme",
+  "tr": "Klasörleri kurallarla düzenleme",
+  "en": "Tidying folders with rules"
+ },
+ {
+  "id": "0589176f",
+  "key": "Çizim yöntemi, performans bilgisi",
+  "tr": "Çizim yöntemi, performans bilgisi",
+  "en": "Rendering method, performance info"
+ },
+ {
+  "id": "46e1f533",
+  "key": "Yönetici izinleri",
+  "tr": "Yönetici izinleri",
+  "en": "Administrator rights"
+ },
+ {
+  "id": "c8cf5284",
+  "key": "Geliştirici",
+  "tr": "Geliştirici",
+  "en": "Developer",
+  "note": "a Settings page: settings for software developers"
+ },
+ {
+  "id": "6620b338",
+  "key": "Düzenleyici, Git durumu",
+  "tr": "Düzenleyici, Git durumu",
+  "en": "Editor, Git status"
+ },
+ {
+  "id": "b369bd2a",
+  "key": "Tanılama",
+  "tr": "Tanılama",
+  "en": "Diagnostics",
+  "note": "a Settings page: log file, cache, troubleshooting"
+ },
+ {
+  "id": "7643860d",
+  "key": "Günlük dosyası, önbellek, betikler",
+  "tr": "Günlük dosyası, önbellek, betikler",
+  "en": "Log file, cache, scripts"
+ },
+ {
+  "id": "3b382172",
+  "key": "rustyfiles'ın hızını bu bilgisayarda ölçme",
+  "tr": "rustyfiles'ın hızını bu bilgisayarda ölçme",
+  "en": "Measuring rustyfiles' speed on this PC"
+ },
+ {
+  "id": "65afb408",
+  "key": "Sürüm, güncellemeler, lisanslar",
+  "tr": "Sürüm, güncellemeler, lisanslar",
+  "en": "Version, updates, licences"
+ },
+ {
+  "id": "4f517b00",
+  "key": "İlgili ayarlar",
+  "tr": "İlgili ayarlar",
+  "en": "Related settings",
+  "note": "a heading at the end of a Settings page: links to related settings elsewhere"
+ },
+ {
+  "id": "d144dea9",
+  "key": "Dock'un tamamını büyütmek için Dock boyutu'nu kullanın.",
+  "tr": "Dock'un tamamını büyütmek için Dock boyutu'nu kullanın.",
+  "en": "To make the whole Dock bigger, use Dock size."
+ },
+ {
+  "id": "1892127a",
+  "key": "Klasörler rustyfiles'ta açılsın",
+  "tr": "Klasörler rustyfiles'ta açılsın",
+  "en": "Open folders in rustyfiles"
+ },
+ {
+  "id": "ee057da4",
+  "key": "Win+E, masaüstündeki klasörler ve diğer programların \"Klasörde göster\" komutu",
+  "tr": "Win+E, masaüstündeki klasörler ve diğer programların \"Klasörde göster\" komutu",
+  "en": "Win+E, folders on the desktop and other programs' \"Show in folder\""
+ },
+ {
+  "id": "ee374620",
+  "key": "Explorer pencerelerini yakala",
+  "tr": "Explorer pencerelerini yakala",
+  "en": "Catch Explorer windows"
+ },
+ {
+  "id": "806105ee",
+  "key": "Bir program Explorer'ı kendisi açarsa aynı yer rustyfiles'ta açılır",
+  "tr": "Bir program Explorer'ı kendisi açarsa aynı yer rustyfiles'ta açılır",
+  "en": "When a program opens Explorer itself, the same place opens in rustyfiles"
+ },
+ {
+  "id": "fed2f362",
+  "key": "Görev çubuğu yerine Başlat, uygulamalar, tepsi ve saat; tek anahtarla kapanır",
+  "tr": "Görev çubuğu yerine Başlat, uygulamalar, tepsi ve saat; tek anahtarla kapanır",
+  "en": "Start, apps, tray and clock in place of the taskbar; one switch turns it off"
+ },
+ {
+  "id": "868a5a8a",
+  "key": "Pencerelerin arkası cam gibi buzlu görünür",
+  "tr": "Pencerelerin arkası cam gibi buzlu görünür",
+  "en": "The windows' background looks like frosted glass"
+ },
+ {
+  "id": "099dcaf0",
+  "key": "Arşivler rustyfiles'ta açılsın",
+  "tr": "Arşivler rustyfiles'ta açılsın",
+  "en": "Open archives in rustyfiles"
+ },
+ {
+  "id": "137f7d9f",
+  "key": "Zip, 7z, rar çift tıklayınca açılır; Windows'un sayfasında rustyfiles'ı seçin",
+  "tr": "Zip, 7z, rar çift tıklayınca açılır; Windows'un sayfasında rustyfiles'ı seçin",
+  "en": "Zip, 7z and rar open with a double-click; pick rustyfiles on Windows' page"
+ },
+ {
+  "id": "67168899",
+  "key": "Aç / Kaydet pencereleri",
+  "tr": "Aç / Kaydet pencereleri",
+  "en": "Open / Save dialogs"
+ },
+ {
+  "id": "8850d321",
+  "key": "Diğer programların dosya açma ve kaydetme pencereleri rustyfiles ile açılır",
+  "tr": "Diğer programların dosya açma ve kaydetme pencereleri rustyfiles ile açılır",
+  "en": "Other programs' open and save dialogs open with rustyfiles"
+ },
+ {
+  "id": "65800a42",
+  "key": "Arka planda çalış",
+  "tr": "Arka planda çalış",
+  "en": "Keep running in the background"
+ },
+ {
+  "id": "fd174a85",
+  "key": "Pencere kapanınca da hazır bekler; yeni pencere anında açılır",
+  "tr": "Pencere kapanınca da hazır bekler; yeni pencere anında açılır",
+  "en": "Stays ready after the window closes; a new window opens at once"
+ },
+ {
+  "id": "ed146d80",
+  "key": "Windows ile başlat",
+  "tr": "Windows ile başlat",
+  "en": "Start with Windows"
+ },
+ {
+  "id": "3e46ca63",
+  "key": "Oturum açılınca arka planda başlar",
+  "tr": "Oturum açılınca arka planda başlar",
+  "en": "Starts in the background when you sign in"
+ },
+ {
+  "id": "2140538d",
+  "key": "Windows bir kez izin sorar; sonra örneğin sabit diskte Disk kullanımı çok daha hızlı çıkar",
+  "tr": "Windows bir kez izin sorar; sonra örneğin sabit diskte Disk kullanımı çok daha hızlı çıkar",
+  "en": "Windows asks once; then, for example, Disk usage on a hard disk comes much faster"
+ },
+ {
+  "id": "c67c99a0",
+  "key": "Hızlı kurulum",
+  "tr": "Hızlı kurulum",
+  "en": "Quick setup",
+  "note": "a panel on the Home page that offers recommended settings"
+ },
+ {
+  "id": "3b3e9acf",
+  "key": "Kapat; Ayarlar › Genel'den yeniden açılır",
+  "tr": "Kapat; Ayarlar › Genel'den yeniden açılır",
+  "en": "Close; it can be shown again from Settings › General"
+ },
+ {
+  "id": "8513add6",
+  "key": "rustyfiles'tan en iyi şekilde yararlanmak için önerilenler. Hiçbiri siz açmadan açılmaz; hepsi Ayarlar'dan geri alınır.",
+  "tr": "rustyfiles'tan en iyi şekilde yararlanmak için önerilenler. Hiçbiri siz açmadan açılmaz; hepsi Ayarlar'dan geri alınır.",
+  "en": "What we suggest to get the most out of rustyfiles. Nothing turns on unless you turn it on; everything can be undone in Settings."
+ },
+ {
+  "id": "cbf75ebe",
+  "key": "Win+E ve masaüstündeki klasörler hâlâ Explorer'ı açıyor. rustyfiles'ta açılsınlar mı?",
+  "tr": "Win+E ve masaüstündeki klasörler hâlâ Explorer'ı açıyor. rustyfiles'ta açılsınlar mı?",
+  "en": "Win+E and the folders on the desktop still open Explorer. Open them in rustyfiles?"
+ },
+ {
+  "id": "a8f2e9aa",
+  "key": "Bazı programlar Explorer'ı kendileri açıyor. O pencereler de rustyfiles'ta açılsın mı?",
+  "tr": "Bazı programlar Explorer'ı kendileri açıyor. O pencereler de rustyfiles'ta açılsın mı?",
+  "en": "Some programs open Explorer themselves. Open those windows in rustyfiles too?"
+ },
+ {
+  "id": "19204ebd",
+  "key": "Arşivler çift tıklayınca da rustyfiles'ta açılabilir: Windows'un sayfasında rustyfiles'ı seçin.",
+  "tr": "Arşivler çift tıklayınca da rustyfiles'ta açılabilir: Windows'un sayfasında rustyfiles'ı seçin.",
+  "en": "Archives can open in rustyfiles with a double-click too: pick rustyfiles on Windows' page."
+ },
+ {
+  "id": "eb05b5b2",
+  "key": "Bu sabit diskte Disk kullanımı çok daha hızlı çıkabilir. Yönetici izni gereken özellikleri açarsanız Windows bir kez sorar.",
+  "tr": "Bu sabit diskte Disk kullanımı çok daha hızlı çıkabilir. Yönetici izni gereken özellikleri açarsanız Windows bir kez sorar.",
+  "en": "Disk usage could be much faster on this hard disk. Turn on the features that need administrator rights and Windows asks once."
+ },
+ {
+  "id": "5d9702f6",
+  "key": "rustyfiles Dock'unu denemek ister misiniz? Görev çubuğunun yerine geçer, tek anahtarla kapanır.",
+  "tr": "rustyfiles Dock'unu denemek ister misiniz? Görev çubuğunun yerine geçer, tek anahtarla kapanır.",
+  "en": "Would you like to try the rustyfiles Dock? It takes the taskbar's place, and one switch turns it off."
+ },
+ {
+  "id": "ebd5ce73",
+  "key": "Dene",
+  "tr": "Dene",
+  "en": "Try it",
+  "note": "a button: try the Dock (a taskbar replacement)"
+ },
+ {
+  "id": "43581bc0",
+  "key": "Ana Sayfa'nın başında, rustyfiles'tan en iyi şekilde yararlanmak için önerilenler",
+  "tr": "Ana Sayfa'nın başında, rustyfiles'tan en iyi şekilde yararlanmak için önerilenler",
+  "en": "At the top of Home, what we suggest to get the most out of rustyfiles"
+ },
+ {
+  "id": "6530beb3",
+  "key": "Ana Sayfa'da göster",
+  "tr": "Ana Sayfa'da göster",
+  "en": "Show on Home",
+  "note": "a button: show the Quick setup panel on the Home page again"
+ },
+ {
+  "id": "e14d7a3b",
+  "key": "Öneriler",
+  "tr": "Öneriler",
+  "en": "Suggestions",
+  "note": "in-app tips that suggest features"
+ },
+ {
+  "id": "7e7497ff",
+  "key": "İşe yarayacağı anda pencerenin altında tek satırlık bir öneri: her biri bir kez, günde en fazla bir tane",
+  "tr": "İşe yarayacağı anda pencerenin altında tek satırlık bir öneri: her biri bir kez, günde en fazla bir tane",
+  "en": "A one-line suggestion at the window's foot when it would help: each once, at most one a day"
  }
 ]
