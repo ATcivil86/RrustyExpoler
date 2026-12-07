@@ -549,6 +549,8 @@ struct Win {
     /// The glass is only this rectangle of the window (device px from its top left corner), see `GlassOptions::shape`.
     shape: Option<[f32; 4]>,
     shadow: Option<Shadow>,
+    /// How opaque the whole glass is (`GlassOptions::opacity`).
+    opacity: f32,
     /// When the shape last changed: while that is recent the engine does not wait long for a frame (`Engine::frame_wait_ms`).
     shape_changed: Option<Instant>,
     visible: bool,
@@ -592,6 +594,7 @@ impl Win {
             cut_corners: opts.cut_corners,
             shape: opts.shape,
             shadow: opts.shadow,
+            opacity: opts.opacity,
             shape_changed: None,
             visible: false,
             covered: false,
@@ -668,7 +671,7 @@ impl Win {
     /// worth it right now: the shape of a covered window moved (it may be in view now), or the glass was nothing at all (an island
     /// attached with an empty shape, which is never "covered") and now has an area.
     fn set_options(&mut self, opts: GlassOptions) -> bool {
-        let before = GlassOptions { dark: self.dark, radius_px: self.radius_px, cut_corners: self.cut_corners, shape: self.shape, shadow: self.shadow };
+        let before = GlassOptions { dark: self.dark, radius_px: self.radius_px, cut_corners: self.cut_corners, shape: self.shape, shadow: self.shadow, opacity: self.opacity };
         if before == opts {
             return false;
         }
@@ -677,13 +680,15 @@ impl Win {
         self.dark = opts.dark;
         self.radius_px = opts.radius_px;
         self.cut_corners = opts.cut_corners;
-        if before.shape != opts.shape || before.shadow != opts.shadow {
+        // (an opacity that eases is a motion of the glass like a shape that moves: drawn at the display's rate, see `draw_due`)
+        if before.shape != opts.shape || before.shadow != opts.shadow || before.opacity != opts.opacity {
             self.shape_changed = Some(Instant::now());
         }
         self.shape = opts.shape;
         self.shadow = opts.shadow;
+        self.opacity = opts.opacity;
         if cheap {
-            // Only the shape or the shadow moved: the backdrop under the window is the one the region holds, so one draw with another
+            // Only the shape, the shadow or the opacity moved: the backdrop under the window is the one the region holds, so one draw with another
             // constant is all it takes (no copy of the screen, no pyramid, no read back). This is what an animation of the shape costs.
             self.dirty = true;
         } else {
@@ -797,7 +802,7 @@ unsafe fn draw(gfx: &Gfx, mon: &Monitor, others: &[&Monitor], w: &mut Win) -> Re
     // The settings' look; a shape below 160 CSS px (by the GLASS's short side, not the window's) gets its rim bounded by the shape
     // (a window never does, a dock island does). The look is part of what the loop guard compares, so a change of the settings (or of
     // the theme) is drawn.
-    let look = Look::regular(w.dark, &super::look()).sized(glass_w.min(glass_h) / geo.scale()).rim_capped(super::rim_cap(w.hwnd));
+    let look = Look::regular(w.dark, &super::look()).sized(glass_w.min(glass_h) / geo.scale()).rim_capped(super::rim_cap(w.hwnd)).faded(w.opacity);
     let lenses = w.lenses.draw_list();
     let t0 = Instant::now();
     let (mut prepared, hash) = match w.presented.map(|p| p.hash) {
@@ -2091,6 +2096,32 @@ mod tests {
         }
         w.set_options(GlassOptions { radius_px: Some(12.0), shape: Some([8.0, 28.0, 340.0, 300.0]), dark: false, ..island });
         assert!(w.dirty && w.stale, "a theme change is a new backdrop pass even with a new shape");
+    }
+
+    /// A dock island that fades eases its opacity together with its shape: every step is one draw from the backdrop the window has,
+    /// drawn at the display's rate like a moving shape, and the opacity of the moment is the one the draw is given.
+    #[test]
+    fn an_opacity_change_is_one_draw_and_the_draw_takes_it() {
+        let island = GlassOptions { radius_px: Some(24.0), cut_corners: true, shape: Some([28.0, 28.0, 300.0, 48.0]), ..GlassOptions::window(true) };
+        assert_eq!(island.opacity, 1.0, "the glass as it always was");
+        let mut w = Win::new(1, island);
+        (w.dirty, w.stale, w.shape_changed) = (false, false, None);
+        for (i, o) in [0.9f32, 0.7, 0.5].into_iter().enumerate() {
+            w.set_options(GlassOptions { opacity: o, ..island });
+            assert!(w.dirty && !w.stale, "step {i}: no new backdrop");
+            assert!(w.shape_changed.is_some(), "step {i}: drawn at the display's rate");
+            assert_eq!(w.opacity, o);
+            assert_eq!(Look::regular(true, &LookParams::DEFAULT).faded(w.opacity).opacity, o);
+            (w.dirty, w.stale, w.shape_changed) = (false, false, None);
+        }
+        // the same again: nothing
+        w.set_options(GlassOptions { opacity: 0.5, ..island });
+        assert!(!w.dirty && w.shape_changed.is_none());
+        // what is not a number, or out of the range, is cut before it is kept
+        assert_eq!(GlassOptions { opacity: f32::NAN, ..island }.sanitized().opacity, 1.0);
+        assert_eq!(GlassOptions { opacity: -2.0, ..island }.sanitized().opacity, 0.0);
+        assert_eq!(GlassOptions { opacity: 7.0, ..island }.sanitized().opacity, 1.0);
+        assert_eq!(Look::regular(false, &LookParams::DEFAULT).faded(f32::NAN).opacity, 1.0);
     }
 
     /// While a shape changes the engine takes each new one at once (a short wait for a frame, and not paced by the display, which would

@@ -2016,7 +2016,6 @@
  "b2599e37": "Wys vorige gidse in die opdragpalet",
  "406f55f2": "Soos jy tik, word gidse waarheen jy vantevore gegaan het saam met die opdragte gelys. Ctrl+P soek altyd net vorige gidse.",
  "0b29da65": "Versteek die dock outomaties",
- "4ce6c2e0": "Die dock wag onder aan die skerm, verskyn wanneer die aanwyser die onderste rand bereik en verdwyn weer wanneer die aanwyser dit verlaat. Solank dit aan is, hou dit geen ruimte vir vensters oop nie.",
  "ef865654": "Effe agtergrond",
  "7a4a3b5f": "Die eilande word op 'n soliede, ondeursigtige vulling geteken in plaas van glas: ikone staan beter uit teen 'n druk agtergrond of vensters.",
  "d40ed9c8": "Oortjies so breed as hul name",
@@ -2839,5 +2838,13 @@
  "6530beb3": "Wys op Tuis",
  "e14d7a3b": "Voorstelle",
  "7e7497ff": "'n Eenreëlvoorstel onderaan die venster wanneer dit sou help: elk een keer, hoogstens een per dag",
- "19595131": "Skep kortpaaie hier"
+ "19595131": "Skep kortpaaie hier",
+ "bc385a38": "Kopieer naam",
+ "d1a430c4": "Wys die taal wanneer dit verander",
+ "b229d62f": "Wanneer die sleutelbordtaal verander (Win+Spasiebalk, Alt+Shift of enige ander manier), word die nuwe taal se kort naam vir 'n oomblik langs die tekswyser gewys, of langs die muiswyser wanneer die tekswyser nie gevind kan word nie.",
+ "371f6a77": "Stelselklanke",
+ "a6eabdbb": "Volumeknoppie maak die programmenger oop",
+ "b10b3ed5": "'n Klik op die Dock se volumeknoppie maak die beheersentrum oop met die programvolumes uitgevou: elke uitvoertoestel met sy eie vlak, en daaronder die programme wat op daardie toestel speel, elk met sy ikoon en sy eie vlak. Die muiswiel oor die knoppie verander steeds die stelselvolume. Slegs terwyl die rustyfiles-beheersentrum gebruik word.",
+ "125e8b42": "Profiele",
+ "4ce6c2e0": "Die dock wag onder aan die skerm, verskyn wanneer die aanwyser die onderste rand bereik en verdwyn weer wanneer die aanwyser dit verlaat. Solank dit aan is, hou dit geen ruimte vir vensters oop nie."
 }

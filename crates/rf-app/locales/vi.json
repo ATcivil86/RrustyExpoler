@@ -2016,7 +2016,6 @@
  "b2599e37": "Hiển thị thư mục đã mở trước đó trong bảng lệnh",
  "406f55f2": "Khi bạn gõ, các thư mục đã mở trước đó sẽ được liệt kê cùng với lệnh. Ctrl+P luôn chỉ tìm trong thư mục đã mở trước đó.",
  "0b29da65": "Tự động ẩn Dock",
- "4ce6c2e0": "Dock nằm dưới mép dưới màn hình, hiện ra khi con trỏ chạm mép dưới và ẩn đi khi con trỏ rời khỏi đó. Khi bật, Dock không chiếm chỗ cho cửa sổ.",
  "ef865654": "Nền đặc",
  "7a4a3b5f": "Các khối được vẽ trên nền đặc, đục thay vì kính: biểu tượng nổi bật hơn trên hình nền hoặc cửa sổ nhiều chi tiết.",
  "d40ed9c8": "Thẻ thẻ rộng theo tên",
@@ -2839,5 +2838,13 @@
  "6530beb3": "Hiển thị ở Trang chủ",
  "e14d7a3b": "Gợi ý",
  "7e7497ff": "Một gợi ý một dòng ở cuối cửa sổ khi nó có ích: mỗi gợi ý một lần, tối đa một gợi ý mỗi ngày",
- "19595131": "Tạo lối tắt tại đây"
+ "19595131": "Tạo lối tắt tại đây",
+ "bc385a38": "Sao chép tên",
+ "d1a430c4": "Hiện ngôn ngữ khi thay đổi",
+ "b229d62f": "Khi ngôn ngữ bàn phím thay đổi (Win+Space, Alt+Shift hoặc bất kỳ cách nào khác), tên viết tắt của ngôn ngữ mới hiện trong chốc lát cạnh con trỏ văn bản, hoặc cạnh con trỏ chuột khi không tìm thấy con trỏ văn bản.",
+ "371f6a77": "Âm thanh hệ thống",
+ "a6eabdbb": "Nút âm lượng mở bộ trộn âm lượng ứng dụng",
+ "b10b3ed5": "Nhấp vào nút âm lượng của Dock sẽ mở trung tâm điều khiển với âm lượng ứng dụng được mở rộng: mỗi thiết bị đầu ra có mức riêng, và bên dưới là các ứng dụng phát trên thiết bị đó, mỗi ứng dụng có biểu tượng và mức riêng. Con lăn chuột trên nút vẫn thay đổi âm lượng hệ thống. Chỉ khi đang dùng trung tâm điều khiển của rustyfiles.",
+ "125e8b42": "Hồ sơ",
+ "4ce6c2e0": "Dock nằm dưới mép dưới màn hình, hiện ra khi con trỏ chạm mép dưới và ẩn đi khi con trỏ rời khỏi đó. Khi bật, Dock không chiếm chỗ cho cửa sổ."
 }

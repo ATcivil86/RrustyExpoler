@@ -14,10 +14,12 @@ use rf_win::glass::{GlassOptions, GlassState, Shadow};
 use super::look::Palette;
 use super::tone::Tone;
 
-/// The clock of the islands' easing: milliseconds since the first look at it. One for the whole process, so the views and the host agree.
+/// The clock of the islands' easing: milliseconds since the first look at it, at the display's frame (`rf_win::dock::frame_clock`: the
+/// windows drawn for one refresh read the same moment, the next refresh one refresh later, whenever each is painted). One for the whole
+/// process, so the views and the host agree.
 pub fn now_ms() -> u64 {
     static START: LazyLock<Instant> = LazyLock::new(Instant::now);
-    START.elapsed().as_millis() as u64
+    rf_win::dock::frame_clock::ms_since(*START)
 }
 
 pub use crate::glass_watch::{Act, Machine, Phase};
@@ -28,11 +30,11 @@ pub fn radius_px(scale: f32) -> f32 {
 }
 
 /// The glass options of an island: its own radius, its own corners cut, its own rectangle inside the window (`shape`: x, y, w, h in
-/// device px from the window's top left corner) and, only when the dock's shadow is switched on (`layout::shadow_on`: the window
-/// region is expected to clip it away, see `rf_win::dock::hit`), the soft shadow around it. The window is bigger than the glass;
-/// everything outside the shape is transparent.
-pub fn options(dark: bool, scale: f32, shape: [f32; 4]) -> GlassOptions {
-    GlassOptions { dark, radius_px: Some(radius_px(scale)), cut_corners: true, shape: Some(shape), shadow: shadow_on().then_some(Shadow::SOFT) }
+/// device px from the window's top left corner), its opacity (1, but less while the island fades out or in) and, only when
+/// the dock's shadow is switched on (`layout::shadow_on`: the window region is expected to clip it away, see `rf_win::dock::hit`), the
+/// soft shadow around it. The window is bigger than the glass; everything outside the shape is transparent.
+pub fn options(dark: bool, scale: f32, shape: [f32; 4], opacity: f32) -> GlassOptions {
+    GlassOptions { dark, radius_px: Some(radius_px(scale)), cut_corners: true, shape: Some(shape), shadow: shadow_on().then_some(Shadow::SOFT), opacity }
 }
 
 fn shadow_on() -> bool {
@@ -64,6 +66,9 @@ pub struct IslandGlass {
     /// The dock's "solid background" (`look::plain`): no glass at all, the island paints its own opaque fill. Apart from `hidden`, which
     /// the magnification switches on and off.
     plain: bool,
+    /// How opaque the glass is: 1, but less while the island fades out or in. Kept like the shape: remembered while the glass is away,
+    /// sent with every change of the options.
+    opacity: f32,
 }
 
 /// Settings › Dock: the glass's tone follows what is behind it (`Settings::dock_adaptive_tone`, on by default). Set by the host when
@@ -80,7 +85,7 @@ fn adaptive() -> bool {
 
 impl IslandGlass {
     pub fn new() -> IslandGlass {
-        IslandGlass { hwnd: 0, machine: Machine::default(), tone: Tone::new(true), scale: 1.0, shape: NO_SHAPE, sent_dark: true, sent_radius: rf_win::dock::layout::DEFAULT_RADIUS, attached: false, hidden: false, plain: super::look::plain() }
+        IslandGlass { hwnd: 0, machine: Machine::default(), tone: Tone::new(true), scale: 1.0, shape: NO_SHAPE, sent_dark: true, sent_radius: rf_win::dock::layout::DEFAULT_RADIUS, attached: false, hidden: false, plain: super::look::plain(), opacity: 1.0 }
     }
 
     /// Puts the glass away (`true`) or back: the engine is told at once, and only when something differs. The remembered shape is
@@ -119,7 +124,7 @@ impl IslandGlass {
     /// tint (`poll_tone`, `sync`) and the shape (`set_shape`) change the SAME options value: every change of one is sent with the
     /// current value of the other, so neither can undo the other.
     fn engine_options(&self) -> GlassOptions {
-        options(self.sent_dark, self.scale, if self.hidden || self.plain { NO_SHAPE } else { self.shape })
+        options(self.sent_dark, self.scale, if self.hidden || self.plain { NO_SHAPE } else { self.shape }, self.opacity)
     }
 
     /// Where the glass is in the window (device px: x, y, w, h). Before the glass runs this is only remembered (it is what the glass
@@ -139,6 +144,24 @@ impl IslandGlass {
     /// Where the glass is in the window as last told (device px: x, y, w, h).
     pub fn shape(&self) -> [f32; 4] {
         self.shape
+    }
+
+    /// The opacity as last told.
+    pub fn opacity(&self) -> f32 {
+        self.opacity
+    }
+
+    /// [`IslandGlass::set_shape`] and the glass's opacity (0 to 1) at once, in ONE message to the engine when either is new and while the
+    /// glass runs: a frame of a motion that fades the island moves both, and two messages a frame for every island would be two draws.
+    pub fn set_frame(&mut self, shape: [f32; 4], opacity: f32) {
+        let opacity = opacity.clamp(0.0, 1.0);
+        if shape == self.shape && opacity == self.opacity {
+            return;
+        }
+        (self.shape, self.opacity) = (shape, opacity);
+        if self.attached && !self.hidden && !self.plain {
+            rf_win::glass::set_options(self.hwnd, self.engine_options());
+        }
     }
 
     /// True while the island has to paint its own fill.
@@ -219,7 +242,7 @@ impl IslandGlass {
             return;
         }
         let dark = self.tone.glass_dark();
-        if rf_win::glass::attach_with(self.hwnd, options(dark, self.scale, if self.hidden { NO_SHAPE } else { self.shape })) {
+        if rf_win::glass::attach_with(self.hwnd, options(dark, self.scale, if self.hidden { NO_SHAPE } else { self.shape }, self.opacity)) {
             self.sent_dark = dark;
             self.sent_radius = rf_win::dock::layout::radius();
             self.attached = true;
@@ -302,11 +325,12 @@ mod tests {
 
     #[test]
     fn an_island_uses_its_own_radius_and_cuts_its_own_corners() {
-        let o = options(true, 1.5, [10.0, 10.0, 300.0, 72.0]);
+        let o = options(true, 1.5, [10.0, 10.0, 300.0, 72.0], 1.0);
         assert!(o.dark);
+        assert_eq!(o.opacity, 1.0, "an island's glass is whole unless it fades");
         assert_eq!(o.radius_px, Some(36.0));
         assert!(o.cut_corners);
-        assert!(!options(false, 1.0, NO_SHAPE).dark);
+        assert!(!options(false, 1.0, NO_SHAPE, 1.0).dark);
         // its own rectangle inside the window and the dock's shadow: the window is bigger than the glass
         assert_eq!(o.shape, Some([10.0, 10.0, 300.0, 72.0]));
         assert_eq!(o.shadow, shadow_on().then_some(Shadow::SOFT), "no shadow unless the experiment is on (the region would clip it)");
@@ -394,6 +418,37 @@ mod tests {
         g.sent_dark = false;
         let o = g.engine_options();
         assert!(!o.dark && o.shape == Some(NO_SHAPE));
+    }
+
+    /// The opacity of an island that fades is part of the same options as the shape and the tint: none of them undoes another, and a
+    /// glass that is put away keeps the opacity it was told meanwhile for when it comes back.
+    #[test]
+    fn the_opacity_travels_with_the_shape_and_the_tint() {
+        let mut g = IslandGlass::new();
+        assert_eq!(g.engine_options().opacity, 1.0);
+        g.set_shape([12.0, 28.0, 330.0, 48.0]);
+        g.set_frame(g.shape(), 0.5);
+        let o = g.engine_options();
+        assert_eq!((o.opacity, o.shape), (0.5, Some([12.0, 28.0, 330.0, 48.0])));
+        g.set_shape([20.0, 40.0, 80.0, 12.0]);
+        assert_eq!(g.engine_options().opacity, 0.5, "a new shape keeps the opacity");
+        g.sent_dark = false;
+        assert_eq!(g.engine_options().opacity, 0.5, "and a new tint");
+        g.set_hidden(true);
+        g.set_frame(g.shape(), 0.75);
+        g.set_hidden(false);
+        assert_eq!(g.engine_options().opacity, 0.75);
+        // out of the range: cut
+        g.set_frame(g.shape(), 3.0);
+        assert_eq!(g.opacity(), 1.0);
+        g.set_frame(g.shape(), -1.0);
+        assert_eq!(g.opacity(), 0.0);
+        // both at once, as a frame of a fading motion sends them: one value, the same as the two calls make
+        g.set_frame([1.0, 2.0, 30.0, 4.0], 0.6);
+        let o = g.engine_options();
+        assert_eq!((o.shape, o.opacity), (Some([1.0, 2.0, 30.0, 4.0]), 0.6));
+        g.set_frame([1.0, 2.0, 30.0, 4.0], 9.0);
+        assert_eq!(g.opacity(), 1.0);
     }
 
     #[test]

@@ -348,8 +348,9 @@ pub struct Host {
 impl Global for Host {}
 
 impl Host {
+    /// The host's clock, at the display's frame (`rf_win::dock::frame_clock`).
     fn now_ms(&self) -> u64 {
-        self.started.elapsed().as_millis() as u64
+        rf_win::dock::frame_clock::ms_since(self.started)
     }
 
     fn dock(&self, mon: MonId) -> Option<&Dock> {
@@ -1488,7 +1489,7 @@ fn sync_autohide(cx: &mut App) {
 }
 
 /// What auto-hide does with one dock: `Some(true)` puts it away, `Some(false)` brings it up, `None` leaves it as it is. `at_edge`: the
-/// pointer touches its monitor's bottom edge; `near`: the pointer is over the dock's band; `kept`: a panel, the app menu or a preview of
+/// pointer touches its monitor's bottom edge; `near`: the pointer is over the dock's band; `kept`: a panel, a menu or a hover preview of
 /// this dock is open; `covered`: a window lies where the dock stands (always true unless the dock hides only for windows,
 /// `Settings::dock_autohide_windows`: then it stays up while nothing covers it and comes back when the last window there goes);
 /// `away_since`: since when the pointer has been away from it.
@@ -1636,7 +1637,8 @@ fn autohide_step(cx: &mut App) -> bool {
     }
     let Some((x, y)) = cursor_px() else { return true };
     let active = host.active_dock().id;
-    let busy = super::panel::is_open(cx) || super::app_menu::is_open(cx) || super::island_menu::is_open(cx);
+    // (a hover preview too: the pointer goes up into it, away from the band, and the dock under it must not go meanwhile)
+    let busy = super::panel::is_open(cx) || super::app_menu::is_open(cx) || super::island_menu::is_open(cx) || super::hover_preview::is_shown(cx);
     let for_windows = cx.try_global::<Settings>().is_some_and(|s| s.dock_autohide_windows);
     let after = cx.try_global::<Settings>().map_or(AUTOHIDE_AFTER, |s| Duration::from_millis(u64::from(s.dock_autohide_delay) * 100));
     let looks: Vec<(MonId, rf_win::dock::layout::Rect, i32, bool)> = host
@@ -1953,6 +1955,8 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
     }
     // the thin dock follows its switch (see thin.rs)
     super::thin::on_settings(cx);
+    // the language at the caret follows its switch (see lang_hint.rs)
+    super::lang_hint::on_settings(cx);
     cx.refresh_windows();
     // (the taskbar's hide may just have been switched: the slow watch would see it too)
     super::corners::refresh(cx);
@@ -2049,6 +2053,7 @@ pub fn shutdown(cx: &mut App) {
     // the desktop cover goes next: its windows close and Explorer's desktop is simply visible again
     crate::shell::cover::stop(cx);
     super::thin::shutdown(cx);
+    super::lang_hint::shutdown(cx);
     super::panel::shutdown(cx);
     rf_win::dock::system::watch_all_monitors(false);
     host.secondary_watch = None;
@@ -2246,6 +2251,8 @@ pub fn run(messages: Option<UnboundedReceiver<String>>, cx: &mut App) {
     super::bin_feed::start(cx);
     // the thin dock (the setting's switch; nothing runs when it is off)
     super::thin::start(cx);
+    // the input language at the caret when it is switched (the setting's switch; nothing runs when it is off)
+    super::lang_hint::start(cx);
     // The other programs' tray icons (nothing at all without a tray source: see tray_source.rs). After the setup job above has been queued:
     // the strip asks for a wider right island at once, and that placement must come after the first one, which was worked out for the
     // island without a strip and would otherwise be the last word.

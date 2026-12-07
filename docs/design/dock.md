@@ -74,7 +74,7 @@ dock reads its settings file, which the main app announces when the choice chang
   and the room follow), the Start button's logo and plate, the search field and its text and icon, the weather, the network and volume
   symbols, the clock's two lines and its block, the bell and its dot, the tray strip (cells, chevron, separator, the room it may take),
   the band the dock reserves when it reserves space (`reserved_thickness`), and the distance a pop-up above an icon keeps from the glass
-  (the growth of the icons is a unit length: `preview::icon_gap`).
+  (the growth of the icons is a unit length: `preview::icon_gap` for the menus, `preview::preview_gap` for the hover preview).
 * WHAT DOES NOT: the panels' contents (Start, search, control centre, calendar, notifications, the tray's overflow panel, the app menu,
   the preview's cards) are windows of their own and keep the monitor's scale; they follow the dock by where they are anchored, which is
   the island's glass rectangle the layout gives, so they open above the bigger or smaller islands without a change of their own. The

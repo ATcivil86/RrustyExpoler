@@ -38,6 +38,7 @@ cbuffer CB : register(b0)
                     // zw: extra shift of the outline only (test placement)
     float4 uOpt;    // x: 1 = the corners are not cut out here (the whole rectangle is covered; a window's corners are cut by the system)
                     // y: share of the frost left at the very edge (it grows to the whole frost across the rim): less frost, more visible bending
+                    // z: opacity of the whole picture, 0 to 1 (glass, shadow and lenses; premultiplied, so every channel is multiplied)
     float4 uLensA;  // x: number of lenses (0: the lens loop does not run)  y: frost sigma CSS px  z: zoom  w: thickness (share of the rim width)
     float4 uLensB;  // x: rim width max CSS px  y: rim width as a share of the lens's short side  z: brightness  w: highlight line gain
     float4 uLensC;  // x: dark line gain  y: shadow opacity (0 = none)  z: shadow offset y CSS px  w: shadow blur CSS px
@@ -438,5 +439,6 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
             o = ApplyLens(i, o, pos.xy);
     }
     if (uExt.x > 0.5 && (any(isnan(o)) || any(isinf(o)))) return float4(1, 0, 1, 1);
-    return o;
+    // the window's own opacity (a dock island that fades out and in): the colour is premultiplied, so all four channels
+    return o * uOpt.z;
 }

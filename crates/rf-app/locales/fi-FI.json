@@ -2016,7 +2016,6 @@
  "b2599e37": "Näytä aiemmin avatut kansiot komentopaletissa",
  "406f55f2": "Kirjoittaessasi luetellaan komentojen ohella kansiot, joihin olet aiemmin mennyt. Ctrl+P hakee aina vain aiemmin avattuja kansioita.",
  "0b29da65": "Piilota Dock automaattisesti",
- "4ce6c2e0": "Dock odottaa näytön alareunan alapuolella, nousee näkyviin, kun osoitin saavuttaa alareunan, ja piiloutuu uudelleen, kun osoitin poistuu siitä. Kun asetus on päällä, Dock ei varaa tilaa ikkunoille.",
  "ef865654": "Yhtenäinen tausta",
  "7a4a3b5f": "Saarekkeet piirretään läpinäkymättömällä yhtenäisellä täytöllä lasin sijaan: kuvakkeet erottuvat paremmin vilkkaan taustakuvan tai ikkunoiden päällä.",
  "d40ed9c8": "Välilehdet nimensä levyisinä",
@@ -2839,5 +2838,13 @@
  "6530beb3": "Näytä alussa",
  "e14d7a3b": "Ehdotukset",
  "7e7497ff": "Yhden rivin ehdotus ikkunan alareunassa, kun siitä on apua: kerran kutakin, enintään yksi päivässä",
- "19595131": "Luo pikakuvakkeet tähän"
+ "19595131": "Luo pikakuvakkeet tähän",
+ "bc385a38": "Kopioi nimi",
+ "d1a430c4": "Näytä kieli, kun se vaihtuu",
+ "b229d62f": "Kun näppäimistön kieli vaihtuu (Win+Välilyönti, Alt+Shift tai millä tahansa muulla tavalla), uuden kielen lyhenne näkyy hetken tekstikohdistimen vieressä tai hiiren osoittimen vieressä, jos kohdistinta ei löydy.",
+ "371f6a77": "Järjestelmän äänet",
+ "a6eabdbb": "Äänenvoimakkuuspainike avaa sovellusten mikserin",
+ "b10b3ed5": "Napsautus Dockin äänenvoimakkuuspainikkeeseen avaa ohjauskeskuksen sovellusten äänenvoimakkuudet näkyvissä: jokainen toistolaite omalla tasollaan ja sen alla sovellukset, jotka toistavat ääntä kyseisellä laitteella, kukin kuvakkeineen ja omalla tasollaan. Hiiren rulla painikkeen päällä muuttaa edelleen järjestelmän äänenvoimakkuutta. Vain kun rustyfilesin ohjauskeskus on käytössä.",
+ "125e8b42": "Profiilit",
+ "4ce6c2e0": "Dock odottaa näytön alareunan alapuolella, nousee näkyviin, kun osoitin saavuttaa alareunan, ja piiloutuu uudelleen, kun osoitin poistuu siitä. Kun asetus on päällä, Dock ei varaa tilaa ikkunoille."
 }

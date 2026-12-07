@@ -2016,7 +2016,6 @@
  "b2599e37": "Tampilkan folder sebelumnya di palet perintah",
  "406f55f2": "Saat Anda mengetik, folder yang pernah Anda kunjungi ditampilkan bersama perintah. Ctrl+P selalu hanya mencari folder sebelumnya.",
  "0b29da65": "Sembunyikan dok secara otomatis",
- "4ce6c2e0": "Dok menunggu di bawah tepi bawah layar, muncul saat penunjuk mencapai tepi bawah dan menghilang lagi saat penunjuk meninggalkannya. Saat aktif, dok tidak menyisakan ruang untuk jendela.",
  "ef865654": "Latar belakang solid",
  "7a4a3b5f": "Pulau digambar dengan isian solid dan buram, bukan kaca: ikon lebih mudah terlihat di atas wallpaper atau jendela yang ramai.",
  "d40ed9c8": "Tab selebar namanya",
@@ -2839,5 +2838,13 @@
  "6530beb3": "Tampilkan di Beranda",
  "e14d7a3b": "Saran",
  "7e7497ff": "Saran satu baris di bagian bawah jendela saat dapat membantu: masing-masing sekali, paling banyak satu sehari",
- "19595131": "Buat pintasan di sini"
+ "19595131": "Buat pintasan di sini",
+ "bc385a38": "Salin nama",
+ "d1a430c4": "Tampilkan bahasa saat berubah",
+ "b229d62f": "Saat bahasa keyboard berubah (Win+Spasi, Alt+Shift, atau cara lain), nama singkat bahasa baru muncul sesaat di samping kursor teks, atau di samping penunjuk mouse jika kursor tidak dapat ditemukan.",
+ "371f6a77": "Suara sistem",
+ "a6eabdbb": "Tombol volume membuka mixer aplikasi",
+ "b10b3ed5": "Mengeklik tombol volume di Dock akan membuka pusat kontrol dengan volume aplikasi terbuka: setiap perangkat keluaran dengan levelnya sendiri, dan di bawahnya aplikasi yang memutar suara di perangkat itu, masing-masing dengan ikon dan levelnya sendiri. Roda mouse di atas tombol tetap mengubah volume sistem. Hanya saat pusat kontrol rustyfiles digunakan.",
+ "125e8b42": "Profil",
+ "4ce6c2e0": "Dok menunggu di bawah tepi bawah layar, muncul saat penunjuk mencapai tepi bawah dan menghilang lagi saat penunjuk meninggalkannya. Saat aktif, dok tidak menyisakan ruang untuk jendela."
 }

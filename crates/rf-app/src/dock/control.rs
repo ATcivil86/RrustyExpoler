@@ -134,6 +134,8 @@ pub struct Keys {
     /// reads both from the file when it opens a panel, so a switch in Settings must reach it.
     pub own_start: bool,
     pub own_control_centre: bool,
+    /// A click on the volume symbol opens the control centre with its mixer open: read from the settings at the click.
+    pub volume_mixer: bool,
     /// The clock opens our own calendar and the bell our own notification panel (else Win+N): read from the file when they open.
     pub own_calendar: bool,
     pub own_notifications: bool,
@@ -178,6 +180,10 @@ pub struct Keys {
     pub corner_radius: u8,
     /// The previews' size: read when a preview opens.
     pub preview_size: u8,
+    /// The previews' gap over the dock: read when a preview opens.
+    pub preview_near: bool,
+    /// The clock the dock's motions are drawn on (`rf_win::dock::frame_clock`).
+    pub frame_clock: bool,
 }
 
 impl Keys {
@@ -192,6 +198,7 @@ impl Keys {
             animations: s.animations,
             own_start: s.dock_own_start,
             own_control_centre: s.dock_own_control_centre,
+            volume_mixer: s.dock_volume_mixer,
             own_calendar: s.dock_own_calendar,
             own_notifications: s.dock_own_notifications,
             status: [s.dock_status_order.clone(), s.dock_status_hidden.clone()],
@@ -215,6 +222,8 @@ impl Keys {
             shell: super::parts::run_flags(s),
             corner_radius: s.dock_corner_radius,
             preview_size: s.dock_preview_size,
+            preview_near: s.dock_preview_near,
+            frame_clock: s.dock_frame_clock,
         }
     }
 }
@@ -453,7 +462,7 @@ mod tests {
     }
 
     fn keys(reserve: bool, city: &str) -> Keys {
-        Keys { reserve, position: crate::settings::DockPosition::Bottom, city: city.into(), weather_location: false, look: [52, 50, 67, 62], magnify: crate::settings::DockMagnify::Full, animations: crate::settings::AnimPref::System, own_start: true, own_control_centre: true, own_calendar: true, own_notifications: true, status: Default::default(), side_tall: false, tray_compact: false, tray_two_rows: false, show_desktop: false, clock_seconds: false, battery_level: false, labels: false, pins_left: false, hover_previews: true, app_menu: true, thin_when_maximized: true, start_recommended: true, start_grow: true, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, middle_shape: (false, false, String::new()), shell: [false; 5], corner_radius: 24, preview_size: 100 }
+        Keys { reserve, position: crate::settings::DockPosition::Bottom, city: city.into(), weather_location: false, look: [52, 50, 67, 62], magnify: crate::settings::DockMagnify::Full, animations: crate::settings::AnimPref::System, own_start: true, own_control_centre: true, volume_mixer: false, own_calendar: true, own_notifications: true, status: Default::default(), side_tall: false, tray_compact: false, tray_two_rows: false, show_desktop: false, clock_seconds: false, battery_level: false, labels: false, pins_left: false, hover_previews: true, app_menu: true, thin_when_maximized: true, start_recommended: true, start_grow: true, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, middle_shape: (false, false, String::new()), shell: [false; 5], corner_radius: 24, preview_size: 100, preview_near: false, frame_clock: false }
     }
 
     #[test]
@@ -483,6 +492,7 @@ mod tests {
             Settings { animations: crate::settings::AnimPref::Off, ..base.clone() },
             Settings { dock_own_start: false, ..base.clone() },
             Settings { dock_own_control_centre: false, ..base.clone() },
+            Settings { dock_volume_mixer: true, ..base.clone() },
             Settings { dock_own_calendar: false, ..base.clone() },
             Settings { dock_own_notifications: false, ..base.clone() },
             Settings { dock_hover_previews: false, ..base.clone() },

@@ -2016,7 +2016,6 @@
  "b2599e37": "Rādīt iepriekš atvērtās mapes komandu paletē",
  "406f55f2": "Rakstot, kopā ar komandām tiek rādītas mapes, uz kurām jau esat bijis. Ctrl+P vienmēr meklē tikai iepriekš atvērtās mapes.",
  "0b29da65": "Automātiski slēpt Dock",
- "4ce6c2e0": "Dock paliek zem ekrāna apakšmalas, parādās, kad kursors sasniedz apakšējo malu, un pazūd, kad kursors to atstāj. Kad ieslēgts, logiem vieta netiek rezervēta.",
  "ef865654": "Vienkrāsains fons",
  "7a4a3b5f": "Salas tiek zīmētas uz vienkrāsaina, necaurspīdīga fona, nevis stikla: ikonas labāk izceļas uz raibas tapetes vai logiem.",
  "d40ed9c8": "Cilnes tikpat platas, cik to nosaukumi",
@@ -2839,5 +2838,13 @@
  "6530beb3": "Rādīt sākumlapā",
  "e14d7a3b": "Ieteikumi",
  "7e7497ff": "Viena rindiņa ar ieteikumu loga apakšā, kad tas noderētu: katrs vienu reizi, ne vairāk kā viens dienā",
- "19595131": "Izveidot īsceļus šeit"
+ "19595131": "Izveidot īsceļus šeit",
+ "bc385a38": "Kopēt nosaukumu",
+ "d1a430c4": "Rādīt valodu, kad tā mainās",
+ "b229d62f": "Kad mainās tastatūras valoda (Win+Atstarpe, Alt+Shift vai jebkādā citā veidā), jaunās valodas īsais nosaukums uz brīdi parādās blakus teksta kursoram vai blakus peles rādītājam, ja kursoru nevar atrast.",
+ "371f6a77": "Sistēmas skaņas",
+ "a6eabdbb": "Skaļuma poga atver lietotņu mikseri",
+ "b10b3ed5": "Noklikšķinot uz Dock skaļuma pogas, tiek atvērts vadības centrs ar izvērstu lietotņu skaļumu: katra izvades ierīce ar savu līmeni, un zem tās lietotnes, kas atskaņo šajā ierīcē, katra ar savu ikonu un savu līmeni. Peles ritenītis virs pogas joprojām maina sistēmas skaļumu. Tikai tad, kad tiek izmantots rustyfiles vadības centrs.",
+ "125e8b42": "Profili",
+ "4ce6c2e0": "Dock paliek zem ekrāna apakšmalas, parādās, kad kursors sasniedz apakšējo malu, un pazūd, kad kursors to atstāj. Kad ieslēgts, logiem vieta netiek rezervēta."
 }

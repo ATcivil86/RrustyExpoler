@@ -130,7 +130,7 @@ impl LeftIsland {
     }
 
     fn now_ms(&self) -> u64 {
-        self.t0.elapsed().as_millis() as u64
+        rf_win::dock::frame_clock::ms_since(self.t0)
     }
 
     /// Where the pointer is now relative to the logo (told by the probe in `render` on every mouse move and when the pointer leaves

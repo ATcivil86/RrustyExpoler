@@ -2016,7 +2016,6 @@
  "b2599e37": "Mostrar carpetas anteriores en la paleta de comandos",
  "406f55f2": "Al escribir, se muestran junto a los comandos las carpetas que visitaste antes. Ctrl+P busca siempre solo en carpetas anteriores.",
  "0b29da65": "Ocultar el Dock automáticamente",
- "4ce6c2e0": "El Dock permanece debajo del borde inferior de la pantalla, aparece al llegar el puntero al borde inferior y se oculta de nuevo al salir de él. Mientras esté activado, no reserva espacio para las ventanas.",
  "ef865654": "Fondo sólido",
  "7a4a3b5f": "Las islas se dibujan con un relleno sólido y opaco en lugar de vidrio: los iconos destacan mejor sobre un fondo de escritorio o ventanas recargados.",
  "d40ed9c8": "Pestañas tan anchas como sus nombres",
@@ -2839,5 +2838,13 @@
  "6530beb3": "Mostrar en Inicio",
  "e14d7a3b": "Sugerencias",
  "7e7497ff": "Una sugerencia de una línea al pie de la ventana cuando pueda ayudar: cada una una sola vez, como máximo una al día",
- "19595131": "Crear accesos directos aquí"
+ "19595131": "Crear accesos directos aquí",
+ "bc385a38": "Copiar nombre",
+ "d1a430c4": "Mostrar el idioma cuando cambie",
+ "b229d62f": "Cuando cambia el idioma del teclado (Win+Barra espaciadora, Alt+Shift o de cualquier otra forma), el nombre corto del nuevo idioma aparece un momento junto al cursor de texto, o junto al puntero del ratón cuando no se encuentra el cursor.",
+ "371f6a77": "Sonidos del sistema",
+ "a6eabdbb": "El botón de volumen abre el mezclador de aplicaciones",
+ "b10b3ed5": "Un clic en el botón de volumen del Dock abre el centro de control con el volumen de las aplicaciones desplegado: cada dispositivo de salida con su propio nivel y, debajo, las aplicaciones que suenan en ese dispositivo, cada una con su icono y su propio nivel. La rueda del ratón sobre el botón sigue cambiando el volumen del sistema. Solo mientras se usa el centro de control de rustyfiles.",
+ "125e8b42": "Perfiles",
+ "4ce6c2e0": "El Dock permanece debajo del borde inferior de la pantalla, aparece al llegar el puntero al borde inferior y se oculta de nuevo al salir de él. Mientras esté activado, no reserva espacio para las ventanas."
 }

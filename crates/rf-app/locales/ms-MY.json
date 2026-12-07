@@ -2016,7 +2016,6 @@
  "b2599e37": "Tunjukkan folder terdahulu dalam palet arahan",
  "406f55f2": "Semasa anda menaip, folder yang pernah dilawati disenaraikan bersama arahan. Ctrl+P sentiasa hanya mencari folder terdahulu.",
  "0b29da65": "Sembunyikan dok secara automatik",
- "4ce6c2e0": "Dok menunggu di bawah tepi bawah skrin, muncul apabila penunjuk sampai ke tepi bawah dan hilang semula apabila penunjuk meninggalkannya. Semasa dihidupkan, dok tidak menyimpan ruang untuk tetingkap.",
  "ef865654": "Latar belakang pepejal",
  "7a4a3b5f": "Pulau dilukis dengan isian pepejal yang legap dan bukannya kaca: ikon lebih jelas kelihatan di atas kertas dinding atau tetingkap yang sibuk.",
  "d40ed9c8": "Tab selebar namanya",
@@ -2839,5 +2838,13 @@
  "6530beb3": "Tunjuk di Laman Utama",
  "e14d7a3b": "Cadangan",
  "7e7497ff": "Cadangan satu baris di bahagian bawah tetingkap apabila ia membantu: setiap satu sekali, paling banyak satu sehari",
- "19595131": "Cipta pintasan di sini"
+ "19595131": "Cipta pintasan di sini",
+ "bc385a38": "Salin nama",
+ "d1a430c4": "Tunjukkan bahasa apabila ia bertukar",
+ "b229d62f": "Apabila bahasa papan kekunci bertukar (Win+Ruang, Alt+Shift atau apa-apa cara lain), nama pendek bahasa baharu dipaparkan seketika di sebelah kursor teks, atau di sebelah penuding tetikus apabila kursor tidak dapat ditemui.",
+ "371f6a77": "Bunyi sistem",
+ "a6eabdbb": "Butang kelantangan membuka pengadun apl",
+ "b10b3ed5": "Klik pada butang kelantangan Dock membuka pusat kawalan dengan kelantangan apl dikembangkan: setiap peranti output dengan arasnya sendiri, dan di bawahnya apl yang memainkan bunyi pada peranti itu, masing-masing dengan ikon dan arasnya sendiri. Roda tetikus di atas butang masih menukar kelantangan sistem. Hanya semasa pusat kawalan rustyfiles digunakan.",
+ "125e8b42": "Profil",
+ "4ce6c2e0": "Dok menunggu di bawah tepi bawah skrin, muncul apabila penunjuk sampai ke tepi bawah dan hilang semula apabila penunjuk meninggalkannya. Semasa dihidupkan, dok tidak menyimpan ruang untuk tetingkap."
 }

@@ -2519,11 +2519,9 @@ impl ScView {
     fn new(ops: Entity<Ops>, explorer_style: bool, liquid: bool, dark: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let subs = vec![
             cx.observe(&ops, |_, _, cx| cx.notify()),
-            // clicking anywhere else closes it, like a Windows 11 flyout
-            cx.observe_window_activation(window, |this: &mut Self, window, cx| {
-                if window.is_window_active() {
-                    return;
-                }
+            // clicking anywhere else closes it, like a Windows 11 flyout (not while a screenshot is being taken: see
+            // `fluent_menu::observe_lost`)
+            crate::fluent_menu::observe_lost(window, cx, |this: &mut Self, _, cx| {
                 let ops = this.ops.clone();
                 cx.defer(move |cx| {
                     ops.update(cx, |o, cx| {

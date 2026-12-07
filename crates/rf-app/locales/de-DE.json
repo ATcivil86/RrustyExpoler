@@ -2016,7 +2016,6 @@
  "b2599e37": "Frühere Ordner in der Befehlspalette anzeigen",
  "406f55f2": "Während der Eingabe werden Ordner, die Sie zuvor besucht haben, zusammen mit den Befehlen aufgelistet. Strg+P durchsucht immer nur frühere Ordner.",
  "0b29da65": "Dock automatisch ausblenden",
- "4ce6c2e0": "Das Dock wartet unterhalb des unteren Bildschirmrands, erscheint, wenn der Zeiger den unteren Rand erreicht, und verschwindet wieder, wenn der Zeiger ihn verlässt. Ist die Option aktiv, wird für Fenster kein Platz reserviert.",
  "ef865654": "Einfarbiger Hintergrund",
  "7a4a3b5f": "Die Inseln werden mit einer deckenden Füllung statt mit Glas gezeichnet: Symbole heben sich über einem unruhigen Hintergrundbild oder über Fenstern besser ab.",
  "d40ed9c8": "Registerkarten so breit wie ihre Namen",
@@ -2839,5 +2838,13 @@
  "6530beb3": "Auf der Startseite zeigen",
  "e14d7a3b": "Vorschläge",
  "7e7497ff": "Ein einzeiliger Vorschlag am Fensterende, wenn er helfen würde: je einmal, höchstens einer pro Tag",
- "19595131": "Verknüpfungen hier erstellen"
+ "19595131": "Verknüpfungen hier erstellen",
+ "bc385a38": "Namen kopieren",
+ "d1a430c4": "Sprache beim Wechsel anzeigen",
+ "b229d62f": "Wenn sich die Tastatursprache ändert (Win+Leertaste, Alt+Shift oder auf andere Weise), wird das Kürzel der neuen Sprache kurz neben dem Textcursor angezeigt oder neben dem Mauszeiger, wenn der Textcursor nicht gefunden werden kann.",
+ "371f6a77": "Systemsounds",
+ "a6eabdbb": "Lautstärke-Schaltfläche öffnet den App-Mixer",
+ "b10b3ed5": "Ein Klick auf die Lautstärke-Schaltfläche des Docks öffnet das Kontrollzentrum mit aufgeklappter App-Lautstärke: jedes Ausgabegerät mit eigenem Pegel und darunter die Apps, die auf diesem Gerät wiedergeben, jede mit ihrem Symbol und eigenem Pegel. Das Mausrad über der Schaltfläche ändert weiterhin die Systemlautstärke. Nur solange das rustyfiles-Kontrollzentrum verwendet wird.",
+ "125e8b42": "Profile",
+ "4ce6c2e0": "Das Dock wartet unterhalb des unteren Bildschirmrands, erscheint, wenn der Zeiger den unteren Rand erreicht, und verschwindet wieder, wenn der Zeiger ihn verlässt. Ist die Option aktiv, wird für Fenster kein Platz reserviert."
 }

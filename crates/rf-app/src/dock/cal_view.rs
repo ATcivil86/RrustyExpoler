@@ -176,7 +176,7 @@ impl CalView {
     pub fn on_open(&mut self, _dark: bool, _window: &mut Window, cx: &mut Context<Self>) {
         self.shown = true;
         self.closing = false;
-        self.anim = Some((Instant::now(), true));
+        self.anim = Some((rf_win::dock::frame_clock::now(), true));
         self.model = CalModel::new(calendar::today());
         self.first_dow = calendar::first_day_of_week();
         self.pattern = calendar::long_time_pattern();
@@ -212,7 +212,7 @@ impl CalView {
 
     pub fn on_close(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.closing = true;
-        self.anim = Some((Instant::now(), false));
+        self.anim = Some((rf_win::dock::frame_clock::now(), false));
         cx.notify();
     }
 
@@ -487,7 +487,7 @@ impl Render for CalView {
         let fill = glass_watch::dock_panel_fill(look.dark, grown.map_or_else(|| self.popup.as_ref().is_none_or(|g| g.fallback()), |g| g.plain));
         let frame = match (self.anim, grown) {
             (_, Some(_)) | (None, None) => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
-            (Some((t, opening)), None) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),
+            (Some((t, opening)), None) => geo::frame(rf_win::dock::frame_clock::ms_since(t) as u32, opening, crate::settings::animations()),
         };
         if !frame.done || grown.is_some_and(|g| g.moving) {
             window.request_animation_frame();

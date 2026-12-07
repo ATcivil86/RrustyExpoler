@@ -8,10 +8,14 @@
 //!
 //! Both BLOCK (the disk, the shell, COM): the menu calls them from a worker thread, and never waits for [`sections`]: the menu is open
 //! with its fixed part before the sections are asked for, and they appear when they arrive.
+//!
+//! A Chromium browser's other profiles are one more section, after the jump list ([`profiles`]): its entries are links to the browser
+//! with `--profile-directory`, run by [`run`] like a task.
 
 use std::path::PathBuf;
 
-use rf_win::dock::{DockApp, IconSource};
+use rf_win::dock::browser_profiles::MenuProfile;
+use rf_win::dock::{DockApp, IconSource, Launch};
 use rf_win::jumplists::{AppKey, JumpItem, JumpTarget, Which};
 
 use crate::t;
@@ -105,6 +109,25 @@ pub fn sections(app: &JumpApp) -> Vec<Section> {
     out
 }
 
+/// The other profiles of a Chromium browser (Chrome, Edge, Brave ...) as a section of their own: choosing one starts the browser in
+/// that profile. `launch` is how the dock starts the app (a profile's button names its profile there). `None` for any other app and
+/// for a browser with a single profile. Blocks (the disk; the shell for a pinned shortcut): a worker thread only.
+pub fn profiles(app: &JumpApp, launch: Option<&Launch>) -> Option<Section> {
+    profile_section(rf_win::dock::browser_profiles::for_menu(&app.key, app.exe.as_deref(), launch))
+}
+
+/// [`profiles`] over already-read profiles (pure).
+fn profile_section(found: Vec<MenuProfile>) -> Option<Section> {
+    let entries: Vec<Entry> = found
+        .into_iter()
+        .filter_map(|p| {
+            let action = encode(&JumpTarget::Link { program: p.program, arguments: p.args, working_dir: None, aumid: None })?;
+            Some(Entry { title: p.name, icon: Some(p.icon), action })
+        })
+        .collect();
+    (!entries.is_empty()).then(|| Section { title: Some(t!("Profiller").to_string()), entries })
+}
+
 /// The most entries of one part of a jump list (Windows shows ten recent items by default).
 const PER_PART: usize = 10;
 
@@ -155,7 +178,6 @@ pub fn run(_app: &JumpApp, action: &Action) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rf_win::dock::Launch;
 
     fn app(key: &str, launch: Option<Launch>, icon: IconSource) -> DockApp {
         DockApp { key: key.into(), name: "x".into(), pinned: true, launch, icon, windows: vec![], active: false }
@@ -253,5 +275,29 @@ mod tests {
         assert_eq!(decode(&Action(["link", "a.exe"].join(&sep))), None);
         assert_eq!(decode(&Action(["file", ""].join(&sep))), None);
         assert_eq!(decode(&Action(["run", "a.exe"].join(&sep))), None);
+    }
+
+    #[test]
+    fn a_browsers_other_profiles_are_a_section_whose_lines_start_it_in_that_profile() {
+        let chrome = PathBuf::from(r"C:\Program Files\Google\Chrome\Application\chrome.exe");
+        let ico = PathBuf::from(r"C:\L\Google\Chrome\User Data\Profile 4\Google Profile.ico");
+        let found = vec![
+            MenuProfile { name: "Work".into(), icon: IconSource::Resource { file: ico.clone(), index: 0 }, program: chrome.clone(), args: r#"--profile-directory="Profile 4""#.into() },
+            MenuProfile { name: "Home".into(), icon: IconSource::File(chrome.clone()), program: chrome.clone(), args: r#"--profile-directory="Default""#.into() },
+        ];
+        let s = profile_section(found).unwrap();
+        assert_eq!(s.title.as_deref(), Some("Profiller"));
+        assert_eq!(s.entries.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["Work", "Home"]);
+        assert_eq!(s.entries[0].icon, Some(IconSource::Resource { file: ico, index: 0 }));
+        // the line runs as a task does: the program with the profile's argument, through the dock's own launcher
+        let item = JumpItem { title: String::new(), icon: None, target: decode(&s.entries[0].action).unwrap() };
+        assert_eq!(rf_win::jumplists::launch_for(&item), Some(Launch::Exe { path: chrome, args: r#"--profile-directory="Profile 4""#.into() }));
+    }
+
+    #[test]
+    fn an_app_that_is_no_browser_with_profiles_has_no_profiles_section() {
+        assert_eq!(profile_section(Vec::new()), None);
+        let a = JumpApp { key: r"c:\windows\notepad.exe".into(), name: "x".into(), pinned: false, aumid: None, exe: Some(PathBuf::from(r"C:\Windows\notepad.exe")) };
+        assert_eq!(profiles(&a, None), None);
     }
 }

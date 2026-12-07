@@ -2016,7 +2016,6 @@
  "b2599e37": "Afișează dosarele vizitate anterior în paleta de comenzi",
  "406f55f2": "Pe măsură ce scrieți, dosarele la care ați mai fost sunt listate alături de comenzi. Ctrl+P caută întotdeauna doar în dosarele vizitate anterior.",
  "0b29da65": "Ascunde automat docul",
- "4ce6c2e0": "Docul stă sub marginea de jos a ecranului, apare când indicatorul ajunge la marginea de jos și dispare din nou când indicatorul o părăsește. Când este activat, nu rezervă spațiu pentru ferestre.",
  "ef865654": "Fundal opac",
  "7a4a3b5f": "Insulele sunt desenate pe un fundal opac, nu din sticlă: pictogramele se disting mai bine peste o imagine de fundal sau peste ferestre aglomerate.",
  "d40ed9c8": "File la fel de late ca numele lor",
@@ -2839,5 +2838,13 @@
  "6530beb3": "Afișare pe pagina Pornire",
  "e14d7a3b": "Sugestii",
  "7e7497ff": "O sugestie pe un rând la baza ferestrei, când ar ajuta: fiecare o dată, cel mult una pe zi",
- "19595131": "Creează comenzi rapide aici"
+ "19595131": "Creează comenzi rapide aici",
+ "bc385a38": "Copiere nume",
+ "d1a430c4": "Afișează limba când se schimbă",
+ "b229d62f": "Când se schimbă limba tastaturii (Win+Spațiu, Alt+Shift sau în orice alt mod), numele scurt al noii limbi apare o clipă lângă cursorul de text sau lângă indicatorul mouse-ului când cursorul nu poate fi găsit.",
+ "371f6a77": "Sunete de sistem",
+ "a6eabdbb": "Butonul de volum deschide mixerul de aplicații",
+ "b10b3ed5": "Un clic pe butonul de volum din Dock deschide centrul de control cu volumele aplicațiilor desfășurate: fiecare dispozitiv de ieșire cu propriul nivel și, sub el, aplicațiile care redau pe acel dispozitiv, fiecare cu pictograma și nivelul său. Rotița mouse-ului deasupra butonului schimbă în continuare volumul sistemului. Doar cât timp este folosit centrul de control rustyfiles.",
+ "125e8b42": "Profiluri",
+ "4ce6c2e0": "Docul stă sub marginea de jos a ecranului, apare când indicatorul ajunge la marginea de jos și dispare din nou când indicatorul o părăsește. Când este activat, nu rezervă spațiu pentru ferestre."
 }

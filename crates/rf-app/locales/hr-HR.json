@@ -2016,7 +2016,6 @@
  "b2599e37": "Prikaži prethodne mape u paleti naredbi",
  "406f55f2": "Dok tipkate, mape koje ste ranije otvarali prikazuju se uz naredbe. Ctrl+P uvijek pretražuje samo prethodne mape.",
  "0b29da65": "Automatski sakrij dock",
- "4ce6c2e0": "Dock čeka ispod donjeg ruba zaslona, pojavljuje se kada pokazivač dođe do donjeg ruba i ponovno nestaje kada ga pokazivač napusti. Kada je uključeno, dock ne rezervira prostor za prozore.",
  "ef865654": "Puna pozadina",
  "7a4a3b5f": "Otoci se crtaju na punoj, neprozirnoj pozadini umjesto na staklu: ikone su bolje vidljive preko šarene pozadine ili prozora.",
  "d40ed9c8": "Kartice široke koliko i njihovi nazivi",
@@ -2839,5 +2838,13 @@
  "6530beb3": "Prikaži na početnoj",
  "e14d7a3b": "Prijedlozi",
  "7e7497ff": "Kratki prijedlog na dnu prozora kada bi pomogao: svaki jednom, najviše jedan dnevno",
- "19595131": "Ovdje stvori prečace"
+ "19595131": "Ovdje stvori prečace",
+ "bc385a38": "Kopiraj naziv",
+ "d1a430c4": "Prikaži jezik kada se promijeni",
+ "b229d62f": "Kada se promijeni jezik tipkovnice (Win+razmaknica, Alt+Shift ili na bilo koji drugi način), kratki naziv novog jezika na trenutak se prikazuje uz kursor teksta, ili uz pokazivač miša kada se kursor ne može pronaći.",
+ "371f6a77": "Zvukovi sustava",
+ "a6eabdbb": "Gumb za glasnoću otvara mješač aplikacija",
+ "b10b3ed5": "Klik na gumb za glasnoću na Docku otvara kontrolni centar s proširenom glasnoćom aplikacija: svaki izlazni uređaj s vlastitom razinom, a ispod njega aplikacije koje reproduciraju na tom uređaju, svaka sa svojom ikonom i vlastitom razinom. Kotačić miša iznad gumba i dalje mijenja glasnoću sustava. Samo dok se koristi kontrolni centar rustyfilesa.",
+ "125e8b42": "Profili",
+ "4ce6c2e0": "Dock čeka ispod donjeg ruba zaslona, pojavljuje se kada pokazivač dođe do donjeg ruba i ponovno nestaje kada ga pokazivač napusti. Kada je uključeno, dock ne rezervira prostor za prozore."
 }

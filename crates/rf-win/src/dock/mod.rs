@@ -8,6 +8,7 @@
 //! |---|---|---|
 //! | `layout` | the three glass rectangles from a work area and a scale; the three WINDOWS around them (an edge margin, headroom and room to widen; room for a shadow only with `RUSTYFILES_DOCK_SHADOW=1`); the middle island's width; the band our toolbar reserves | all of it |
 //! | `magnify` | the Mac-like magnification: a bell of the pointer's distance over the icons' rest centres, the glass widening with them, the ease in and out | all of it |
+//! | `frame_clock` | the time every motion of the dock is drawn at: the display's frame (the compositor's vertical blank), not the moment a window happens to be painted | the grid |
 //! | `hit` | which part of an island's window takes the pointer (the glass and the icons standing out of it) and the window region that lets the rest through to other programs | the pieces |
 //! | `hover` | the dock's slots and the icon hit test along it (the grow itself is `magnify`) | all of it |
 //! | `clock` | the right island's two lines for a time and the user's locale patterns | formatting |
@@ -40,6 +41,7 @@
 //! | `winops` | a window's title, minimised or not, a posted request to close it | - |
 //! | `tray_order` | the tray strip's order and hidden set (`tray-order.json`): an icon is known by its GUID or its program and id, never by its tip; the file form | all of it |
 //! | `tray_strip` | the tray strip and its overflow panel: how many cells fit, where each lies, where a dragged icon lands, which click a pointer or key means, the keyboard's walk | all of it |
+//! | `lang_hint` | the input language shown where the user types when it was switched: a switch told from a focus change, the caret (Win32, then the one magnifiers get), where the sign goes, its fade | the rules, the placing |
 //! | `tray_tip` | a tray icon's tooltip: the 400 ms dwell, swap and close rules, the text's cleaning, its window's size and place | all of it |
 //! | `size_live` | the dock's size as a slider value (%75 to %150): the range, old names and numbers, the percent text, the message the settings window sends while it is dragged, what a drag redoes and what waits for the release, the dock's once-a-frame pacing | all of it |
 //! | `size` | the dock's size setting: the four sizes (0.85, 1.0, 1.2, 1.4) and the one product, the monitor's scale times the size, that every pure layout function takes in place of the monitor's scale | all of it |
@@ -77,12 +79,14 @@ pub mod appmenu;
 pub mod attention;
 pub mod badges;
 pub mod band;
+pub mod browser_profiles;
 pub mod calendar;
 pub mod clock;
 pub mod corners;
 pub mod covered;
 pub mod dragkeys;
 pub mod empty_spot;
+pub mod frame_clock;
 pub mod fullscreen;
 pub mod grow;
 pub mod grow_panels;
@@ -93,6 +97,7 @@ pub mod iconpick;
 pub mod icons;
 pub mod identity;
 pub mod island;
+pub mod lang_hint;
 pub mod launch;
 pub mod layout;
 pub mod magnify;

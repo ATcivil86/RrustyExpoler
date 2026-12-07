@@ -27,6 +27,86 @@ pub struct Foreground {
     pub borderless_popup: bool,
     /// An `ApplicationFrameWindow`: the frame every UWP app lives in.
     pub uwp_frame: bool,
+    /// A screen-capture program's overlay ([`is_capture_overlay`]).
+    pub capture: bool,
+}
+
+/// The programs whose screenshot overlay covers the monitor for a moment and takes the foreground (Win+Shift+S, Print Screen):
+/// Windows 11's Snipping Tool, the older screen clipping host and Snip & Sketch. Windows' taskbar and its open flyouts stay as they
+/// are under that overlay, and so a screenshot is expected to show the dock as it is: hiding it for "a full-screen app" took it out
+/// of every screenshot. Matched by the program's file name (the overlay's class, `XamlWindow`, is any WinUI 3 app's). Print Screen
+/// may belong to another program than Windows' own: Photoshop Express (`PSExpressCore.exe`, whose "ScreenshotWindow" is a
+/// borderless topmost window on every monitor, seen on a user's PC where Print Screen closed the open panel), and the capture tools
+/// people bind to it in its place.
+pub const CAPTURE_EXES: [&str; 8] = [
+    "SnippingTool.exe",
+    "ScreenClippingHost.exe",
+    "ScreenSketch.exe",
+    "PSExpressCore.exe",
+    "ShareX.exe",
+    "Greenshot.exe",
+    "Lightshot.exe",
+    "flameshot.exe",
+];
+
+/// Whether `path` (a program's path or file name) is one of [`CAPTURE_EXES`].
+pub fn is_capture_exe(path: &str) -> bool {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    CAPTURE_EXES.iter().any(|e| e.eq_ignore_ascii_case(name))
+}
+
+/// Whether window `hwnd` belongs to a screen-capture program. The answer for the last window asked is kept (the dock asks every
+/// half second and the panels more often; the overlay is one window while it is up), so the program is looked up once per window.
+pub fn is_capture_window(hwnd: isize) -> bool {
+    use std::sync::Mutex;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    static LAST: Mutex<Option<(isize, u32, bool)>> = Mutex::new(None);
+    if hwnd == 0 {
+        return false;
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(HWND(hwnd as *mut _), Some(&mut pid)) };
+    if pid == 0 {
+        return false;
+    }
+    let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((h, p, yes)) = *last
+        && h == hwnd
+        && p == pid
+    {
+        return yes;
+    }
+    // (a program whose file cannot be read, a protected one, is remembered as not a capture: its window is not asked again every poll)
+    let yes = crate::tasklist::exe_of(pid).is_some_and(|exe| is_capture_exe(&exe.to_string_lossy()));
+    *last = Some((hwnd, pid, yes));
+    yes
+}
+
+/// Whether `hwnd` is a screen-capture program's OVERLAY: one of its windows that is topmost and covers its whole monitor. The program's
+/// own editor window (Snipping Tool's, Photoshop Express's) is an ordinary window, maximised or not, and a dock panel must close when a
+/// click goes to it like to any other. (Not "no title bar": Snipping Tool's WinUI overlay keeps the caption bits, `0x00C00000`.)
+pub fn is_capture_overlay(hwnd: isize) -> bool {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, WS_EX_TOPMOST};
+    if !is_capture_window(hwnd) {
+        return false;
+    }
+    let h = HWND(hwnd as *mut _);
+    let mut r = RECT::default();
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: plain reads of a window's and its monitor's rectangles; a window that went meanwhile fails and is no overlay.
+    unsafe {
+        if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 {
+            return false;
+        }
+        if GetWindowRect(h, &mut r).is_err() || !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+            return false;
+        }
+    }
+    let m = mi.rcMonitor;
+    Rect::new(r.left, r.top, r.right, r.bottom).covers(&Rect::new(m.left, m.top, m.right, m.bottom))
 }
 
 /// The frame window of every UWP app.
@@ -53,7 +133,7 @@ pub fn is_shell_class(class: &str) -> bool {
 /// rectangle (not its work area).
 pub fn is_fullscreen(fg: Option<&Foreground>, monitor: Rect) -> bool {
     let Some(fg) = fg else { return false };
-    if fg.shell || fg.own || fg.maximized_frame {
+    if fg.shell || fg.own || fg.capture || fg.maximized_frame {
         return false;
     }
     if monitor.width() <= 0 || monitor.height() <= 0 || !fg.rect.covers(&monitor) {
@@ -114,6 +194,8 @@ pub(crate) fn window_info(h: windows::Win32::Foundation::HWND) -> Option<Foregro
             maximized_frame: has_maximized_frame(style),
             borderless_popup: is_borderless_popup(style),
             uwp_frame: class.eq_ignore_ascii_case(UWP_FRAME_CLASS),
+            // (the overlay only: a capture program's own editor or viewer in full screen is a full-screen app like any other)
+            capture: is_capture_overlay(h.0 as isize),
         })
     }
 }
@@ -266,7 +348,27 @@ mod tests {
             maximized_frame: false,
             borderless_popup: false,
             uwp_frame: false,
+            capture: false,
         }
+    }
+
+    #[test]
+    fn a_screenshot_overlay_is_never_full_screen() {
+        // (Snipping Tool's overlay: a borderless window over the whole monitor, in front while the user picks the area)
+        assert!(!is_fullscreen(Some(&Foreground { capture: true, ..fg(MON) }), MON));
+    }
+
+    #[test]
+    fn capture_programs_are_known_by_their_file_name() {
+        assert!(is_capture_exe(r"C:\Program Files\WindowsApps\Microsoft.ScreenSketch_11.2609.15.0_x64__8wekyb3d8bbwe\SnippingTool\SnippingTool.exe"));
+        assert!(is_capture_exe("snippingtool.EXE"));
+        assert!(is_capture_exe(r"C:\Windows\SystemApps\x\ScreenClippingHost.exe"));
+        assert!(!is_capture_exe(r"C:\Windows\notepad.exe"));
+        assert!(!is_capture_exe("SnippingToolX.exe"));
+        // (Print Screen bound to Photoshop Express)
+        assert!(is_capture_exe(r"C:\Program Files\WindowsApps\AdobeSystemsIncorporated.AdobePhotoshopExpress_6.11.0.0_x64__mtcwf2zmmt10c\PSExpressCore.exe"));
+        assert!(is_capture_exe("sharex.exe"));
+        assert!(!is_capture_window(0));
     }
 
     #[test]

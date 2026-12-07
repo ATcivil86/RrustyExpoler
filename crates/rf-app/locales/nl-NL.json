@@ -2016,7 +2016,6 @@
  "b2599e37": "Eerdere mappen tonen in het opdrachtenpalet",
  "406f55f2": "Terwijl u typt, worden mappen die u eerder bezocht hebt naast de opdrachten getoond. Ctrl+P doorzoekt altijd alleen eerdere mappen.",
  "0b29da65": "Dock automatisch verbergen",
- "4ce6c2e0": "De dock wacht onder de onderkant van het scherm, komt tevoorschijn wanneer de aanwijzer de onderrand bereikt en verdwijnt weer wanneer de aanwijzer die verlaat. Wanneer dit aan staat, reserveert de dock geen ruimte voor vensters.",
  "ef865654": "Effen achtergrond",
  "7a4a3b5f": "De eilanden worden met een effen, ondoorzichtige vulling getekend in plaats van glas: pictogrammen vallen beter op boven een drukke achtergrond of vensters.",
  "d40ed9c8": "Tabbladen zo breed als hun naam",
@@ -2839,5 +2838,13 @@
  "6530beb3": "Tonen op Start",
  "e14d7a3b": "Suggesties",
  "7e7497ff": "Een suggestie van één regel onderaan het venster wanneer die zou helpen: elk één keer, hoogstens één per dag",
- "19595131": "Snelkoppelingen hier maken"
+ "19595131": "Snelkoppelingen hier maken",
+ "bc385a38": "Naam kopiëren",
+ "d1a430c4": "Taal tonen wanneer deze verandert",
+ "b229d62f": "Wanneer de toetsenbordtaal verandert (Win+Spatiebalk, Alt+Shift of op een andere manier), wordt de korte naam van de nieuwe taal even naast de tekstcursor getoond, of naast de muisaanwijzer als de cursor niet kan worden gevonden.",
+ "371f6a77": "Systeemgeluiden",
+ "a6eabdbb": "Volumeknop opent de app-mixer",
+ "b10b3ed5": "Een klik op de volumeknop van het Dock opent het bedieningscentrum met de app-volumes uitgeklapt: elk uitvoerapparaat met een eigen niveau, en daaronder de apps die op dat apparaat afspelen, elk met een eigen pictogram en niveau. Het muiswiel boven de knop wijzigt nog steeds het systeemvolume. Alleen zolang het rustyfiles-bedieningscentrum in gebruik is.",
+ "125e8b42": "Profielen",
+ "4ce6c2e0": "De dock wacht onder de onderkant van het scherm, komt tevoorschijn wanneer de aanwijzer de onderrand bereikt en verdwijnt weer wanneer de aanwijzer die verlaat. Wanneer dit aan staat, reserveert de dock geen ruimte voor vensters."
 }

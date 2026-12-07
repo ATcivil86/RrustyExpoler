@@ -169,12 +169,15 @@ pub struct GlassOptions {
     pub shape: Option<[f32; 4]>,
     /// A soft shadow outside the shape, drawn in the same pass (`None`: none, and no cost). Only meaningful with a `shape`.
     pub shadow: Option<Shadow>,
+    /// How opaque the whole glass is, 0 to 1 (1: as always). The picture is the same, every pixel of it is multiplied: a dock island fades
+    /// out and in with it. Changing it alone is as cheap as moving the shape, so it can be eased.
+    pub opacity: f32,
 }
 
 impl GlassOptions {
     /// An ordinary window: exactly what `attach(hwnd, dark)` does.
     pub const fn window(dark: bool) -> GlassOptions {
-        GlassOptions { dark, radius_px: None, cut_corners: false, shape: None, shadow: None }
+        GlassOptions { dark, radius_px: None, cut_corners: false, shape: None, shadow: None, opacity: 1.0 }
     }
 
     /// The same options with a radius that cannot hurt: not a number is "what the system does", a negative one is a square corner. A
@@ -187,11 +190,13 @@ impl GlassOptions {
         };
         let shape = self.shape.map(|s| if s.iter().all(|v| v.is_finite()) { [s[0], s[1], s[2].max(0.0), s[3].max(0.0)] } else { [0.0; 4] });
         let shadow = self.shadow.and_then(Shadow::sanitized);
-        GlassOptions { radius_px, shape, shadow, ..self }
+        // (an opacity that is not a number is the whole glass: a glass that vanished for a NaN would look like a broken engine)
+        let opacity = if self.opacity.is_nan() { 1.0 } else { self.opacity.clamp(0.0, 1.0) };
+        GlassOptions { radius_px, shape, shadow, opacity, ..self }
     }
 
     /// Whether going from `self` to `new` changes only what the engine can draw again from the backdrop it already has (the shape, the
-    /// shadow): no new copy of the screen and no new blur pyramid is needed for it.
+    /// shadow, the opacity): no new copy of the screen and no new blur pyramid is needed for it.
     pub(crate) fn only_the_shape_differs(&self, new: &GlassOptions) -> bool {
         self.dark == new.dark && self.radius_px == new.radius_px && self.cut_corners == new.cut_corners
     }
@@ -882,7 +887,7 @@ pub fn render_offscreen_shape(
     geo.shadow = opts.shadow;
     geo.cut_corners = opts.cut_corners || opts.shape.is_some();
     let glass = geo.glass_rect();
-    let look = shot_look(opts.dark, params, calm_small, glass[2].min(glass[3]) as u32, scale);
+    let look = shot_look(opts.dark, params, calm_small, glass[2].min(glass[3]) as u32, scale).faded(opts.opacity);
     let mut v = gpu::render_frames(src_bgra, (src_w, src_h), &geo, &gpu::Opts { look, force_warp: false }, &[gpu::LensList::default()])?;
     v.pop().ok_or_else(|| "no picture".to_string())
 }

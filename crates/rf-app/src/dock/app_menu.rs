@@ -1,8 +1,8 @@
 //! The dock's app menu (shell plan increment B8): a right click on an app's icon in the middle island opens OUR menu on glass above the
-//! icon. Top to bottom: the jump-list sections of the app (`jump_source`), then the fixed part: the app's name (starts a new instance),
-//! "Dock'a sabitle" / "Dock'tan kaldır" (the dock's own pin list, `own_pins`) and, for a running app, "Pencereyi kapat" / "Tüm
-//! pencereleri kapat (n)". The rows, their order and the keyboard's walk are `rf_win::dock::appmenu` (pure, tested); this file is the
-//! window and what the rows do.
+//! icon. Top to bottom: the jump-list sections of the app (`jump_source`; a Chromium browser's other profiles after them), then the
+//! fixed part: the app's name (starts a new instance), "Dock'a sabitle" / "Dock'tan kaldır" (the dock's own pin list, `own_pins`)
+//! and, for a running app, "Pencereyi kapat" / "Tüm pencereleri kapat (n)". The rows, their order and the keyboard's walk are
+//! `rf_win::dock::appmenu` (pure, tested); this file is the window and what the rows do.
 //!
 //! THE MENU OPENS AT ONCE with the fixed part. The sections are asked for on a worker thread afterwards and appear when they arrive (the
 //! window grows upwards: it is anchored by its bottom edge); a highlighted row stays highlighted. Nothing waits for the jump lists.
@@ -181,13 +181,14 @@ fn open_now(req: MenuRequest, started: Instant, cx: &mut App) {
     // the previews step aside while a menu is open
     super::hover_preview::block(true, cx);
     let jump = JumpApp::of(&req.app);
+    let launch = req.app.launch.clone();
     let size = handle
         .update(cx, |v, window, cx| {
             v.on_open(req.app, req.icon, jump.clone(), serial, window, cx);
             (model::WIDTH, v.height())
         })
         .unwrap_or((model::WIDTH, 160.0));
-    let rect = if vertical { place::beside_icon(anchor_x, glass.left, size, scale, host::size_on(host::active(cx), cx), work) } else { place::above_icon(anchor_x, glass.top, size, scale, host::size_on(host::active(cx), cx), work) };
+    let rect = if vertical { place::beside_icon(anchor_x, glass.left, size, scale, host::size_on(host::active(cx), cx), work) } else { place::above_icon(anchor_x, glass.top, size, scale, place::icon_gap(host::size_on(host::active(cx), cx)), work) };
     host_g(cx).rect = rect;
     // show, bring to the front, then glass (in this order: the engine attaches to a window that is on the screen)
     cx.spawn(async move |cx| {
@@ -204,7 +205,15 @@ fn open_now(req: MenuRequest, started: Instant, cx: &mut App) {
     // the jump lists, off the UI thread; the menu is open already
     let named = jump.clone();
     cx.spawn(async move |cx| {
-        let sections = cx.background_executor().spawn(async move { jump_source::sections(&jump) }).await;
+        let sections = cx
+            .background_executor()
+            .spawn(async move {
+                let mut sections = jump_source::sections(&jump);
+                // (a browser's other profiles after its tasks, next to the name row that starts the browser)
+                sections.extend(jump_source::profiles(&jump, launch.as_ref()));
+                sections
+            })
+            .await;
         cx.update(|cx| sections_arrived(serial, sections, cx));
     })
     .detach();
@@ -239,14 +248,14 @@ fn sections_arrived(serial: u64, sections: Vec<Section>, cx: &mut App) {
     let (basis, anchor_x) = (h.basis, h.anchor_x);
     let Some(basis) = basis else { return };
     // (the room above the dock: a long jump list is cut to what fits, so that the fixed rows at the bottom are never cut off)
-    let room = if host::vertical(cx) { basis.work.height() as f32 / basis.scale } else { place::room_above(basis.glass_top, basis.scale, host::size_on(host::active(cx), cx), basis.work) };
+    let room = if host::vertical(cx) { basis.work.height() as f32 / basis.scale } else { place::room_above(basis.glass_top, basis.scale, place::icon_gap(host::size_on(host::active(cx), cx)), basis.work) };
     let Ok(height) = handle.update(cx, |v, _, cx| {
         v.set_sections(sections, room, cx);
         v.height()
     }) else {
         return;
     };
-    let rect = if host::vertical(cx) { place::beside_icon(anchor_x, basis.glass_top, (model::WIDTH, height), basis.scale, host::size_on(host::active(cx), cx), basis.work) } else { place::above_icon(anchor_x, basis.glass_top, (model::WIDTH, height), basis.scale, host::size_on(host::active(cx), cx), basis.work) };
+    let rect = if host::vertical(cx) { place::beside_icon(anchor_x, basis.glass_top, (model::WIDTH, height), basis.scale, host::size_on(host::active(cx), cx), basis.work) } else { place::above_icon(anchor_x, basis.glass_top, (model::WIDTH, height), basis.scale, place::icon_gap(host::size_on(host::active(cx), cx)), basis.work) };
     if cx.global::<MenuHost>().rect == rect {
         return;
     }
@@ -295,6 +304,10 @@ fn watch_once(serial: u64, cx: &mut App) -> bool {
         h.been_front |= front;
         h.mouse_was_down = down;
     }
+    // (a screenshot is being taken: the menu stays to be in the picture, as the dock's panels do; see `panel::watch_once`)
+    if fg != 0 && fg != hwnd && rf_win::dock::fullscreen::is_capture_overlay(fg) {
+        return true;
+    }
     if outside {
         close(CloseCause::ClickOutside, cx);
         return false;
@@ -322,9 +335,11 @@ pub fn close(cause: CloseCause, cx: &mut App) {
     }
     let _ = handle.update(cx, |v, window, cx| v.on_close(window, cx));
     let restore = cause.restores_foreground();
+    // (the easing is drawn on the frame clock: the window goes once its last frame is on the screen)
+    let wait = rf_win::dock::frame_clock::until_shown(rf_win::dock::frame_clock::now() + Duration::from_millis(u64::from(geo::ANIM_MS))) + Duration::from_millis(20);
     cx.spawn(async move |cx| {
         if animate {
-            cx.background_executor().timer(Duration::from_millis(u64::from(geo::ANIM_MS) + 20)).await;
+            cx.background_executor().timer(wait).await;
         }
         // opened again meanwhile: leave everything as it is
         if cx.update(|cx| is_open(cx)) {
@@ -419,7 +434,7 @@ impl MenuView {
         self.shown = true;
         self.closing = false;
         // (a menu that moves from one icon to another does not ease in again from nothing)
-        self.anim = Some((Instant::now(), true));
+        self.anim = Some((rf_win::dock::frame_clock::now(), true));
         self._tasks.clear();
         self.asked.clear();
         cx.notify();
@@ -436,7 +451,7 @@ impl MenuView {
 
     fn on_close(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.closing = true;
-        self.anim = Some((Instant::now(), false));
+        self.anim = Some((rf_win::dock::frame_clock::now(), false));
         cx.notify();
     }
 
@@ -787,7 +802,7 @@ impl Render for MenuView {
         let dark = pal.mix < 0.5;
         let fill = glass_watch::dock_panel_fill(dark, self.popup.as_ref().is_none_or(|g| g.fallback()));
         let frame = match self.anim {
-            Some((t, opening)) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),
+            Some((t, opening)) => geo::frame(rf_win::dock::frame_clock::ms_since(t) as u32, opening, crate::settings::animations()),
             None => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
         };
         if !frame.done {

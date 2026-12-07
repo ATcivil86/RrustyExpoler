@@ -12156,12 +12156,6 @@
   "note": "A switch in Settings > Dock: the dock hides itself and comes up when the pointer reaches the screen's bottom edge (like the Windows taskbar's auto-hide)."
  },
  {
-  "id": "4ce6c2e0",
-  "key": "Dock ekranın altında saklanır, imleç alt kenara gelince çıkar ve imleç ayrılınca yeniden saklanır. Açıkken pencereler için yer ayırmaz.",
-  "tr": "Dock ekranın altında saklanır, imleç alt kenara gelince çıkar ve imleç ayrılınca yeniden saklanır. Açıkken pencereler için yer ayırmaz.",
-  "en": "The dock waits below the bottom of the screen, comes up when the pointer reaches the bottom edge and goes away again when the pointer leaves it. While on, it reserves no room for windows."
- },
- {
   "id": "ef865654",
   "key": "Düz arka plan",
   "tr": "Düz arka plan",
@@ -17205,5 +17199,77 @@
   "key": "Kısayolları burada oluştur",
   "tr": "Kısayolları burada oluştur",
   "en": "Create shortcuts here"
+ },
+ {
+  "id": "bc385a38",
+  "key": "Adı kopyala",
+  "tr": "Adı kopyala",
+  "en": "Copy name"
+ },
+ {
+  "id": "d1a430c4",
+  "key": "Dil değişince göster",
+  "tr": "Dil değişince göster",
+  "en": "Show the language when it changes"
+ },
+ {
+  "id": "b229d62f",
+  "key": "Klavye dili değişince (Win+Boşluk, Alt+Shift ya da başka bir yolla) yeni dilin kısa adı bir anlığına yazı imlecinin yanında, imleç bulunamazsa fare işaretçisinin yanında görünür.",
+  "tr": "Klavye dili değişince (Win+Boşluk, Alt+Shift ya da başka bir yolla) yeni dilin kısa adı bir anlığına yazı imlecinin yanında, imleç bulunamazsa fare işaretçisinin yanında görünür.",
+  "en": "When the keyboard language changes (Win+Space, Alt+Shift or any other way), the new language's short name shows for a moment next to the text cursor, or next to the mouse pointer when the cursor cannot be found."
+ },
+ {
+  "id": "371f6a77",
+  "key": "Sistem sesleri",
+  "tr": "Sistem sesleri",
+  "en": "System sounds"
+ },
+ {
+  "id": "a6eabdbb",
+  "key": "Ses simgesi uygulama seslerini açsın",
+  "tr": "Ses simgesi uygulama seslerini açsın",
+  "en": "Volume button opens the app mixer"
+ },
+ {
+  "id": "b10b3ed5",
+  "key": "Dock'taki ses simgesine tıklayınca denetim merkezi uygulama sesleri açık gelir: her çıkış aygıtı kendi ses düzeyiyle, altında o aygıtta çalan uygulamalar simgeleri ve kendi düzeyleriyle. Simgenin üstünde fare tekerleği yine sistemin sesini değiştirir. Yalnızca rustyfiles denetim merkezi kullanılırken.",
+  "tr": "Dock'taki ses simgesine tıklayınca denetim merkezi uygulama sesleri açık gelir: her çıkış aygıtı kendi ses düzeyiyle, altında o aygıtta çalan uygulamalar simgeleri ve kendi düzeyleriyle. Simgenin üstünde fare tekerleği yine sistemin sesini değiştirir. Yalnızca rustyfiles denetim merkezi kullanılırken.",
+  "en": "A click on the dock's volume button opens the control centre with the app volumes out: every output device with its own level, and under it the apps that play on that device, each with its icon and its own level. The mouse wheel over the button still changes the system volume. Only while the rustyfiles control centre is in use."
+ },
+ {
+  "id": "125e8b42",
+  "key": "Profiller",
+  "tr": "Profiller",
+  "en": "Profiles"
+ },
+ {
+  "id": "4ce6c2e0",
+  "key": "Dock ekranın altında saklanır, imleç alt kenara gelince çıkar ve imleç ayrılınca yeniden saklanır. Açıkken pencereler için yer ayırmaz.",
+  "tr": "Dock ekranın altında saklanır, imleç alt kenara gelince çıkar ve imleç ayrılınca yeniden saklanır. Açıkken pencereler için yer ayırmaz.",
+  "en": "The dock waits below the bottom of the screen, comes up when the pointer reaches the bottom edge and goes away again when the pointer leaves it. While on, it reserves no room for windows."
+ },
+ {
+  "id": "7470873d",
+  "key": "Animasyonları ekranın karelerine göre zamanla",
+  "tr": "Animasyonları ekranın karelerine göre zamanla",
+  "en": "Time animations by the display's frames"
+ },
+ {
+  "id": "a6c6598d",
+  "key": "Dock'un hareketleri, pencerenin çizildiği an yerine ekranın yenilendiği ana göre hesaplanır: yüksek yenileme hızlı ekranlarda daha düzgün akar.",
+  "tr": "Dock'un hareketleri, pencerenin çizildiği an yerine ekranın yenilendiği ana göre hesaplanır: yüksek yenileme hızlı ekranlarda daha düzgün akar.",
+  "en": "The Dock's motions are timed by the moment the display refreshes instead of the moment a window is drawn: smoother on high refresh rate displays."
+ },
+ {
+  "id": "26b9a4ca",
+  "key": "Önizlemeyi Dock'a yaklaştır",
+  "tr": "Önizlemeyi Dock'a yaklaştır",
+  "en": "Preview closer to the Dock"
+ },
+ {
+  "id": "87b30885",
+  "key": "Pencere önizlemeleri Dock'un hemen üstünde, büyüyen simgeye değmeden açılır. Kapalıyken diğer açılır pencereler kadar yukarıda durur.",
+  "tr": "Pencere önizlemeleri Dock'un hemen üstünde, büyüyen simgeye değmeden açılır. Kapalıyken diğer açılır pencereler kadar yukarıda durur.",
+  "en": "Window previews open just above the Dock, clear of the growing icon. When off, they stand as high as the other pop-ups."
  }
 ]

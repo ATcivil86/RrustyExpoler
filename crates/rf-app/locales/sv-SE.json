@@ -2016,7 +2016,6 @@
  "b2599e37": "Visa tidigare mappar i kommandopaletten",
  "406f55f2": "Medan du skriver visas mappar du besökt tidigare tillsammans med kommandona. Ctrl+P söker alltid bara i tidigare mappar.",
  "0b29da65": "Dölj Dock automatiskt",
- "4ce6c2e0": "Docken väntar under skärmens nederkant, visas när pekaren når nederkanten och döljs igen när pekaren lämnar den. När den är på tar den ingen plats för fönstren.",
  "ef865654": "Enfärgad bakgrund",
  "7a4a3b5f": "Öarna ritas med en enfärgad, ogenomskinlig yta i stället för glas: ikonerna syns bättre över en orolig bakgrundsbild eller över fönster.",
  "d40ed9c8": "Flikar lika breda som sina namn",
@@ -2839,5 +2838,13 @@
  "6530beb3": "Visa på Hem",
  "e14d7a3b": "Förslag",
  "7e7497ff": "Ett förslag på en rad längst ner i fönstret när det skulle hjälpa: var och en en gång, högst ett om dagen",
- "19595131": "Skapa genvägar här"
+ "19595131": "Skapa genvägar här",
+ "bc385a38": "Kopiera namn",
+ "d1a430c4": "Visa språket när det ändras",
+ "b229d62f": "När tangentbordsspråket ändras (Win+Blanksteg, Alt+Skift eller på något annat sätt) visas det nya språkets korta namn en stund bredvid textmarkören, eller bredvid muspekaren när markören inte går att hitta.",
+ "371f6a77": "Systemljud",
+ "a6eabdbb": "Volymknappen öppnar appmixern",
+ "b10b3ed5": "Ett klick på volymknappen i Dock öppnar kontrollcentret med appvolymerna utfällda: varje utgångsenhet med sin egen nivå och under den apparna som spelar upp på den enheten, var och en med sin ikon och sin egen nivå. Mushjulet över knappen ändrar fortfarande systemvolymen. Bara när rustyfiles kontrollcenter används.",
+ "125e8b42": "Profiler",
+ "4ce6c2e0": "Docken väntar under skärmens nederkant, visas när pekaren når nederkanten och döljs igen när pekaren lämnar den. När den är på tar den ingen plats för fönstren."
 }

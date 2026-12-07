@@ -2016,7 +2016,6 @@
  "b2599e37": "Mostra les carpetes anteriors a la paleta d'ordres",
  "406f55f2": "Mentre escriviu, es mostren les carpetes a les quals heu anat abans juntament amb les ordres. Ctrl+P sempre cerca només en carpetes anteriors.",
  "0b29da65": "Amaga automàticament el Dock",
- "4ce6c2e0": "El Dock queda sota la vora inferior de la pantalla, apareix quan el punter arriba a la vora inferior i torna a amagar-se quan el punter en surt. Quan està activat, no reserva espai per a les finestres.",
  "ef865654": "Fons sòlid",
  "7a4a3b5f": "Les illes es dibuixen amb un fons sòlid i opac en lloc de vidre: les icones es distingeixen millor sobre un fons de paper de paret o de finestres carregat.",
  "d40ed9c8": "Pestanyes tan amples com els seus noms",
@@ -2839,5 +2838,13 @@
  "6530beb3": "Mostra a Inici",
  "e14d7a3b": "Suggeriments",
  "7e7497ff": "Un suggeriment d'una línia al peu de la finestra quan ajudi: cadascun una vegada, com a màxim un al dia",
- "19595131": "Crea dreceres aquí"
+ "19595131": "Crea dreceres aquí",
+ "bc385a38": "Copia el nom",
+ "d1a430c4": "Mostra la llengua quan canvia",
+ "b229d62f": "Quan canvia la llengua del teclat (Win+Barra espaiadora, Alt+Shift o de qualsevol altra manera), el nom curt de la nova llengua es mostra un moment al costat del cursor de text, o al costat del punter del ratolí quan no es troba el cursor.",
+ "371f6a77": "Sons del sistema",
+ "a6eabdbb": "El botó de volum obre el mesclador d’aplicacions",
+ "b10b3ed5": "Un clic al botó de volum del Dock obre el centre de control amb els volums de les aplicacions desplegats: cada dispositiu de sortida amb el seu propi nivell i, a sota, les aplicacions que sonen en aquest dispositiu, cadascuna amb la seva icona i el seu propi nivell. La roda del ratolí sobre el botó continua canviant el volum del sistema. Només mentre es fa servir el centre de control de rustyfiles.",
+ "125e8b42": "Perfils",
+ "4ce6c2e0": "El Dock queda sota la vora inferior de la pantalla, apareix quan el punter arriba a la vora inferior i torna a amagar-se quan el punter en surt. Quan està activat, no reserva espai per a les finestres."
 }

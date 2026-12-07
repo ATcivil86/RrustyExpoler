@@ -350,7 +350,7 @@ fn open_now(req: MenuRequest, cx: &mut App) {
     }
     let h = height(&items);
     let _ = handle.update(cx, |v, _, cx| v.on_open(items, req.glass.clone(), cx));
-    let rect = if host::vertical(cx) { let y = geo::cursor().map_or(req.anchor_x.round() as i32, |(_, y)| y); place::beside_icon(y, glass_top, (WIDTH, h), scale, host::size_on(req.mon, cx), work) } else { place::above_icon(req.anchor_x.round() as i32, glass_top, (WIDTH, h), scale, host::size_on(req.mon, cx), work) };
+    let rect = if host::vertical(cx) { let y = geo::cursor().map_or(req.anchor_x.round() as i32, |(_, y)| y); place::beside_icon(y, glass_top, (WIDTH, h), scale, host::size_on(req.mon, cx), work) } else { place::above_icon(req.anchor_x.round() as i32, glass_top, (WIDTH, h), scale, place::icon_gap(host::size_on(req.mon, cx)), work) };
     host_g(cx).rect = rect;
     cx.spawn(async move |cx| {
         rf_win::window::set_dark_mode(hwnd, dark);
@@ -395,6 +395,10 @@ fn watch_once(serial: u64, cx: &mut App) -> bool {
         h.been_front |= front;
         h.mouse_was_down = down;
     }
+    // (a screenshot is being taken: the menu stays to be in the picture, as the dock's panels do; see `panel::watch_once`)
+    if fg != 0 && fg != hwnd && rf_win::dock::fullscreen::is_capture_overlay(fg) {
+        return true;
+    }
     if outside {
         close(CloseCause::ClickOutside, cx);
         return false;
@@ -422,9 +426,11 @@ pub fn close(cause: CloseCause, cx: &mut App) {
     let _ = handle.update(cx, |v, _, cx| v.on_close(cx));
     // (the window that had the keyboard is not taken back here: the menu was opened by a click on the dock, which kept it)
     let _ = cause;
+    // (the easing is drawn on the frame clock: the window goes once its last frame is on the screen)
+    let wait = rf_win::dock::frame_clock::until_shown(rf_win::dock::frame_clock::now() + Duration::from_millis(u64::from(geo::ANIM_MS))) + Duration::from_millis(20);
     cx.spawn(async move |cx| {
         if animate {
-            cx.background_executor().timer(Duration::from_millis(u64::from(geo::ANIM_MS) + 20)).await;
+            cx.background_executor().timer(wait).await;
         }
         if cx.update(|cx| is_open(cx)) {
             return;
@@ -474,7 +480,7 @@ impl MenuView {
         self.hot = None;
         self.shown = true;
         self.closing = false;
-        self.anim = Some((Instant::now(), true));
+        self.anim = Some((rf_win::dock::frame_clock::now(), true));
         cx.notify();
     }
 
@@ -489,7 +495,7 @@ impl MenuView {
 
     fn on_close(&mut self, cx: &mut Context<Self>) {
         self.closing = true;
-        self.anim = Some((Instant::now(), false));
+        self.anim = Some((rf_win::dock::frame_clock::now(), false));
         cx.notify();
     }
 
@@ -528,8 +534,9 @@ impl MenuView {
             Row::TaskManager => super::actions::open_task_manager(),
             Row::ShowDesktop => {
                 // (after the menu is away: it is in front now, and the windows are counted as they are when it is gone)
+                let wait = rf_win::dock::frame_clock::until_shown(rf_win::dock::frame_clock::now() + Duration::from_millis(u64::from(geo::ANIM_MS))) + Duration::from_millis(60);
                 cx.spawn(async move |_, cx| {
-                    cx.background_executor().timer(Duration::from_millis(u64::from(geo::ANIM_MS) + 60)).await;
+                    cx.background_executor().timer(wait).await;
                     crate::shell::keylayer::toggle_show_desktop();
                 })
                 .detach();
@@ -648,7 +655,7 @@ impl Render for MenuView {
         let dark = pal.mix < 0.5;
         let fill = glass_watch::dock_panel_fill(dark, self.popup.as_ref().is_none_or(|g| g.fallback()));
         let frame = match self.anim {
-            Some((t, opening)) => geo::frame(t.elapsed().as_millis() as u32, opening, crate::settings::animations()),
+            Some((t, opening)) => geo::frame(rf_win::dock::frame_clock::ms_since(t) as u32, opening, crate::settings::animations()),
             None => geo::Frame { opacity: 1.0, drop_px: 0.0, done: true },
         };
         if !frame.done {
