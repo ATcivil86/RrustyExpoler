@@ -10,7 +10,8 @@
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Ole::{SafeArrayCreateVector, SafeArrayPutElement};
 use windows::Win32::System::Variant::{VARIANT, VT_I4};
 use windows::Win32::UI::Accessibility::{
@@ -44,7 +45,17 @@ pub struct PickerUiaConfig {
     pub title: String,
     pub edit_label: String,
     pub ok_label: String,
+    /// The Cancel button's name in the interface's language (it was always "Cancel").
+    pub cancel_label: String,
     pub initial_name: String,
+}
+
+/// The parts of the picker a UIA client sees, for [`PickerUiaHandle::set_bounds`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickerPart {
+    Name,
+    Accept,
+    Cancel,
 }
 
 struct SharedState {
@@ -52,7 +63,11 @@ struct SharedState {
     title: String,
     edit_label: String,
     ok_label: String,
+    cancel_label: String,
     name: Mutex<String>,
+    /// Where each part was last drawn, in the window's client pixels (left, top, width, height), in `ChildKind::index` order: what a
+    /// screen reader outlines. `None` until the first frame; then the estimate below is used.
+    drawn: Mutex<[Option<(i32, i32, i32, i32)>; 3]>,
     /// Cleared deterministically when `PickerUiaHandle` drops (or on `WM_NCDESTROY`) so any lingering COM reference held by
     /// UIAutomationCore cannot keep the UI command channel open after the picker closes.
     on_cmd: Mutex<Option<Box<dyn Fn(PickerUiaCmd) + Send + Sync>>>,
@@ -84,6 +99,15 @@ impl SharedState {
     }
 
     fn child_rect(&self, kind: ChildKind) -> UiaRect {
+        let drawn = self.drawn.lock().unwrap_or_else(|p| p.into_inner())[kind.index()];
+        if let Some((l, t, w, h)) = drawn
+            && self.hwnd != 0
+        {
+            let mut pt = POINT { x: l, y: t };
+            if unsafe { ClientToScreen(HWND(self.hwnd as *mut c_void), &mut pt) }.as_bool() {
+                return UiaRect { left: pt.x as f64, top: pt.y as f64, width: w.max(1) as f64, height: h.max(1) as f64 };
+            }
+        }
         let w = self.window_rect();
         let strip_h = 44.0_f64.min(w.height * 0.25).max(1.0);
         let top = w.top + (w.height - strip_h - 8.0).max(0.0);
@@ -340,7 +364,7 @@ impl IRawElementProviderSimple_Impl for ButtonProvider_Impl {
     fn GetPropertyValue(&self, propertyid: UIA_PROPERTY_ID) -> Result<VARIANT> {
         let (auto_id, name) = match self.kind {
             ChildKind::Accept => ("1", self.state.ok_label.as_str()),
-            ChildKind::Cancel => ("2", "Cancel"),
+            ChildKind::Cancel => ("2", self.state.cancel_label.as_str()),
             ChildKind::Edit => unreachable!(),
         };
         match propertyid {
@@ -456,6 +480,16 @@ impl PickerUiaHandle {
     pub fn set_name(&self, name: &str) {
         *self.state.name.lock().unwrap_or_else(|p| p.into_inner()) = name.to_string();
     }
+
+    /// Where `part` was drawn, in the window's client pixels: UIA clients get its real place on the screen.
+    pub fn set_bounds(&self, part: PickerPart, rect: (i32, i32, i32, i32)) {
+        let i = match part {
+            PickerPart::Name => ChildKind::Edit.index(),
+            PickerPart::Accept => ChildKind::Accept.index(),
+            PickerPart::Cancel => ChildKind::Cancel.index(),
+        };
+        self.state.drawn.lock().unwrap_or_else(|p| p.into_inner())[i] = Some(rect);
+    }
 }
 
 impl Drop for PickerUiaHandle {
@@ -483,7 +517,9 @@ pub fn attach(hwnd: isize, cfg: PickerUiaConfig, on_cmd: impl Fn(PickerUiaCmd) +
         title: cfg.title,
         edit_label: cfg.edit_label,
         ok_label: cfg.ok_label,
+        cancel_label: cfg.cancel_label,
         name: Mutex::new(cfg.initial_name),
+        drawn: Mutex::new([None; 3]),
         on_cmd: Mutex::new(Some(Box::new(on_cmd))),
     });
     let root: IRawElementProviderSimple = RootProvider { state: state.clone() }.into();
@@ -514,7 +550,9 @@ mod tests {
             title: "Save As".into(),
             edit_label: "File name:".into(),
             ok_label: "Save".into(),
+            cancel_label: "Cancel".into(),
             name: Mutex::new("initial.txt".into()),
+            drawn: Mutex::new([None; 3]),
             on_cmd: Mutex::new(Some(Box::new(move |cmd| {
                 let _ = tx.send(cmd);
             }))),
@@ -582,6 +620,7 @@ mod tests {
                     title: "Save".into(),
                     edit_label: "File name:".into(),
                     ok_label: "Save".into(),
+                    cancel_label: "Cancel".into(),
                     initial_name: "a.txt".into(),
                 },
                 move |cmd| {

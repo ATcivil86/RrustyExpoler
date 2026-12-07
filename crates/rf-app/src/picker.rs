@@ -297,6 +297,26 @@ fn picker_size_for(kept: Option<[u16; 2]>, screen: Size<Pixels>) -> Size<Pixels>
     }
 }
 
+/// An empty layer over a part of the picker that tells the UI Automation provider where the part was drawn, in the window's client
+/// pixels, so a screen reader outlines the real name box and buttons instead of an estimate (PR 877). Nothing without a provider.
+fn uia_place(s: &PickSession, part: rf_win::picker_uia::PickerPart) -> impl IntoElement {
+    let uia = s.uia.clone();
+    canvas(
+        move |b, window, _| {
+            if let Some(u) = &uia {
+                let k = window.scale_factor();
+                let px = |v: Pixels| (f32::from(v) * k).round() as i32;
+                u.set_bounds(part, (px(b.origin.x), px(b.origin.y), px(b.size.width), px(b.size.height)));
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
 #[cfg(test)]
 mod size_tests {
     #[test]
@@ -422,6 +442,7 @@ fn open_window(pipe: File, req: Request, cx: &mut App) {
                     title: uia_title,
                     edit_label: edit_label.to_string(),
                     ok_label: ok_text,
+                    cancel_label: t!("İptal").to_string(),
                     initial_name: req.file_name.clone(),
                 },
                 move |cmd| {
@@ -1053,7 +1074,9 @@ pub(crate) fn footer(ws: &mut Workspace, s: &Rc<PickSession>, p: &Palette, windo
         .bg(p.hover)
         .border_1()
         .border_color(p.border)
-        .child(div().flex_1().min_w_0().child(crate::text_menu::input(&s.name).appearance(false).prefix(prefix)));
+        .child(div().flex_1().min_w_0().child(crate::text_menu::input(&s.name).appearance(false).prefix(prefix)))
+        .relative()
+        .child(uia_place(s, rf_win::picker_uia::PickerPart::Name));
     let action_row = h_flex()
         .w_full()
         .gap_3()
@@ -1068,9 +1091,15 @@ pub(crate) fn footer(ws: &mut Workspace, s: &Rc<PickSession>, p: &Palette, windo
             button("pick-ok", ok, true)
                 .relative()
                 .child(canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                .child(uia_place(s, rf_win::picker_uia::PickerPart::Accept))
                 .on_click(cx.listener(|ws, _, window, cx| accept(ws, window, cx)))
         })
-        .child(button("pick-cancel", t!("İptal").into(), false).on_click(cx.listener(|ws, _, window, _| cancel(ws, window))));
+        .child(
+            button("pick-cancel", t!("İptal").into(), false)
+                .relative()
+                .child(uia_place(s, rf_win::picker_uia::PickerPart::Cancel))
+                .on_click(cx.listener(|ws, _, window, _| cancel(ws, window))),
+        );
     v_flex()
         .w_full()
         .flex_shrink_0()
