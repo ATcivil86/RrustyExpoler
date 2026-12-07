@@ -90,6 +90,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Geri al", "Undo"),
     ("Yolu kopyala", "Copy path"),
     ("Tırnak içinde kopyala (Ctrl+Alt+C)", "Copy in quotation marks (Ctrl+Alt+C)"),
+    ("Tırnak içinde kopyala", "Copy in quotation marks"),
     ("Birlikte aç…", "Open with…"),
     ("Özellikler", "Properties"),
     ("Sağ tık menüsü", "Context menu"),

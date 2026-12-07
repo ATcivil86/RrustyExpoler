@@ -56,6 +56,8 @@ pub enum Sub {
 pub struct Side {
     pub icon: L,
     pub tip: SharedString,
+    /// Its shortcut, shown after the tip, and in the shortcut column when the button is a row of its own (issue 1400).
+    pub keys: Option<SharedString>,
     pub magic: bool,
     pub run: Run,
 }
@@ -113,7 +115,15 @@ impl Item {
     /// The row gets a small button at its leading edge (see [`Side`]); the level makes room for it in every row.
     pub fn side(mut self, icon: L, tip: impl Into<SharedString>, magic: bool, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         if let Item::Action { side, .. } = &mut self {
-            *side = Some(Side { icon, tip: tip.into(), magic, run: Rc::new(run) });
+            *side = Some(Side { icon, tip: tip.into(), keys: None, magic, run: Rc::new(run) });
+        }
+        self
+    }
+
+    /// The shortcut of the row's side button (set after [`Item::side`]).
+    pub fn side_keys(mut self, keys: impl Into<SharedString>) -> Self {
+        if let Item::Action { side: Some(s), .. } = &mut self {
+            s.keys = Some(keys.into());
         }
         self
     }
@@ -1432,7 +1442,7 @@ fn expand_sides(items: Vec<Item>) -> Vec<Item> {
         match item {
             Item::Action { label, icon, hint, mnemonic, enabled, checked, run, side: Some(s) } => {
                 out.push(Item::Action { label, icon, hint, mnemonic, enabled, checked, run, side: None });
-                out.push(Item::Action { label: s.tip, icon: MenuIcon::Lucide(s.icon), hint: None, mnemonic: None, enabled, checked: false, run: s.run, side: None });
+                out.push(Item::Action { label: s.tip, icon: MenuIcon::Lucide(s.icon), hint: s.keys, mnemonic: None, enabled, checked: false, run: s.run, side: None });
             }
             // (a pair row's halves are rows of their own too: the right one first, as they stood before)
             Item::Pair { left, right } => {
@@ -1451,7 +1461,11 @@ fn expand_sides(items: Vec<Item>) -> Vec<Item> {
 /// A row's [`Side`] button: run on its own click (the row's click is not), and the menu closes as after any choice.
 fn side_button(level: usize, ix: usize, s: &Side, p: &Palette, cx: &mut Context<MenuView>) -> AnyElement {
     let run = s.run.clone();
-    let tip: SharedString = format!("{}  (Shift+Enter)", s.tip).into();
+    let tip: SharedString = match &s.keys {
+        Some(k) => format!("{} ({k})  (Shift+Enter)", s.tip),
+        None => format!("{}  (Shift+Enter)", s.tip),
+    }
+    .into();
     let accent = p.accent;
     let moving = s.magic && crate::settings::animations();
     let id = level * 1000 + ix;
@@ -1813,7 +1827,23 @@ fn mnemonic_match(items: &[Item], current_hl: Option<usize>, ch: char) -> Mnemon
 
 #[cfg(test)]
 mod tests {
-    use super::{AfterClose, Capsule, Item, MenuIcon, MnemonicMatch, after_close, capsule_target, level_height, mnemonic_candidates, mnemonic_match, should_reactivate_menu_owner, without_stray_separators};
+    use super::{AfterClose, Capsule, Item, MenuIcon, MnemonicMatch, after_close, capsule_target, expand_sides, level_height, mnemonic_candidates, mnemonic_match, should_reactivate_menu_owner, without_stray_separators};
+
+    /// Issue 1400: with the side buttons shown as rows, "Copy in quotation marks (Ctrl+Alt+C)" was the row's name; the shortcut
+    /// belongs in the row's shortcut column, as the row above it has its own.
+    #[test]
+    fn a_side_button_made_a_row_shows_its_keys_where_rows_do() {
+        let row = Item::action("Copy item path", MenuIcon::None, |_, _| {}).side(gpui_kit::assets::IconName::Quote, "Copy in quotation marks", false, |_, _| {}).side_keys("Ctrl+Alt+C");
+        let rows = expand_sides(vec![row]);
+        let shown: Vec<(String, Option<String>)> = rows
+            .iter()
+            .map(|i| match i {
+                Item::Action { label, hint, .. } => (label.to_string(), hint.as_ref().map(|h| h.to_string())),
+                _ => (String::new(), None),
+            })
+            .collect();
+        assert_eq!(shown, [("Copy item path".to_string(), None), ("Copy in quotation marks".to_string(), Some("Ctrl+Alt+C".to_string()))]);
+    }
 
     #[test]
     fn after_close_restores_refreshes_or_dismisses() {

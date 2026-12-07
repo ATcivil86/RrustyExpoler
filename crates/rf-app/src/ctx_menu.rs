@@ -454,7 +454,9 @@ impl FolderView {
             v.push(
                 Item::action(t!("Öğe yolunu kopyala"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path(cx)))
                     .hint(crate::keymap_editor::menu_keys("Ctrl+Shift+C", cx))
-                    .side(L::Quote, t!("Tırnak içinde kopyala (Ctrl+Alt+C)"), false, act(me, |v, _, cx| v.copy_path_with(true, cx))),
+                    .side(L::Quote, t!("Tırnak içinde kopyala"), false, act(me, |v, _, cx| v.copy_path_with(true, cx)))
+                    // (its keys apart from its name: as a row of its own they go to the shortcut column, issue 1400)
+                    .side_keys("Ctrl+Alt+C"),
             );
         }
         // The commands seldom needed come with Shift held (Shift+right click, Shift+F10), as Explorer's extended commands do, or always
