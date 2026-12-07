@@ -19,7 +19,7 @@ pub enum Posted {
     /// The layer lost track of the chord (it stood down or was switched off in the middle of one, the hook was installed again, or
     /// the queue overflowed): the switcher, if one is open, is to be closed.
     Lost,
-    /// A chord of ours (Win+E, Win+D, Win+Shift+S) was pressed and its key was taken.
+    /// A chord of ours (Win+E, Win+D, Win+R, Win+Shift+S) was pressed and its key was taken.
     WinCombo(Combo),
 }
 
@@ -30,6 +30,8 @@ const CODE_COMBO_DESKTOP: u32 = 4;
 const CODE_COMBO_SNIP: u32 = 5;
 /// Win+1 .. Win+9: this and the eight after it.
 const CODE_COMBO_APP: u32 = 6;
+/// Win+R: Windows' Run dialog (issue 1075).
+const CODE_COMBO_RUN: u32 = 15;
 const CODE_CHORD: u32 = 0x10;
 
 fn effect_code(e: Effect) -> u32 {
@@ -69,6 +71,7 @@ impl Posted {
             Posted::Lost => CODE_LOST,
             Posted::WinCombo(Combo::Explorer) => CODE_COMBO_EXPLORER,
             Posted::WinCombo(Combo::Desktop) => CODE_COMBO_DESKTOP,
+            Posted::WinCombo(Combo::Run) => CODE_COMBO_RUN,
             Posted::WinCombo(Combo::Snip) => CODE_COMBO_SNIP,
             Posted::WinCombo(Combo::App(n)) => CODE_COMBO_APP + u32::from(n.min(8)),
             Posted::Chord { effect, seq } => (u32::from(seq) << 16) | (CODE_CHORD + effect_code(effect)),
@@ -81,6 +84,7 @@ impl Posted {
             CODE_LOST => Some(Posted::Lost),
             CODE_COMBO_EXPLORER => Some(Posted::WinCombo(Combo::Explorer)),
             CODE_COMBO_DESKTOP => Some(Posted::WinCombo(Combo::Desktop)),
+            CODE_COMBO_RUN => Some(Posted::WinCombo(Combo::Run)),
             CODE_COMBO_SNIP => Some(Posted::WinCombo(Combo::Snip)),
             c @ CODE_COMBO_APP..=14 => Some(Posted::WinCombo(Combo::App((c - CODE_COMBO_APP) as u8))),
             c if c >= CODE_CHORD => effect_of(c - CODE_CHORD).map(|effect| Posted::Chord { effect, seq: (v >> 16) as u16 }),
@@ -176,6 +180,8 @@ mod tests {
         assert_eq!(Posted::decode(Posted::Lost.encode()), Some(Posted::Lost));
         assert_eq!(Posted::decode(Posted::WinCombo(Combo::Explorer).encode()), Some(Posted::WinCombo(Combo::Explorer)));
         assert_eq!(Posted::decode(Posted::WinCombo(Combo::Desktop).encode()), Some(Posted::WinCombo(Combo::Desktop)));
+        assert_eq!(Posted::decode(Posted::WinCombo(Combo::Run).encode()), Some(Posted::WinCombo(Combo::Run)));
+        assert!(Posted::WinCombo(Combo::Run).encode() < CODE_CHORD, "Run stays below the chords' codes");
         assert_eq!(Posted::decode(Posted::WinCombo(Combo::Snip).encode()), Some(Posted::WinCombo(Combo::Snip)));
         for effect in every_effect() {
             for seq in [0u16, 1, 2, 40_000, u16::MAX] {

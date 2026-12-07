@@ -68,9 +68,9 @@ pub fn ready_line(win_key: bool, own_switcher: bool, combos: bool, log_only: boo
     if win_key {
         parts.push("a tap of the Windows key opens our Start panel");
         parts.push(if combos {
-            "Win+E opens a file window, Win+D shows the desktop and Win+Shift+S starts the screen snip"
+            "Win+E opens a file window, Win+D shows the desktop, Win+R opens Run and Win+Shift+S starts the screen snip"
         } else {
-            "Win+E, Win+D and Win+Shift+S are left to Explorer"
+            "Win+E, Win+D, Win+R and Win+Shift+S are left to Explorer"
         });
     }
     if own_switcher {
@@ -95,6 +95,10 @@ pub trait Actions {
     fn open_files_window(&mut self);
     /// Win+D: our Show Desktop (minimizes the windows, or brings them back).
     fn show_desktop(&mut self);
+    /// Win+R: Windows' native Run dialog (issue 1075). False when it could not be opened.
+    fn open_run_dialog(&mut self) -> bool;
+    /// Fallback when Windows' native Run dialog cannot open without Explorer (issue 1075).
+    fn open_quick_search(&mut self);
     /// Win+Shift+S: our screen snip.
     fn start_snip(&mut self);
     /// Win+1 .. Win+9: the dock's n-th app (0-based), as a click on its icon.
@@ -164,6 +168,16 @@ pub fn handle(p: Posted, log_only: bool, shared: &Shared, a: &mut dyn Actions) {
             } else {
                 a.show_desktop();
                 a.log("win+d: show desktop toggled");
+            }
+        }
+        Posted::WinCombo(Combo::Run) => {
+            if log_only {
+                a.log("win+r: would open the Run dialog (log only)");
+            } else if a.open_run_dialog() {
+                a.log("win+r: opened the Run dialog");
+            } else {
+                a.open_quick_search();
+                a.log("win+r: Windows' Run dialog could not be opened; quick search was opened");
             }
         }
         Posted::WinCombo(Combo::App(n)) => {
@@ -268,6 +282,14 @@ impl Actions for GpuiActions<'_> {
 
     fn show_desktop(&mut self) {
         toggle_show_desktop();
+    }
+
+    fn open_run_dialog(&mut self) -> bool {
+        rf_win::shell::open_run_dialog()
+    }
+
+    fn open_quick_search(&mut self) {
+        crate::dock::actions::run_rustyfiles(vec![crate::quick_search::LAUNCH_ARG.to_string()]);
     }
 
     fn start_snip(&mut self) {
@@ -417,8 +439,8 @@ fn apply(cx: &mut App, role: Role) {
             // the one line that says the layer is ready and what it does now (again when that changes, e.g. Explorer came back)
             let mut line = ready_line(win, alt, combos, host.log_only);
             if win_e && !combos {
-                // (with Win+E taken for the default file manager, only the other two chords are left to Explorer)
-                line = line.replace("Win+E, Win+D and Win+Shift+S are left to Explorer", "Win+D and Win+Shift+S are left to Explorer");
+                // (with Win+E taken for the default file manager, only the other three chords are left to Explorer)
+                line = line.replace("Win+E, Win+D, Win+R and Win+Shift+S are left to Explorer", "Win+D, Win+R and Win+Shift+S are left to Explorer");
                 line = if win || alt { format!("{line}; Win+E opens rustyfiles (the default file manager)") } else { "keys: ready - Win+E opens rustyfiles (the default file manager)".to_string() };
             }
             if line != host.last_ready {
@@ -556,6 +578,9 @@ mod tests {
         switcher_up: bool,
         files: u32,
         desktops: u32,
+        runs: u32,
+        run_works: bool,
+        quick_searches: u32,
         snips: u32,
         apps: Vec<u8>,
     }
@@ -578,6 +603,13 @@ mod tests {
         }
         fn show_desktop(&mut self) {
             self.desktops += 1;
+        }
+        fn open_run_dialog(&mut self) -> bool {
+            self.runs += 1;
+            self.run_works
+        }
+        fn open_quick_search(&mut self) {
+            self.quick_searches += 1;
         }
         fn dock_app(&mut self, n: u8) {
             self.apps.push(n);
@@ -814,12 +846,26 @@ mod tests {
     }
 
     #[test]
+    fn win_r_opens_the_run_dialog_or_falls_back_to_quick_search() {
+        let mut ok = Fake { run_works: true, ..Default::default() };
+        handle(Posted::WinCombo(rf_win::winkey::Combo::Run), false, &shared(), &mut ok);
+        assert_eq!((ok.runs, ok.quick_searches), (1, 0));
+        assert_eq!(ok.lines, vec!["win+r: opened the Run dialog"]);
+
+        let mut fb = Fake { run_works: false, ..Default::default() };
+        handle(Posted::WinCombo(rf_win::winkey::Combo::Run), false, &shared(), &mut fb);
+        assert_eq!((fb.runs, fb.quick_searches), (1, 1));
+        assert_eq!(fb.lines, vec!["win+r: Windows' Run dialog could not be opened; quick search was opened"]);
+    }
+
+    #[test]
     fn in_log_only_mode_the_chords_open_and_toggle_nothing() {
         let mut f = Fake::default();
         handle(Posted::WinCombo(rf_win::winkey::Combo::Explorer), true, &shared(), &mut f);
         handle(Posted::WinCombo(rf_win::winkey::Combo::Desktop), true, &shared(), &mut f);
+        handle(Posted::WinCombo(rf_win::winkey::Combo::Run), true, &shared(), &mut f);
         handle(Posted::WinCombo(rf_win::winkey::Combo::Snip), true, &shared(), &mut f);
-        assert_eq!((f.files, f.desktops, f.snips), (0, 0, 0));
+        assert_eq!((f.files, f.desktops, f.runs, f.quick_searches, f.snips), (0, 0, 0, 0, 0));
         assert!(f.lines.iter().all(|l| l.contains("would")), "{:?}", f.lines);
     }
 
@@ -834,8 +880,8 @@ mod tests {
 
     #[test]
     fn the_ready_line_says_what_each_key_does_and_names_no_key_code() {
-        assert_eq!(ready_line(true, false, true, false), "keys: ready - a tap of the Windows key opens our Start panel; Win+E opens a file window, Win+D shows the desktop and Win+Shift+S starts the screen snip");
-        assert_eq!(ready_line(true, true, false, false), "keys: ready - a tap of the Windows key opens our Start panel; Win+E, Win+D and Win+Shift+S are left to Explorer; Alt+Tab opens our switcher");
+        assert_eq!(ready_line(true, false, true, false), "keys: ready - a tap of the Windows key opens our Start panel; Win+E opens a file window, Win+D shows the desktop, Win+R opens Run and Win+Shift+S starts the screen snip");
+        assert_eq!(ready_line(true, true, false, false), "keys: ready - a tap of the Windows key opens our Start panel; Win+E, Win+D, Win+R and Win+Shift+S are left to Explorer; Alt+Tab opens our switcher");
         assert_eq!(ready_line(false, true, false, true), "keys: ready - Alt+Tab opens our switcher (log only: nothing is swallowed, sent or opened)");
     }
 }
