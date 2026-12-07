@@ -6088,6 +6088,9 @@ impl FolderView {
             } else {
                 self.navigate(Location::Path(path), cx);
             }
+        } else if self.picking && is_lnk(&path) {
+            // a shortcut to a folder opens the folder in the dialog, one to a file is picked as before (issue 1298)
+            self.open_shortcut(path, cx);
         } else if self.picking {
             cx.emit(FolderEvent::Picked(vec![path]));
         } else if is_lnk(&path) {
@@ -6104,8 +6107,11 @@ impl FolderView {
             let link = path.clone();
             let folder = cx.background_executor().spawn(async move { shortcut_folder(&link) }).await;
             let _ = this.update(cx, |this, cx| match folder {
-                Some(dir) if cx.global::<crate::settings::Settings>().open_folders_in_new_tab => cx.emit(FolderEvent::OpenInNewTab(Location::Path(dir))),
+                Some(dir) if cx.global::<crate::settings::Settings>().open_folders_in_new_tab && !this.picking => {
+                    cx.emit(FolderEvent::OpenInNewTab(Location::Path(dir)))
+                }
                 Some(dir) => this.navigate(Location::Path(dir), cx),
+                None if this.picking => cx.emit(FolderEvent::Picked(vec![path])),
                 None => open_in_background(path, cx),
             });
         })
