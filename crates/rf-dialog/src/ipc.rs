@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR};
 
-use crate::proto::{Request, Response};
+use crate::proto::{PickEvent, Request, Response};
 
 /// How long rustyfiles may take to pick up the request (a cold start is well under a second).
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -162,19 +162,48 @@ fn client_image(pipe: HANDLE) -> Option<PathBuf> {
 }
 
 fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    // (a sidecar can name the picker with `.` components or another spelling: compare the
+    // canonical paths, and by name when one of them no longer exists)
+    let canon = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let (a, b) = (canon(a), canon(b));
     a.to_string_lossy().trim_start_matches(r"\\?\").eq_ignore_ascii_case(b.to_string_lossy().trim_start_matches(r"\\?\"))
 }
 
+/// Whether `dir` is inside a cargo build tree: the DLL runs from `target\<profile>` or
+/// `target\<triple>\<profile>` (tests from `target\<profile>\deps`). A cargo target root has
+/// Cargo's `.rustc_info.json`; an installed copy under a folder merely called `target` does
+/// not. Only a build tree starts its own picker instance.
+fn is_cargo_build_dir(dir: &std::path::Path) -> bool {
+    dir.ancestors()
+        .find(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("target")))
+        .is_some_and(|target| target.join(".rustc_info.json").is_file())
+}
+
 /// Asks rustyfiles. `None`: it couldn't be reached or broke off (the caller shows Windows'
-/// own dialog instead).
-pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
+/// own dialog instead). While the picker is open, `on_event` is called for each action it
+/// reports; `before_request` runs once the picker is reachable (the app's opening events; it
+/// may change the request) and returns false when the dialog must not be shown.
+pub fn pick(
+    req: &mut Request,
+    owner: HWND,
+    before_request: impl FnOnce(&mut Request) -> bool,
+    mut on_event: impl FnMut(PickEvent),
+) -> Option<Response> {
     static N: AtomicU32 = AtomicU32::new(0);
     let name = format!(r"\\.\pipe\rustyfiles-pick-{}-{}-{}", unsafe { GetCurrentProcessId() }, N.fetch_add(1, Ordering::Relaxed), unguessable());
-    // next to the DLL (a dev build), or where the sidecar file says (the registered copy)
+    // Where the sidecar file says (the registered copy, and the tests' stand-in), else next to
+    // the DLL (a dev build). The explicit sidecar wins: a test binary in `target\...\deps` sits
+    // beside cargo's hard link of the real `rustyfiles.exe`.
     let dir = own_dir()?;
-    let exe = Some(dir.join("rustyfiles.exe"))
+    let build_tree = is_cargo_build_dir(&dir);
+    let exe = std::fs::read_to_string(dir.join("rustyfiles-exe.txt"))
+        .ok()
+        .map(|s| {
+            let p = PathBuf::from(s.trim());
+            if p.is_absolute() { p } else { dir.join(p) }
+        })
         .filter(|p| p.exists())
-        .or_else(|| std::fs::read_to_string(dir.join("rustyfiles-exe.txt")).ok().map(|s| PathBuf::from(s.trim())).filter(|p| p.exists()));
+        .or_else(|| Some(dir.join("rustyfiles.exe")).filter(|p| p.exists()));
     let Some(exe) = exe else {
         crate::log(&format!("pick: no rustyfiles.exe found from {}", dir.display()));
         return None;
@@ -199,7 +228,15 @@ pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
         let event = Handle(CreateEventW(None, true, false, None).ok()?);
         // rustyfiles' window has to come to the front over this app
         let _ = AllowSetForegroundWindow(ASFW_ANY);
-        if let Err(e) = std::process::Command::new(&exe).args(["--pick", &name]).spawn() {
+        let mut command = std::process::Command::new(&exe);
+        command.args(["--pick", &name]);
+        // A DLL registered straight from a build tree (`target\release`): the picker must be this
+        // build, not the installed one a fresh launch would forward to (and the pipe's other end
+        // would not be this exe). An installed DLL and app always come as one version.
+        if build_tree {
+            command.env("RUSTYFILES_MULTI_INSTANCE", "1");
+        }
+        if let Err(e) = command.spawn() {
             crate::log(&format!("pick: can't start {}: {e}", exe.display()));
             return None;
         }
@@ -228,21 +265,69 @@ pub fn pick(req: &Request, owner: HWND) -> Option<Response> {
                 return None;
             }
         }
+        // The app's opening events run only once the picker is really there: if they end the
+        // dialog, or if the picker could not start, Windows' dialog (if any) is shown without a
+        // second round of events. The events may set what goes in the request.
+        if !before_request(req) {
+            crate::log("pick: the opening events ended the dialog; request not sent");
+            return None;
+        }
         let mut out = Vec::new();
         crate::proto::write_msg(&mut out, req).ok()?;
+        if build_tree {
+            crate::log("pick: request written");
+        }
         if !io(pipe.0, event.0, &mut out, true) {
             return None;
         }
-        let mut len = [0u8; 4];
-        if !io(pipe.0, event.0, &mut len, false) {
-            crate::log("pick: the answer didn't arrive (pipe closed)");
-            return None;
+        loop {
+            let mut len = [0u8; 4];
+            if !io(pipe.0, event.0, &mut len, false) {
+                crate::log("pick: the answer didn't arrive (pipe closed)");
+                return None;
+            }
+            let n = u32::from_le_bytes(len);
+            if n > 16 << 20 {
+                return None;
+            }
+            let mut body = vec![0u8; n as usize];
+            if !io(pipe.0, event.0, &mut body, false) {
+                return None;
+            }
+            let value: serde_json::Value = serde_json::from_slice(&body).ok()?;
+            // While the dialog is open the picker reports actions; the last frame is the answer.
+            if value.get("event").is_some() {
+                if let Ok(event) = serde_json::from_value::<PickEvent>(value) {
+                    on_event(event);
+                }
+                continue;
+            }
+            crate::log(&format!("pick: answer of {} bytes", body.len()));
+            return serde_json::from_value::<Response>(value).ok();
         }
-        let mut body = vec![0u8; u32::from_le_bytes(len).min(16 << 20) as usize];
-        crate::log(&format!("pick: answer of {} bytes", body.len()));
-        if !io(pipe.0, event.0, &mut body, false) {
-            return None;
-        }
-        serde_json::from_slice(&body).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_cargo_build_dir;
+
+    #[test]
+    fn only_a_cargo_target_root_counts_as_a_build_tree() {
+        let root = std::env::temp_dir().join(format!("rf-ipc-target-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let target = root.join("target");
+        let deps = target.join("debug").join("deps");
+        std::fs::create_dir_all(&deps).unwrap();
+        assert!(!is_cargo_build_dir(&deps), "no Cargo metadata yet");
+        std::fs::write(target.join(".rustc_info.json"), b"{}").unwrap();
+        assert!(is_cargo_build_dir(&deps), "target\\debug\\deps is a build tree");
+        let triple = target.join("x86_64-pc-windows-msvc").join("debug");
+        std::fs::create_dir_all(&triple).unwrap();
+        assert!(is_cargo_build_dir(&triple), "target\\<triple>\\debug is a build tree");
+        let installed = root.join("Apps").join("target").join("app");
+        std::fs::create_dir_all(&installed).unwrap();
+        assert!(!is_cargo_build_dir(&installed), "an installed folder named target is not a build tree");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

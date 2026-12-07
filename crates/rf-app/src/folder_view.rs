@@ -5417,6 +5417,11 @@ impl FolderView {
         v.into_iter().filter_map(|i| self.path_of(i)).collect()
     }
 
+    /// The folder the Open / Save dialog is in, by the name the DLL can parse: a path.
+    pub(crate) fn picker_get_folder(&self) -> Option<String> {
+        self.current_dir().map(|p| p.to_string_lossy().into_owned())
+    }
+
     /// The selection, each with whether it is a folder (no disk access).
     pub fn selection_with_kind(&self) -> Vec<(PathBuf, bool)> {
         let mut v: Vec<u32> = self.selected.iter().copied().collect();

@@ -38,11 +38,15 @@ pub use com::*;
 
 #[cfg(windows)]
 mod com {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::ffi::c_void;
+    use std::rc::Rc;
 
-    use windows::Win32::Foundation::{CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_FAIL, E_NOINTERFACE, E_POINTER, ERROR_CANCELLED, HWND, S_FALSE, S_OK};
-    use windows::Win32::System::Com::{CoTaskMemAlloc, CoTaskMemFree, IClassFactory, IClassFactory_Impl};
+    use windows::Win32::Foundation::{
+        CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_BOUNDS, E_FAIL, E_NOINTERFACE, E_NOTIMPL, E_POINTER, ERROR_CANCELLED, HWND,
+        PROPERTYKEY, S_FALSE, S_OK,
+    };
+    use windows::Win32::System::Com::{CoTaskMemAlloc, CoTaskMemFree, IBindCtx, IClassFactory, IClassFactory_Impl};
     use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
     use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
     use windows::Win32::UI::Shell::Common::{COMDLG_FILTERSPEC, ITEMIDLIST};
@@ -53,7 +57,7 @@ mod com {
     use windows::core::{GUID, HRESULT, IUnknown, Interface, PCWSTR, PWSTR, Ref, Result, implement, w};
     use windows_core::{BOOL as WBOOL, IUnknownImpl as _};
 
-    use crate::proto::{Filter, Mode, Request};
+    use crate::proto::{Filter, Mode, PickEvent, Request};
 
     /// How long to wait before offering a pick to the app again after its OnFileOk said S_FALSE: Firefox's input protection waits
     /// `security.notification_enable_delay`, 500 ms out of the box, after the first folder.
@@ -139,6 +143,40 @@ mod com {
         }
     }
 
+    /// The list Windows' dialog answers with when nothing is selected: an `IShellItemArray`
+    /// whose count is zero. The shell has no helper that makes an empty one (both
+    /// `SHCreateShellItemArray` and `SHCreateShellItemArrayFromIDLists` refuse zero items).
+    #[implement(IShellItemArray)]
+    struct NoItems;
+
+    impl IShellItemArray_Impl for NoItems_Impl {
+        fn BindToHandler(&self, _: Ref<IBindCtx>, _: *const GUID, _: *const GUID, _: *mut *mut c_void) -> Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetPropertyStore(&self, _: windows::Win32::UI::Shell::PropertiesSystem::GETPROPERTYSTOREFLAGS, _: *const GUID, _: *mut *mut c_void) -> Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetPropertyDescriptionList(&self, _: *const PROPERTYKEY, _: *const GUID, _: *mut *mut c_void) -> Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetAttributes(
+            &self,
+            _: SIATTRIBFLAGS,
+            _: windows::Win32::System::SystemServices::SFGAO_FLAGS,
+        ) -> Result<windows::Win32::System::SystemServices::SFGAO_FLAGS> {
+            Ok(windows::Win32::System::SystemServices::SFGAO_FLAGS(0))
+        }
+        fn GetCount(&self) -> Result<u32> {
+            Ok(0)
+        }
+        fn GetItemAt(&self, _: u32) -> Result<IShellItem> {
+            Err(E_BOUNDS.into())
+        }
+        fn EnumItems(&self) -> Result<IEnumShellItems> {
+            Err(E_NOTIMPL.into())
+        }
+    }
+
     /// The picked paths as an item array, each item made as [`item_for`] makes one: a real item of the file system.
     ///
     /// WHY (issue 1107: Free Download Manager, a Qt 6 app, took no folder from rustyfiles' picker: "dialog.log: GetResults -> ok",
@@ -146,6 +184,9 @@ mod com {
     /// attributes: Qt's dialog code asks each item whether it is a file system item (SFGAO_FILESYSTEM) before it reads its path, got
     /// no, and read nothing. Windows' own dialog gives real items, as `GetResult` here already did (print drivers check the same).
     fn items_for(paths: &[String]) -> Result<IShellItemArray> {
+        if paths.is_empty() {
+            return Ok(NoItems.into());
+        }
         let mut pidls: Vec<*mut ITEMIDLIST> = Vec::new();
         for p in paths {
             // (the item's own ID list; a bare one only where the item cannot be made)
@@ -199,6 +240,23 @@ mod com {
         probe: Option<String>,
         /// While `Show` runs: the window that owns it, which is what the dialog's window is as far as the app can tell (`IOleWindow`).
         showing_owner: Option<isize>,
+        /// While the picker is open: what it shows, so the app's getters answer it.
+        live: Option<Live>,
+        /// The picker's own window, once it reports it (`IOleWindow::GetWindow`).
+        picker_hwnd: Option<isize>,
+        /// Whether this `Show` ran the app's opening events (Windows' own opening round is then suppressed on fallback).
+        opening_events_done: bool,
+        /// The HRESULT the app gave `Close`, if it did.
+        closed: Option<HRESULT>,
+    }
+
+    /// What the app can read while the picker is open (`GetFolder`, `GetFileName`, ...).
+    #[derive(Default, Clone)]
+    struct Live {
+        folder: String,
+        selection: Vec<String>,
+        file_name: String,
+        type_index: u32,
     }
 
     // not agile: Windows' dialog answers no to IAgileObject and IMarshal, so apps in another apartment get COM's proxy as they do with it
@@ -207,6 +265,8 @@ mod com {
         save: bool,
         real: IFileDialog,
         st: RefCell<State>,
+        /// Nonzero until this many sinks saw the suppressed opening `OnSelectionChange`.
+        suppress_opening: Rc<Cell<usize>>,
     }
 
     impl Dialog {
@@ -308,7 +368,12 @@ mod com {
             // Windows' defaults (a Save dialog asks before overwriting): an app that never calls
             // SetOptions relies on them
             let options = unsafe { real.GetOptions() }.unwrap_or_default();
-            Ok(Dialog { save, real, st: RefCell::new(State { type_index: 1, options, ..Default::default() }) })
+            Ok(Dialog {
+                save,
+                real,
+                st: RefCell::new(State { type_index: 1, options, ..Default::default() }),
+                suppress_opening: Rc::new(Cell::new(0)),
+            })
         }
 
         fn request(&self, owner: HWND) -> Request {
@@ -350,6 +415,8 @@ mod com {
                 app: exe_name(),
                 folder_label: String::new(),
                 folder_from_app: Some(folder_from_app),
+                live_events: true,
+                window_events: true,
             }
         }
     }
@@ -401,14 +468,162 @@ mod com {
         }
     }
 
+    impl Dialog_Impl {
+        /// What Windows' dialog tells the app's event sinks as it opens: the first file type
+        /// (when it has a type list), the folder it is about to show, that folder change, then
+        /// the (empty) selection. The request is built afterwards, so setters called in these
+        /// handlers reach the picker. Returns Err when a handler closed the dialog or refused the
+        /// starting folder.
+        fn opening_events(&self, owner: HWND, req: &mut Request) -> Result<()> {
+            let sinks: Vec<IFileDialogEvents> = self.st.borrow().sinks.iter().map(|(_, s)| s.clone()).collect();
+            let has_types = !self.st.borrow().filters.is_empty();
+            if !sinks.is_empty()
+                && let Ok(me) = self.to_interface::<IFileOpenDialog>().cast::<IFileDialog>()
+            {
+                if has_types {
+                    for s in &sinks {
+                        let _ = unsafe { (Interface::vtable(s).OnTypeChange)(Interface::as_raw(s), Interface::as_raw(&me)) };
+                    }
+                    if let Some(hr) = self.st.borrow().closed {
+                        return Err(hr.into());
+                    }
+                }
+                let mut denied = false;
+                let folder = {
+                    let st = self.st.borrow();
+                    st.folder.clone().or_else(|| st.default_folder.clone()).or_else(|| req.folder.clone())
+                };
+                if let Some(folder) = folder.as_deref()
+                    && let Ok(item) = item_for(folder)
+                {
+                    for s in &sinks {
+                        let hr = unsafe {
+                            (Interface::vtable(s).OnFolderChanging)(
+                                Interface::as_raw(s),
+                                Interface::as_raw(&me),
+                                Interface::as_raw(&item),
+                            )
+                        };
+                        if hr == S_FALSE {
+                            denied = true;
+                        }
+                    }
+                }
+                if let Some(hr) = self.st.borrow().closed {
+                    return Err(hr.into());
+                }
+                if denied {
+                    crate::log("show: the app refused the starting folder (OnFolderChanging S_FALSE)");
+                    self.st.borrow_mut().closed = Some(ERROR_CANCELLED.to_hresult());
+                    return Err(ERROR_CANCELLED.into());
+                }
+                for s in &sinks {
+                    let _ = unsafe { (Interface::vtable(s).OnFolderChange)(Interface::as_raw(s), Interface::as_raw(&me)) };
+                }
+                if let Some(hr) = self.st.borrow().closed {
+                    return Err(hr.into());
+                }
+                for s in &sinks {
+                    let _ = unsafe { (Interface::vtable(s).OnSelectionChange)(Interface::as_raw(s), Interface::as_raw(&me)) };
+                }
+            }
+            if let Some(hr) = self.st.borrow().closed {
+                return Err(hr.into());
+            }
+            let folder_label = self.folder_label();
+            if !folder_label.is_empty() {
+                crate::log(&format!("show: the app takes a folder too (its button says {folder_label:?} for one)"));
+            }
+            *req = self.request(owner);
+            req.folder_label = folder_label;
+            if let Some(hr) = self.st.borrow().closed {
+                return Err(hr.into());
+            }
+            self.st.borrow_mut().opening_events_done = true;
+            Ok(())
+        }
+
+        /// Windows' dialog for this Show, on the fallback paths. If our opening events already
+        /// ran, Windows' own opening round is dropped: the app must not hear it twice.
+        fn real_show(&self, owner: HWND) -> Result<()> {
+            let sinks = self.st.borrow().sinks.len();
+            self.suppress_opening.set(if self.st.borrow().opening_events_done { sinks } else { 0 });
+            let shown = unsafe { self.real.Show(Some(owner)) };
+            self.suppress_opening.set(0);
+            shown
+        }
+
+        fn event_sinks(&self) -> Vec<IFileDialogEvents> {
+            self.st.borrow().sinks.iter().map(|(_, s)| s.clone()).collect()
+        }
+
+        fn me(&self) -> Option<IFileDialog> {
+            self.to_interface::<IFileOpenDialog>().cast::<IFileDialog>().ok()
+        }
+
+        /// One thing the picker reports while it is open.
+        fn pick_event(&self, event: PickEvent) {
+            match event {
+                PickEvent::Window { hwnd } => {
+                    self.st.borrow_mut().picker_hwnd = Some(hwnd);
+                }
+                PickEvent::FileName { name } => {
+                    if let Some(live) = self.st.borrow_mut().live.as_mut() {
+                        live.file_name = name;
+                    }
+                }
+                PickEvent::SelectionChange { paths, folder, file_name } => {
+                    if let Some(live) = self.st.borrow_mut().live.as_mut() {
+                        live.selection = paths;
+                        live.folder = folder;
+                        live.file_name = file_name;
+                    }
+                    if let Some(me) = self.me() {
+                        for sink in self.event_sinks() {
+                            let _ = unsafe {
+                                (Interface::vtable(&sink).OnSelectionChange)(Interface::as_raw(&sink), Interface::as_raw(&me))
+                            };
+                        }
+                    }
+                }
+                PickEvent::FolderChange { folder } => {
+                    if let Some(live) = self.st.borrow_mut().live.as_mut() {
+                        live.folder = folder;
+                    }
+                    if let Some(me) = self.me() {
+                        for sink in self.event_sinks() {
+                            let _ =
+                                unsafe { (Interface::vtable(&sink).OnFolderChange)(Interface::as_raw(&sink), Interface::as_raw(&me)) };
+                        }
+                    }
+                }
+                PickEvent::TypeChange { index } => {
+                    if let Some(live) = self.st.borrow_mut().live.as_mut() {
+                        live.type_index = index;
+                    }
+                    if let Some(me) = self.me() {
+                        for sink in self.event_sinks() {
+                            let _ =
+                                unsafe { (Interface::vtable(&sink).OnTypeChange)(Interface::as_raw(&sink), Interface::as_raw(&me)) };
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     impl IModalWindow_Impl for Dialog_Impl {
         fn Show(&self, owner: HWND) -> Result<()> {
             trace("Show");
-            /// Clears `showing_owner` however Show returns.
+            /// Clears the per-Show state however Show returns.
             struct Shown<'a>(&'a RefCell<State>);
             impl Drop for Shown<'_> {
                 fn drop(&mut self) {
-                    self.0.borrow_mut().showing_owner = None;
+                    let mut st = self.0.borrow_mut();
+                    st.showing_owner = None;
+                    st.live = None;
+                    st.picker_hwnd = None;
+                    st.opening_events_done = false;
                 }
             }
             let _shown = Shown(&self.st);
@@ -417,12 +632,16 @@ mod com {
                 crate::log(&format!("show: Windows' dialog (customized={})", self.st.borrow().customized));
                 return unsafe { self.real.Show(Some(owner)) };
             }
-            let folder_label = self.folder_label();
-            let mut req = self.request(owner);
-            if !folder_label.is_empty() {
-                crate::log(&format!("show: the app takes a folder too (its button says {folder_label:?} for one)"));
+            {
+                // (a second Show on the same object starts with no answer from the first, and
+                // no Close from before it)
+                let mut st = self.st.borrow_mut();
+                st.result = None;
+                st.closed = None;
+                st.probe = None;
+                st.picker_hwnd = None;
             }
-            req.folder_label = folder_label;
+            let mut req = self.request(owner);
             let has_owner = !owner.is_invalid();
             {
                 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
@@ -436,40 +655,65 @@ mod com {
                     let _ = EnableWindow(owner, false);
                 }
             }
-            // Windows' dialog tells its event sinks that its first folder is in place (OnFolderChange) as it opens. Firefox's input
-            // protection (FileDialogInputProtector) refuses any OnFileOk that comes before that, or within its delay after it, with
-            // S_FALSE: without this every pick in Firefox was refused (issue 116). Told now, before the user is asked.
-            {
-                let sinks: Vec<IFileDialogEvents> = self.st.borrow().sinks.iter().map(|(_, s)| s.clone()).collect();
-                if !sinks.is_empty()
-                    && let Ok(me) = self.to_interface::<IFileOpenDialog>().cast::<IFileDialog>()
-                {
-                    for s in &sinks {
-                        let _ = unsafe { (Interface::vtable(s).OnFolderChange)(Interface::as_raw(s), Interface::as_raw(&me)) };
-                    }
-                }
-            }
             // (from here until Show returns the app may ask for the dialog's window: WPF does in OnFileOk, see `IOleWindow_Impl`)
-            self.st.borrow_mut().showing_owner = Some(owner.0 as isize);
+            {
+                let mut st = self.st.borrow_mut();
+                st.showing_owner = Some(owner.0 as isize);
+                // Windows' dialog answers its getters with what is on screen; ours answers with what the picker shows.
+                st.live = Some(Live {
+                    folder: req.folder.clone().unwrap_or_default(),
+                    selection: Vec::new(),
+                    file_name: req.file_name.clone(),
+                    type_index: req.filter_index,
+                });
+            }
+            // Windows' dialog sends these as it opens; a picker that cannot start must fall
+            // back to Windows' dialog without a second round from it. So they run only after
+            // the picker's pipe is connected (`ipc::pick` calls back here). `opening_events`
+            // also rebuilds the request, so every opening-handler setter reaches the picker.
             #[cfg(test)]
-            let answer = tests::CANNED.with(|c| c.borrow_mut().take());
+            let answer = {
+                if self.opening_events(owner, &mut req).is_err() {
+                    if has_owner {
+                        unsafe {
+                            let _ = EnableWindow(owner, true);
+                            let _ = SetForegroundWindow(owner);
+                        }
+                    }
+                    if let Some(hr) = self.st.borrow().closed {
+                        crate::log(&format!("show: the app closed the dialog while opening ({hr:?})"));
+                        return if hr == S_OK { Ok(()) } else { Err(hr.into()) };
+                    }
+                    return Err(ERROR_CANCELLED.into());
+                }
+                tests::CANNED.with(|c| c.borrow_mut().take())
+            };
             #[cfg(not(test))]
-            let answer = crate::ipc::pick(&req, owner);
+            let answer = crate::ipc::pick(
+                &mut req,
+                owner,
+                |req| self.opening_events(owner, req).is_ok(),
+                |event| self.pick_event(event),
+            );
             if has_owner {
                 unsafe {
                     let _ = EnableWindow(owner, true);
                     let _ = SetForegroundWindow(owner);
                 }
             }
+            if let Some(hr) = self.st.borrow().closed {
+                crate::log(&format!("show: the app closed the dialog ({hr:?})"));
+                return if hr == S_OK { Ok(()) } else { Err(hr.into()) };
+            }
             let Some(resp) = answer else {
                 // rustyfiles couldn't help: Windows' dialog, set up as the app asked
                 crate::log(&format!("show: no answer from rustyfiles ({:?}), Windows' dialog", req.mode));
-                return unsafe { self.real.Show(Some(owner)) };
+                return self.real_show(owner);
             };
             if resp.windows {
                 // "Use Windows' dialog for this app": this time already (later ones are not wrapped at all, see the factory)
                 crate::log("show: the user chose Windows' dialog for this app");
-                return unsafe { self.real.Show(Some(owner)) };
+                return self.real_show(owner);
             }
             if !resp.ok || resp.paths.is_empty() {
                 crate::log("show: cancelled");
@@ -536,7 +780,10 @@ mod com {
     impl windows::Win32::System::Ole::IOleWindow_Impl for Dialog_Impl {
         fn GetWindow(&self) -> Result<HWND> {
             trace("GetWindow");
-            if let Some(h) = self.st.borrow().showing_owner {
+            if let Some(owner) = self.st.borrow().showing_owner {
+                // Once the picker is up, its own window is the one the app sees; before that
+                // (the opening events) the owner is the only in-process window there is.
+                let h = self.st.borrow().picker_hwnd.unwrap_or(owner);
                 return Ok(HWND(h as *mut c_void));
             }
             unsafe { self.real.cast::<windows::Win32::System::Ole::IOleWindow>()?.GetWindow() }
@@ -590,6 +837,9 @@ mod com {
             if self.st.borrow().result.is_some() {
                 return Ok(self.st.borrow().type_index);
             }
+            if let Some(index) = self.st.borrow().live.as_ref().map(|l| l.type_index).filter(|i| *i > 0) {
+                return Ok(index);
+            }
             unsafe { self.real.GetFileTypeIndex() }
         }
         fn Advise(&self, sink: Ref<IFileDialogEvents>) -> Result<u32> {
@@ -598,7 +848,13 @@ mod com {
             // Windows' dialog is given a relay: what it tells the sink names THIS object, the one the app holds (see `Relay`)
             let me = self.to_interface::<IFileOpenDialog>().cast::<IFileDialog>()?;
             let me_custom = self.to_interface::<IFileDialogCustomize>();
-            let relay: IFileDialogEvents = Relay { app: s.clone(), me: me.as_raw(), me_custom: me_custom.as_raw() }.into();
+            let relay: IFileDialogEvents = Relay {
+                app: s.clone(),
+                me: me.as_raw(),
+                me_custom: me_custom.as_raw(),
+                suppress: self.suppress_opening.clone(),
+            }
+            .into();
             let cookie = unsafe { self.real.Advise(&relay)? };
             self.st.borrow_mut().sinks.push((cookie, s.clone()));
             Ok(cookie)
@@ -637,6 +893,9 @@ mod com {
                     return item_for(&dir.to_string_lossy());
                 }
             }
+            if let Some(folder) = self.st.borrow().live.as_ref().map(|l| l.folder.clone()).filter(|f| !f.is_empty()) {
+                return item_for(&folder);
+            }
             unsafe { self.real.GetFolder() }
         }
         fn GetCurrentSelection(&self) -> Result<IShellItem> {
@@ -647,6 +906,9 @@ mod com {
                 return item_for(&p);
             }
             if let Some(first) = self.first_picked() {
+                return item_for(&first);
+            }
+            if let Some(first) = self.st.borrow().live.as_ref().and_then(|l| l.selection.first().cloned()) {
                 return item_for(&first);
             }
             unsafe { self.real.GetCurrentSelection() }
@@ -664,6 +926,9 @@ mod com {
             if self.st.borrow().result.is_some() {
                 crate::log("GetFileName");
                 return co_string(&self.st.borrow().file_name);
+            }
+            if let Some(name) = self.st.borrow().live.as_ref().map(|l| l.file_name.clone()) {
+                return co_string(&name);
             }
             unsafe { self.real.GetFileName() }
         }
@@ -683,7 +948,14 @@ mod com {
         }
         fn GetResult(&self) -> Result<IShellItem> {
             trace("GetResult");
-            if let Some(first) = self.first_picked() {
+            let live = self.st.borrow().live.as_ref().and_then(|l| {
+                l.selection.first().cloned().or_else(|| {
+                    (!l.folder.is_empty() && !l.file_name.is_empty())
+                        .then(|| std::path::Path::new(&l.folder).join(&l.file_name).to_string_lossy().into_owned())
+                })
+            });
+            let first = self.first_picked().or(live);
+            if let Some(first) = first {
                 let r = item_for(&first);
                 // whether the app gets a file system item (what print drivers check)
                 let fs = r.as_ref().ok().and_then(|i| unsafe { i.GetAttributes(windows::Win32::System::SystemServices::SFGAO_FILESYSTEM) }.ok()).is_some_and(|a| a.0 & windows::Win32::System::SystemServices::SFGAO_FILESYSTEM.0 != 0);
@@ -703,6 +975,9 @@ mod com {
         }
         fn Close(&self, hr: HRESULT) -> Result<()> {
             trace("Close");
+            // Windows' Close ends Show with this HRESULT. While the opening events run, Show
+            // checks it before the request goes; the picker itself learns it in the next PR.
+            self.st.borrow_mut().closed = Some(hr);
             unsafe { self.real.Close(hr) }
         }
         fn SetClientGuid(&self, guid: *const GUID) -> Result<()> {
@@ -730,12 +1005,26 @@ mod com {
                 crate::log(&format!("GetResults -> {}", if a.is_ok() { "ok" } else { "FAILED" }));
                 return a;
             }
+            if let Some(selection) = self.st.borrow().live.as_ref().map(|l| l.selection.clone()).filter(|s| !s.is_empty()) {
+                return items_for(&selection);
+            }
+            // (while rustyfiles is showing it: no selection is an empty list, not an error, as
+            // Windows' dialog answers at the opening OnSelectionChange)
+            if self.st.borrow().live.is_some() {
+                return items_for(&[]);
+            }
             unsafe { self.real.cast::<IFileOpenDialog>()?.GetResults() }
         }
         fn GetSelectedItems(&self) -> Result<IShellItemArray> {
             trace("GetSelectedItems");
             if let Some(r) = self.picked() {
                 return items_for(&r);
+            }
+            if let Some(selection) = self.st.borrow().live.as_ref().map(|l| l.selection.clone()).filter(|s| !s.is_empty()) {
+                return items_for(&selection);
+            }
+            if self.st.borrow().live.is_some() {
+                return items_for(&[]);
             }
             unsafe { self.real.cast::<IFileOpenDialog>()?.GetSelectedItems() }
         }
@@ -797,6 +1086,8 @@ mod com {
         app: IFileDialogEvents,
         me: *mut c_void,
         me_custom: *mut c_void,
+        /// Nonzero until this many sinks saw the suppressed opening `OnSelectionChange`.
+        suppress: Rc<Cell<usize>>,
     }
 
     /// An HRESULT as the `Result` of an implemented method, keeping a success code other than S_OK (an OnFileOk's S_FALSE refuses the
@@ -810,13 +1101,23 @@ mod com {
             pass(unsafe { (Interface::vtable(&self.app).OnFileOk)(Interface::as_raw(&self.app), self.me) })
         }
         fn OnFolderChanging(&self, _: Ref<IFileDialog>, folder: Ref<IShellItem>) -> Result<()> {
+            if self.suppress.get() > 0 {
+                return Ok(());
+            }
             let f = folder.as_ref().map_or(std::ptr::null_mut(), Interface::as_raw);
             pass(unsafe { (Interface::vtable(&self.app).OnFolderChanging)(Interface::as_raw(&self.app), self.me, f) })
         }
         fn OnFolderChange(&self, _: Ref<IFileDialog>) -> Result<()> {
+            if self.suppress.get() > 0 {
+                return Ok(());
+            }
             pass(unsafe { (Interface::vtable(&self.app).OnFolderChange)(Interface::as_raw(&self.app), self.me) })
         }
         fn OnSelectionChange(&self, _: Ref<IFileDialog>) -> Result<()> {
+            if self.suppress.get() > 0 {
+                self.suppress.set(self.suppress.get() - 1);
+                return Ok(());
+            }
             pass(unsafe { (Interface::vtable(&self.app).OnSelectionChange)(Interface::as_raw(&self.app), self.me) })
         }
         fn OnShareViolation(&self, _: Ref<IFileDialog>, item: Ref<IShellItem>) -> Result<FDE_SHAREVIOLATION_RESPONSE> {
@@ -825,6 +1126,9 @@ mod com {
             pass(unsafe { (Interface::vtable(&self.app).OnShareViolation)(Interface::as_raw(&self.app), self.me, i, &mut r) }).map(|_| r)
         }
         fn OnTypeChange(&self, _: Ref<IFileDialog>) -> Result<()> {
+            if self.suppress.get() > 0 {
+                return Ok(());
+            }
             pass(unsafe { (Interface::vtable(&self.app).OnTypeChange)(Interface::as_raw(&self.app), self.me) })
         }
         fn OnOverwrite(&self, _: Ref<IFileDialog>, item: Ref<IShellItem>) -> Result<FDE_OVERWRITE_RESPONSE> {
@@ -1142,6 +1446,33 @@ mod com {
             }
         }
 
+        /// The fallback shows Windows' dialog after our opening events ran: Windows' own opening
+        /// round must not reach the app a second time.
+        #[test]
+        fn the_fallback_does_not_repeat_the_opening_events() {
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            }
+            let open: IFileOpenDialog = Dialog::new(false).unwrap().into();
+            let dialog: IFileDialog = open.cast().unwrap();
+            let told = std::rc::Rc::new(RefCell::new(Vec::new()));
+            let sink: IFileDialogEvents = Remembers { told: told.clone() }.into();
+            let suppress = Rc::new(Cell::new(1));
+            let relay: IFileDialogEvents = Relay {
+                app: sink,
+                me: dialog.as_raw(),
+                me_custom: std::ptr::null_mut(),
+                suppress: suppress.clone(),
+            }
+            .into();
+            let _ = unsafe { relay.OnTypeChange(&dialog) };
+            assert!(told.borrow().is_empty(), "the opening type event is suppressed");
+            let _ = unsafe { relay.OnSelectionChange(&dialog) };
+            assert_eq!(suppress.get(), 0, "the opening selection event was the last one suppressed");
+            let _ = unsafe { relay.OnTypeChange(&dialog) };
+            assert_eq!(told.borrow().len(), 1, "the app hears the next one");
+        }
+
         /// Issue 163: what Windows' dialog tells the app's sink names the dialog the app holds, and the app's answer comes back whole.
         #[test]
         fn windows_dialog_events_reach_the_app_with_its_own_dialog() {
@@ -1153,8 +1484,13 @@ mod com {
             let told = std::rc::Rc::new(RefCell::new(Vec::new()));
             let sink: IFileDialogEvents = Remembers { told: told.clone() }.into();
             let theirs = real_dialog(&FileSaveDialog).unwrap();
-            let relay: IFileDialogEvents =
-                Relay { app: sink, me: mine.as_raw(), me_custom: dialog.cast::<IFileDialogCustomize>().unwrap().as_raw() }.into();
+            let relay: IFileDialogEvents = Relay {
+                app: sink,
+                me: mine.as_raw(),
+                me_custom: dialog.cast::<IFileDialogCustomize>().unwrap().as_raw(),
+                suppress: Rc::new(Cell::new(0)),
+            }
+            .into();
             // Windows' dialog calls the relay with ITSELF
             let ok = unsafe { (Interface::vtable(&relay).OnFileOk)(Interface::as_raw(&relay), Interface::as_raw(&theirs)) };
             let _ = unsafe { relay.OnTypeChange(&theirs) };
