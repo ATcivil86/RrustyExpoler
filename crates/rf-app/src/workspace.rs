@@ -5062,9 +5062,11 @@ impl Workspace {
         };
         let eject_id = id.clone();
         let eject_hover = p.pressed;
-        let windows_home = windows_theme && matches!(&target, Location::Home);
-        let recycle_icon_watch = windows_theme && matches!(&target, Location::RecycleBin);
-        let shell_icon = if windows_theme {
+        // Windows' own pictures: the Explorer look's, or the other look's with its switch on (issue 1211)
+        let windows_icons = windows_theme || cx.global::<crate::settings::Settings>().sidebar_windows_icons;
+        let windows_home = windows_icons && matches!(&target, Location::Home);
+        let recycle_icon_watch = windows_icons && matches!(&target, Location::RecycleBin);
+        let shell_icon = if windows_icons {
             let icon_px = if rail { 18 } else { 16 };
             match &target {
                 Location::Home => None,
