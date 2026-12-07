@@ -1,4 +1,7 @@
 {
+"Torrents and magnet links are downloaded with HyperDownload": "Les torrents et liens magnet se téléchargent avec HyperDownload",
+"HyperDownload is a free add-on of rustyfiles. Install it in Settings › Add-ons, then open the link again.": "HyperDownload est un module gratuit de rustyfiles. Installez-le dans Réglages › Modules, puis rouvrez le lien.",
+"Open Add-ons": "Ouvrir les modules",
 "“%@” can’t be moved to the Trash because its volume doesn’t have one.": "Impossible de placer « %@ » dans la corbeille, car son volume n’en a pas.",
 "%lld items can’t be moved to the Trash because their volume doesn’t have one.": "Impossible de placer %lld éléments dans la corbeille, car leur volume n’en a pas.",
 "Do you want to delete them immediately? This can’t be undone.": "Voulez-vous les supprimer immédiatement ? Cette action est irréversible.",

@@ -1,4 +1,7 @@
 {
+"Torrents and magnet links are downloaded with HyperDownload": "Els torrents i els enllaços magnet es baixen amb HyperDownload",
+"HyperDownload is a free add-on of rustyfiles. Install it in Settings › Add-ons, then open the link again.": "HyperDownload és un complement gratuït de rustyfiles. Instal·leu-lo a Configuració › Complements i torneu a obrir l’enllaç.",
+"Open Add-ons": "Obre els complements",
 "“%@” can’t be moved to the Trash because its volume doesn’t have one.": "No es pot traslladar «%@» a la paperera perquè el seu volum no en té.",
 "%lld items can’t be moved to the Trash because their volume doesn’t have one.": "No es poden traslladar %lld elements a la paperera perquè el seu volum no en té.",
 "Do you want to delete them immediately? This can’t be undone.": "Voleu eliminar-los immediatament? No es pot desfer.",

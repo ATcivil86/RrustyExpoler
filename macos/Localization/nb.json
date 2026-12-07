@@ -1,4 +1,7 @@
 {
+"Torrents and magnet links are downloaded with HyperDownload": "Torrenter og magnetlenker lastes ned med HyperDownload",
+"HyperDownload is a free add-on of rustyfiles. Install it in Settings › Add-ons, then open the link again.": "HyperDownload er et gratis tillegg til rustyfiles. Installer det under Innstillinger › Tillegg, og åpne lenken på nytt.",
+"Open Add-ons": "Åpne tillegg",
 "“%@” can’t be moved to the Trash because its volume doesn’t have one.": "«%@» kan ikke flyttes til papirkurven fordi volumet ikke har en.",
 "%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld objekter kan ikke flyttes til papirkurven fordi volumet deres ikke har en.",
 "Do you want to delete them immediately? This can’t be undone.": "Vil du slette dem med en gang? Dette kan ikke angres.",

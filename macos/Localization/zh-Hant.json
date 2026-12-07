@@ -1,4 +1,7 @@
 {
+"Torrents and magnet links are downloaded with HyperDownload": "種子和磁力連結使用 HyperDownload 下載",
+"HyperDownload is a free add-on of rustyfiles. Install it in Settings › Add-ons, then open the link again.": "HyperDownload 是 rustyfiles 的免費附加元件。請在「設定 › 附加元件」中安裝，然後重新打開連結。",
+"Open Add-ons": "打開附加元件",
 "“%@” can’t be moved to the Trash because its volume doesn’t have one.": "「%@」無法移到垃圾桶，因為它所在的卷宗沒有垃圾桶。",
 "%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld 個項目無法移到垃圾桶，因為它們所在的卷宗沒有垃圾桶。",
 "Do you want to delete them immediately? This can’t be undone.": "要立即刪除它們嗎？此動作無法還原。",
