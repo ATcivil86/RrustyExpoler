@@ -101,7 +101,15 @@ impl IslandGlass {
             return;
         }
         self.plain = plain;
-        if self.attached {
+        // A solid island lets go of the glass engine altogether: a window the engine holds is kept out of the screen capture
+        // (`WDA_EXCLUDEFROMCAPTURE` where the capture session has no exclusion list), so the dock would be missing from screen sharing,
+        // recordings and screenshots although it draws no glass.
+        if plain {
+            self.release();
+        } else if self.hwnd != 0 && !self.attached {
+            self.machine = Machine::default();
+            self.attach(now_ms());
+        } else if self.attached {
             rf_win::glass::set_options(self.hwnd, self.engine_options());
         }
     }
@@ -210,6 +218,10 @@ impl IslandGlass {
     }
 
     fn attach(&mut self, now_ms: u64) {
+        // the solid background has no glass: the engine is not even told about the window (see `set_plain`)
+        if self.plain {
+            return;
+        }
         // HyperGlass draws itself via DirectComposition + Desktop Duplication on Windows 10 rather than Windows 11's
         // `DWMWA_SYSTEMBACKDROP_TYPE` (`settings::materials_available`), so gate it on `glass_available` instead.
         // Users who prefer a solid dock still have Settings > Dock > "Solid background" (`look::plain`), and any
