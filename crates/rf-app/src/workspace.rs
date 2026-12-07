@@ -901,11 +901,16 @@ fn remember_search(history: &mut Vec<String>, q: &str) {
     history.truncate(10);
 }
 
+/// The pages a window keeps in one tab: asked for again, the tab that shows them comes to the front (issues 281, 300, 1412).
+fn one_tab_per_window(loc: &Location) -> bool {
+    matches!(loc, Location::Settings | Location::RecycleBin | Location::Downloads)
+}
+
 /// Where a new tab asked for by the user starts: Home, or the place of the tab in front when the setting says "the current
 /// folder". Settings and the Recycle Bin are one tab per window, so "the same place again" would only go back to that tab and
 /// no tab would open (issue 358): from them a new tab starts at Home.
 fn new_tab_start(current_folder: bool, front: Option<Location>) -> Location {
-    front.filter(|loc| current_folder && !matches!(loc, Location::Settings | Location::RecycleBin)).unwrap_or(Location::Home)
+    front.filter(|loc| current_folder && !one_tab_per_window(loc)).unwrap_or(Location::Home)
 }
 
 /// The tabs (their places in `keys`, ascending) that show what an earlier one shows: the same place in each pane. Of each such group
@@ -954,6 +959,7 @@ mod new_tab_tests {
         // (issue 358: these are one tab per window, so asking for the same place again opened nothing)
         assert_eq!(new_tab_start(true, Some(Location::Settings)), Location::Home);
         assert_eq!(new_tab_start(true, Some(Location::RecycleBin)), Location::Home);
+        assert_eq!(new_tab_start(true, Some(Location::Downloads)), Location::Home);
     }
 }
 
@@ -1695,9 +1701,9 @@ impl Workspace {
     }
 
     pub fn open_tab(&mut self, loc: Location, window: &mut Window, cx: &mut Context<Self>) {
-        // Settings and the Recycle Bin are one tab per window: a second request goes to the tab that is there (issues 281, 300).
-        // Home is not in this rule: a new tab IS a Home tab.
-        if matches!(loc, Location::Settings | Location::RecycleBin)
+        // Settings, the Recycle Bin and HyperDownload's page are one tab per window: a second request goes to the tab that is there
+        // (issues 281, 300, 1412). Home is not in this rule: a new tab IS a Home tab.
+        if one_tab_per_window(&loc)
             && let Some(ix) = self.tab_showing(&loc, cx)
         {
             self.activate(ix, window, cx);
@@ -2435,6 +2441,14 @@ impl Workspace {
 
     fn navigate(&mut self, loc: Location, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(loc, Location::Settings) && let Some(ix) = self.settings_tab_elsewhere(cx) {
+            self.activate(ix, window, cx);
+            return;
+        }
+        // HyperDownload's page asked for in a tab while another tab shows it: that tab comes to the front (issue 1412)
+        if matches!(loc, Location::Downloads)
+            && let Some(ix) = self.tab_showing(&loc, cx)
+            && ix != self.active
+        {
             self.activate(ix, window, cx);
             return;
         }
