@@ -1102,6 +1102,13 @@ impl FolderView {
                         icon(L::ArrowLeftRight),
                         act(&me, |v, _, cx| v.invert_selected_items(cx)),
                     )),
+                    // (discussion 1419: the right-click menu's "Select same type" here too, and on the bar when asked for)
+                    ("selectsame", Item::action(
+                        t!("Aynı türdekileri seç"),
+                        icon(L::Files),
+                        act(&me, |v, _, cx| v.select_same_type(cx)),
+                    )
+                    .enabled(!none)),
                     ("", Item::Separator),
                     ("props", Item::action(
                         t!("Özellikler"),
@@ -2527,14 +2534,21 @@ mod new_menu_tests {
 }
 
 /// The More menu's commands, by the keys the toolbar knows them by (`MORE_EXIT` is the menu's own Exit).
-pub const MORE_KEYS: [&str; 8] = ["undo", "redo", "selectall", "selectnone", "invertsel", "props", "settings", MORE_EXIT];
+pub const MORE_KEYS: [&str; 9] = ["undo", "redo", "selectall", "selectnone", "invertsel", "selectsame", "props", "settings", MORE_EXIT];
 /// The key of the More menu's Exit: listed in `toolbar_hidden` when it is turned off (issue 443).
 pub const MORE_EXIT: &str = "more-exit";
+/// A command left out of the More menu by the user is listed in `toolbar_hidden` under this prefix ("more:undo"); Exit keeps its own
+/// key, `MORE_EXIT`.
+pub const MORE_HIDE_PREFIX: &str = "more:";
 
 /// Whether the More menu leaves the command `key` out: a command that stands on the toolbar as a button of its own is not asked for
 /// there a second time (issue 402), as Explorer's "See more" has only what its bar has no room for (the bar hidden: all of them);
 /// Exit, when it is turned off (issue 443).
 pub fn more_left_out(st: &crate::settings::Settings, key: &str) -> bool {
+    // hidden from the menu by name (issue 406: a command switched off on the bar fell into More, and some wanted it gone)
+    if st.toolbar_hidden.iter().any(|h| h.strip_prefix(MORE_HIDE_PREFIX) == Some(key)) {
+        return true;
+    }
     match key {
         MORE_EXIT => st.toolbar_hidden.iter().any(|h| h == key),
         // (on the bar unless hidden, in either look)
@@ -2563,7 +2577,7 @@ pub fn more_all_disabled(st: &crate::settings::Settings, can_undo: bool, can_red
     MORE_KEYS.iter().filter(|k| !more_left_out(st, k)).all(|&k| match k {
         "undo" => !can_undo,
         "redo" => !can_redo,
-        "selectnone" => !any_selected,
+        "selectnone" | "selectsame" => !any_selected,
         _ => false,
     })
 }
@@ -2594,13 +2608,25 @@ mod more_tests {
         assert!(!more_left_out(&s, MORE_EXIT), "Exit is there unless turned off");
         s.toolbar_hidden.push(MORE_EXIT.into());
         assert!(more_left_out(&s, MORE_EXIT));
-        for k in ["undo", "redo", "selectall", "selectnone", "invertsel", "settings"] {
+        for k in ["undo", "redo", "selectall", "selectnone", "invertsel", "selectsame", "settings"] {
             s.toolbar_extra.push(k.into());
         }
         s.toolbar_hidden.retain(|h| h != "props");
         assert!(more_is_empty(&s), "every command on the bar and Exit off");
         s.show_toolbar = false;
         assert!(!more_is_empty(&s), "with the bar hidden the menu has them all");
+    }
+
+    /// A command hidden from the More menu by name stays out of it whether or not it is on the bar (issue 406).
+    #[test]
+    fn a_command_hidden_from_more_is_left_out_even_off_the_bar() {
+        let mut s = crate::settings::Settings::default();
+        assert!(!more_left_out(&s, "selectnone"), "off the bar: in More, as before");
+        s.toolbar_hidden.push(format!("{}selectnone", super::MORE_HIDE_PREFIX));
+        assert!(more_left_out(&s, "selectnone"));
+        assert!(!more_left_out(&s, "selectall"), "only the one named");
+        s.show_toolbar = false;
+        assert!(more_left_out(&s, "selectnone"), "with the bar hidden too");
     }
 
     #[test]

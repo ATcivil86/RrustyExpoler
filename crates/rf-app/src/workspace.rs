@@ -4602,6 +4602,12 @@ impl Workspace {
                     })
                     .into_any_element()
                 }),
+                "selectsame" => extra("selectsame").then(|| {
+                    cmd("cb-selectsame", L::Files, "Aynı türdekileri seç", in_folder && has_sel, look("selectsame"), cx, |this, _, cx| {
+                        this.active_tab().clone().update(cx, |v, cx| v.select_same_type(cx))
+                    })
+                    .into_any_element()
+                }),
                 // (with nothing to offer, no button: issue 443)
                 // (off unless asked for: discussion 677) the archive submenus of the right-click menu, for the selection
                 "compress" => extra("compress").then(|| drop("cb-compress", L::Archive, None, "Sıkıştır", has_sel && in_folder, look("compress"), cx, |_, _| crate::ctx_menu::BarMenu::Compress).into_any_element()),

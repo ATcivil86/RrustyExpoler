@@ -1006,6 +1006,7 @@ fn toolbar_icon_of(key: &str) -> L {
         "selectall" => L::SquareCheck,
         "selectnone" => L::Square,
         "invertsel" => L::ArrowLeftRight,
+        "selectsame" => L::Files,
         "compress" => L::Archive,
         "extract" => L::FolderOutput,
         "more" => L::Ellipsis,
@@ -1933,6 +1934,55 @@ fn hidden_drives_card(p: &Palette, s: &Settings) -> AnyElement {
 
 /// Programs' commands left out of the right-click menu one by one: a button per command seen in a menu since rustyfiles started (and
 /// per command hidden, seen or not), pressed in while it is hidden; a click hides or shows it.
+/// The More menu's commands, each a button that leaves it out of the menu or brings it back (issue 406: a command switched off on the
+/// bar falls into More, as it always did; this is for the ones not wanted anywhere). Exit has its own switch above.
+fn more_hidden_row(p: &Palette, bar_hidden: &[String]) -> AnyElement {
+    const MORE: [(&str, &str); 8] = [
+        ("undo", "Geri al"),
+        ("redo", "Yinele"),
+        ("selectall", "Tümünü seç"),
+        ("selectnone", "Hiçbirini seçme"),
+        ("invertsel", "Seçimi tersine çevir"),
+        ("selectsame", "Aynı türdekileri seç"),
+        ("props", "Özellikler"),
+        ("settings", "Ayarlar"),
+    ];
+    let mut row = h_flex().flex_wrap().gap_2().items_center().justify_end();
+    for (i, (key, label)) in MORE.into_iter().enumerate() {
+        let name = format!("{}{key}", crate::ctx_menu::MORE_HIDE_PREFIX);
+        let off = bar_hidden.iter().any(|h| *h == name);
+        row = row.child(
+            h_flex()
+                .id(("more-hide", i))
+                .h(px(28.))
+                .px_2p5()
+                .gap_1p5()
+                .items_center()
+                .rounded(theme::RADIUS_SM)
+                .border_1()
+                .border_color(if off { p.accent } else { p.border })
+                .bg(p.hover)
+                .text_sm()
+                .when(off, |d| d.text_color(p.text_secondary))
+                .cursor_pointer()
+                .hover(|d| d.bg(p.pressed))
+                .child(Icon::new(if off { L::EyeOff } else { L::Eye }).size(px(14.)))
+                .child(crate::i18n::t(label).to_string())
+                .on_click(move |_, _, cx| {
+                    let name = name.clone();
+                    settings::update(cx, move |s| {
+                        if off {
+                            s.toolbar_hidden.retain(|h| *h != name);
+                        } else if !s.toolbar_hidden.contains(&name) {
+                            s.toolbar_hidden.push(name);
+                        }
+                    })
+                }),
+        );
+    }
+    sub(p, t!("Diğer menüsünden gizlenenler"), Some(t!("Bir komuta tıklayınca Diğer menüsünde gösterilmez; yeniden tıklayınca yine gösterilir. Çubuktan kaldırılan komutlar Diğer'e düşer.")), row.into_any_element())
+}
+
 fn hidden_commands_card(p: &Palette, s: &Settings) -> AnyElement {
     use crate::ctx_menu::CommandOrigin;
     let mut all: Vec<(String, String, Option<CommandOrigin>)> = crate::ctx_menu::seen_commands().into_iter().map(|(k, shown, o)| (k, shown, Some(o))).collect();
@@ -3080,7 +3130,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         move || {
             use crate::toolbar_layout::{Look, SEP};
             // (key, id, label, off unless asked for)
-            const BUTTONS: [(&str, &str, &str, bool); 30] = [
+            const BUTTONS: [(&str, &str, &str, bool); 31] = [
                 ("new", "tb-new", "Yeni", false),
                 ("newfolder", "tb-newfolder", "Yeni klasör", true),
                 ("cut", "tb-cut", "Kes", false),
@@ -3103,6 +3153,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 ("selectall", "tb-selectall", "Tümünü seç", true),
                 ("selectnone", "tb-selectnone", "Hiçbirini seçme", true),
                 ("invertsel", "tb-invertsel", "Seçimi tersine çevir", true),
+                ("selectsame", "tb-selectsame", "Aynı türdekileri seç", true),
                 ("compress", "tb-compress", "Sıkıştır", true),
                 ("extract", "tb-extract", "Çıkar", true),
                 ("more", "tb-more", "Diğer", false),
@@ -3243,6 +3294,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                     })
                 }),
             ));
+            rows.push(more_hidden_row(&pp, &bar_hidden));
             let with_line = bar_order.clone();
             rows.push(sub(
                 &pp,
