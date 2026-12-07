@@ -618,6 +618,19 @@ impl DesktopView {
         self.tl = Some(tl);
     }
 
+    /// The cell's rectangle with the free offset of a not-aligned item, in its own monitor's canvas pixels.
+    pub(super) fn cell_rect_on(&self, id: &ItemId) -> Option<(usize, Rect)> {
+        let p = self.resolved.placed.get(id)?;
+        let b = self.backend.as_ref()?;
+        if p.monitor == b.canvas {
+            let g = self.grid.as_ref()?;
+            return Some((p.monitor, g.cell_rect(p.cell).offset(p.dx, p.dy)));
+        }
+        let spec = b.specs.get(p.monitor)?;
+        let g = Grid::new(spec.work, self.store.get().metrics_at(spec.scale_percent));
+        Some((p.monitor, g.cell_rect(p.cell).offset(p.dx, p.dy)))
+    }
+
     /// The cell's rectangle with the free offset of a not-aligned item, in canvas pixels.
     pub(super) fn cell_rect_of(&self, id: &ItemId) -> Option<Rect> {
         let g = self.grid.as_ref()?;
