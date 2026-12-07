@@ -1235,6 +1235,9 @@ pub struct Settings {
     pub sidebar_user_folders: bool,
     /// HyperDownload's row stands with the pinned folders, at the top of the sidebar, instead of above the Recycle Bin.
     pub hd_pinned_top: bool,
+    /// HyperDownload and the Recycle Bin stand in the sidebar's list, under the tags, and scroll with it: where they were before
+    /// they moved to the bottom, above Settings (the user, 2026-12-08). Off: at the bottom.
+    pub sidebar_bin_in_list: bool,
     /// Each drive in the sidebar says how much of it is used, in numbers ("238 GB / 500 GB"), under its bar. Issue 167.
     pub sidebar_drive_space: bool,
     /// Each drive in the sidebar has its capacity bar under its name (on; discussion 830 asked for a switch to hide them).
@@ -1785,6 +1788,7 @@ impl Default for Settings {
             show_libraries: false,
             sidebar_user_folders: false,
             hd_pinned_top: false,
+            sidebar_bin_in_list: false,
             sidebar_drive_space: false,
             sidebar_drive_bars: true,
             sidebar_drive_free: false,

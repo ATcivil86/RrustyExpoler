@@ -5849,9 +5849,13 @@ impl Workspace {
             ));
         }
         col = col.child(div().h_2().when(explorer_look, |d| d.flex_shrink_0()));
+        // HyperDownload and the Recycle Bin: at the bottom, above Settings, where they stay while the list scrolls; or in the list,
+        // under the tags, as before (Settings › Appearance › Sidebar sections)
+        let in_list = cx.global::<crate::settings::Settings>().sidebar_bin_in_list;
+        let mut bottom: Vec<AnyElement> = Vec::new();
         // HyperDownload's page, when the add-on is installed (above the Recycle Bin)
         if self.hd_installed && !hd_top {
-            col = col.child(self.sidebar_item(
+            let row = self.sidebar_item(
                 "sb-downloads".into(),
                 L::ArrowDownToLine,
                 // in the accent like the other places' icons (HyperDownload issue 1), not the add-on's own ember
@@ -5864,10 +5868,16 @@ impl Workspace {
                 p,
                 cx,
                 &["folder-downloads", "user-downloads"],
-            ));
+            );
+            if in_list {
+                col = col.child(row);
+            } else {
+                bottom.push(row.into_any_element());
+            }
         }
         // (it can be left out, Settings › Appearance › Sidebar sections: discussion 720)
-        col = col.when(shown("recycle"), |col| col.child(self.sidebar_item(
+        if shown("recycle") {
+            let row = self.sidebar_item(
             "sb-recycle".into(),
             L::Trash,
             p.text_secondary,
@@ -5879,7 +5889,13 @@ impl Workspace {
             p,
             cx,
             &["user-trash"],
-        )));
+            );
+            if in_list {
+                col = col.child(row);
+            } else {
+                bottom.push(row.into_any_element());
+            }
+        }
         let settings = self.sidebar_item(
             "sb-settings".into(),
             L::Settings,
@@ -5979,6 +5995,18 @@ impl Workspace {
             )
             // (the Explorer look: the line runs the sidebar's whole width, under the scrollbar's track too; inset, it stopped 8 px short
             // of the track's right edge and left a notch in the corner, issue 229)
+            // HyperDownload and the Recycle Bin at the bottom, under a line, with the same insets as Settings below them
+            .when(!bottom.is_empty(), |d| {
+                d.child(div().when(!explorer_look, |d| d.mx_2()).h(px(1.)).when(explorer_look, |d| d.flex_shrink_0()).bg(p.divider))
+                    .child(
+                        v_flex()
+                            .when(explorer_look && !rail, |d| d.pl(px(2.)).pr(px(8. + SIDEBAR_BAR_ROOM)))
+                            .when(explorer_look && rail, |d| d.px(px(2.)))
+                            .when(!explorer_look, |d| d.px_2())
+                            .py_1()
+                            .children(bottom),
+                    )
+            })
             // (not while Settings is the command bar's button: issue 295)
             .when(!settings_on_bar, |d| {
                 d.child(div().when(!explorer_look, |d| d.mx_2()).h(px(1.)).when(explorer_look, |d| d.flex_shrink_0()).bg(p.divider))

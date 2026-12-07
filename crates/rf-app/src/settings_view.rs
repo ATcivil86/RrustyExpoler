@@ -3049,6 +3049,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     let bars = s.sidebar_drive_bars;
     let free = s.sidebar_drive_free;
     let net_apart = s.sidebar_network_drives_apart;
+    let bin_in_list = s.sidebar_bin_in_list;
     let (tree_on, tree_follow) = (s.sidebar_tree, s.sidebar_tree_follow);
     let pp = *p;
     v.push((ag(AppearanceGroup::Sidebar), expander(
@@ -3099,6 +3100,9 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 sub(&pp, t!("Geri Dönüşüm Kutusu"), None, switch("sb-recycle-shown", &pp, shown("recycle"), {
                     let on = shown("recycle");
                     move |_, cx| settings::update(cx, |s| show_section(s, "recycle", !on))
+                })),
+                sub(&pp, t!("Geri Dönüşüm Kutusu ve HyperDownload listede"), Some(t!("En altta, Ayarlar'ın üstünde durmak yerine Etiketler'in altında, listeyle birlikte kayar")), switch("sb-bin-in-list", &pp, bin_in_list, move |_, cx| {
+                    settings::update(cx, |s| s.sidebar_bin_in_list = !bin_in_list)
                 })),
                 // the folder tree (crate::sidebar_tree)
                 sub(&pp, t!("Klasör ağacı"), Some(t!("Kenar çubuğunun altına, sürücüleri ve kullanıcı klasörünü açılıp kapanan bir ağaç olarak gösteren Klasörler bölümü ekler")), switch("sb-tree", &pp, tree_on, move |_, cx| {
