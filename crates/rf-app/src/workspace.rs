@@ -178,6 +178,8 @@ pub struct Workspace {
     search: Entity<InputState>,
     /// Files' "Filter by" strip under the command bar (name filter for this folder).
     filter_bar: bool,
+    // Enter targets the arrow-selected result rather than the first result in this filter session.
+    filter_arrow_used: bool,
     filter_input: Entity<InputState>,
     sidebar_open: bool,
     sidebar_w: f32,
@@ -1049,12 +1051,27 @@ impl Workspace {
         }));
         subs.push(cx.subscribe_in(&filter_input, window, |this, input, ev: &InputEvent, window, cx| match ev {
             InputEvent::Change => {
+                this.filter_arrow_used = false;
                 let q = input.read(cx).value().to_string();
                 if let Some(tab) = this.tabs.get(this.active).map(|t| t.view().clone()) {
                     tab.update(cx, |v, cx| v.set_query(q, cx));
                 }
             }
-            InputEvent::PressEnter { .. } => this.focus_active(window, cx),
+            InputEvent::PressEnter { .. } => {
+                let arrow_used = std::mem::take(&mut this.filter_arrow_used);
+                if cx.global::<crate::settings::Settings>().filter_arrow_navigation {
+                    // A selection alone keeps the input focused for further editing.
+                    // Opening a file or folder ends the filter session, including the query.
+                    if this.active_tab().clone().update(cx, |v, cx| v.accept_filter_result(arrow_used, cx)) {
+                        if this.filter_bar {
+                            this.toggle_filter_bar(window, cx);
+                        }
+                    }
+                } else {
+                    this.focus_active(window, cx);
+                }
+            }
+            InputEvent::Blur => this.filter_arrow_used = false,
             _ => {}
         }));
         subs.push(cx.subscribe_in(&search, window, |this, input, ev: &InputEvent, window, cx| {
@@ -1203,6 +1220,7 @@ impl Workspace {
             _addr_task: None,
             search,
             filter_bar: false,
+            filter_arrow_used: false,
             filter_input,
             sidebar_open: prefs.sidebar_open,
             compact: None,
@@ -1581,6 +1599,7 @@ impl Workspace {
                 // the first letter opens the bar with it; the next ones are typed into the bar, which has the focus now
                 let q = format!("{}{text}", emitter.read(cx).filter.query);
                 this.filter_bar = true;
+                this.filter_arrow_used = false;
                 this.filter_input.update(cx, |s, cx| {
                     s.set_value(q.clone(), window, cx);
                     s.focus(window, cx);
@@ -1792,6 +1811,7 @@ impl Workspace {
         let t = &mut self.tabs[self.active];
         if t.right.is_some() && t.right_active != right {
             t.right_active = right;
+            self.filter_arrow_used = false;
             cx.notify();
         }
     }
@@ -1801,6 +1821,7 @@ impl Workspace {
             return;
         }
         let other = ix != self.active;
+        self.filter_arrow_used = false;
         self.active = ix;
         if other {
             // a bin shown in the tab that comes to the front is read again (issue 609)
@@ -2338,6 +2359,7 @@ impl Workspace {
     /// The "Filter by" strip: typing filters this folder by name; closing clears the filter.
     fn toggle_filter_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.filter_bar = !self.filter_bar;
+        self.filter_arrow_used = false;
         if self.filter_bar {
             self.filter_input.update(cx, |s, cx| s.focus(window, cx));
         } else {
@@ -2355,6 +2377,7 @@ impl Workspace {
         // follow the folder: entering another folder clears its filter
         let q = self.active_tab().read(cx).filter.query.clone();
         if self.filter_input.read(cx).value().as_ref() != q.as_str() {
+            self.filter_arrow_used = false;
             self.filter_input.update(cx, |s, cx| s.set_value(q, window, cx));
         }
         Some(
@@ -2378,6 +2401,15 @@ impl Workspace {
                         .bg(p.hover)
                         .border_1()
                         .border_color(p.border)
+                        // Only the opt-in typing mode takes vertical arrows from the filter input.
+                        .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+                            let k = &ev.keystroke;
+                            if cx.global::<crate::settings::Settings>().filter_arrow_navigation
+                                && !k.modifiers.modified() && !k.modifiers.shift && matches!(k.key.as_str(), "up" | "down") {
+                                cx.stop_propagation();
+                                this.filter_arrow_used = this.active_tab().clone().update(cx, |v, cx| v.step_filter_selection(k.key == "down", cx));
+                            }
+                        }))
                         .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                             if ev.keystroke.key == "escape" {
                                 this.toggle_filter_bar(window, cx);

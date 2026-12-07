@@ -1035,6 +1035,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Klasörde yazmaya başlamak", "Typing in a folder"),
     ("Adı o harflerle başlayan öğeyi seçer", "Selects the item whose name begins with it"),
     ("Bu klasörü süzer", "Filters this folder"),
+    ("Bu klasörü süzer ve ok tuşlarıyla gezinir", "Filters with direct navigation"),
     ("Arama kutusuna yazar", "Types into the search box"),
     ("Arama kutusunda yazılanlar bu klasörü süzer, Enter alt klasörlerde de arar.", "In the search box the letters filter this folder, and Enter searches its subfolders too."),
     ("Boş alana çift tıklayınca üst klasöre çık", "Double-click empty space to go up a folder"),

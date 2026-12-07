@@ -776,6 +776,31 @@ fn add_between(selected: &mut HashSet<u32>, visible: &[u32], from: usize, to: us
     to.min(last)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum FilterEnter {
+    SelectFirst,
+    OpenFirst(u32),
+    OpenSelected(u32),
+}
+
+impl FilterEnter {
+    /// Selecting alone keeps the filter active; opening ends the session.
+    fn opens(&self) -> bool {
+        matches!(self, Self::OpenFirst(_) | Self::OpenSelected(_))
+    }
+}
+
+/// Enter ignores a previous selection unless the arrows selected a single visible result.
+fn filter_enter_target(visible: &[u32], selected: &HashSet<u32>, arrow_used: bool, opens_on_single_click: impl FnOnce(u32) -> bool) -> Option<FilterEnter> {
+    let &first = visible.first()?;
+    if arrow_used && selected.len() == 1 {
+        if let Some(ei) = selected.iter().next().copied().filter(|ei| visible.contains(ei)) {
+            return Some(FilterEnter::OpenSelected(ei));
+        }
+    }
+    Some(if opens_on_single_click(first) { FilterEnter::OpenFirst(first) } else { FilterEnter::SelectFirst })
+}
+
 pub struct FolderView {
     pub history: History,
     /// Set by the workspace while this view is one of two panes.
@@ -3748,6 +3773,47 @@ impl FolderView {
     /// The selection moves to the next or the previous item (DirectLook's arrow keys, see `workspace::step_quick_look`).
     pub(crate) fn step_selection(&mut self, forward: bool, cx: &mut Context<Self>) {
         self.move_cursor(if forward { 1 } else { -1 }, false, cx);
+    }
+
+    /// Use the file list's row navigation while retaining focus in the filter input.
+    pub(crate) fn step_filter_selection(&mut self, forward: bool, cx: &mut Context<Self>) -> bool {
+        if self.visible.is_empty() || self.renaming.is_some() {
+            return false;
+        }
+        // A filter change can leave the cursor at an index that now points to another item.
+        if !self.cursor.and_then(|i| self.visible.get(i)).is_some_and(|ei| self.selected.contains(ei)) {
+            self.cursor = self.visible.iter().position(|ei| self.selected.contains(ei));
+        }
+        self.move_cursor(if forward { self.row_step() } else { -self.row_step() }, false, cx);
+        self.selected.len() == 1 && self.cursor_entry().is_some()
+    }
+
+    /// Enter after arrow navigation opens the chosen result; otherwise act like a single click on the first result.
+    /// Returns true only when an open was requested, so the workspace can end the filter session.
+    /// Never use a selection left over from before filtering.
+    pub(crate) fn accept_filter_result(&mut self, arrow_used: bool, cx: &mut Context<Self>) -> bool {
+        if self.renaming.is_some() {
+            return false;
+        }
+        let Some(action) = filter_enter_target(&self.visible, &self.selected, arrow_used, |ei| self.opens_on_single_click(ei, cx)) else {
+            return false;
+        };
+        let opens = action.opens();
+        match action {
+            FilterEnter::OpenSelected(ei) => self.open_entry(ei, cx),
+            FilterEnter::SelectFirst => {
+                self.select_only(0);
+                self.reveal_item(0);
+                cx.notify();
+            }
+            FilterEnter::OpenFirst(ei) => {
+                self.select_only(0);
+                self.reveal_item(0);
+                self.open_entry(ei, cx);
+                cx.notify();
+            }
+        }
+        opens
     }
 
     /// Where an extending move starts from (`Home`, `End`, or a Shift step): the item the keyboard is on, else the last one the
@@ -9325,6 +9391,60 @@ mod row_press_tests {
         }
         // (a tile has empty space around it: a press on the tile always takes the item)
         assert_eq!(row_press_band(ViewMode::Grid, false, false, true, true), None);
+    }
+}
+
+#[cfg(test)]
+mod filter_enter_tests {
+    use super::{FilterEnter, filter_enter_target};
+    use std::collections::HashSet;
+
+    #[test]
+    fn enter_without_arrows_selects_first_result_not_old_selection() {
+        let visible = [12, 4, 9];
+        for selected in [HashSet::new(), HashSet::from([4]), HashSet::from([99])] {
+            assert_eq!(filter_enter_target(&visible, &selected, false, |_| false), Some(FilterEnter::SelectFirst));
+        }
+    }
+
+    #[test]
+    fn enter_after_arrows_opens_the_single_visible_selection() {
+        let visible = [12, 4, 9];
+        assert_eq!(filter_enter_target(&visible, &HashSet::from([4]), true, |_| false), Some(FilterEnter::OpenSelected(4)));
+        assert_eq!(filter_enter_target(&visible, &HashSet::from([12]), true, |_| false), Some(FilterEnter::OpenSelected(12)));
+    }
+
+    #[test]
+    fn enter_after_arrows_falls_back_if_selection_is_not_single_and_visible() {
+        let visible = [12, 4, 9];
+        for selected in [HashSet::new(), HashSet::from([99]), HashSet::from([4, 9])] {
+            assert_eq!(filter_enter_target(&visible, &selected, true, |_| false), Some(FilterEnter::SelectFirst));
+            assert_eq!(filter_enter_target(&visible, &selected, true, |_| true), Some(FilterEnter::OpenFirst(12)));
+        }
+    }
+
+    #[test]
+    fn enter_with_no_results_does_nothing_even_after_arrows() {
+        for arrow_used in [false, true] {
+            assert_eq!(filter_enter_target(&[], &HashSet::new(), arrow_used, |_| panic!("no result")), None);
+            assert_eq!(filter_enter_target(&[], &HashSet::from([4]), arrow_used, |_| panic!("no result")), None);
+        }
+    }
+
+    #[test]
+    fn enter_without_arrows_respects_single_click_for_the_first_item() {
+        let visible = [12, 4, 9];
+        let selected = HashSet::from([4]);
+        // The predicate is the existing single-click policy for this entry.
+        assert_eq!(filter_enter_target(&visible, &selected, false, |ei| ei == 12), Some(FilterEnter::OpenFirst(12)));
+        assert_eq!(filter_enter_target(&visible, &selected, false, |ei| ei == 4), Some(FilterEnter::SelectFirst));
+    }
+
+    #[test]
+    fn only_an_open_ends_the_filter_session() {
+        assert!(!FilterEnter::SelectFirst.opens());
+        assert!(FilterEnter::OpenFirst(12).opens());
+        assert!(FilterEnter::OpenSelected(4).opens());
     }
 }
 

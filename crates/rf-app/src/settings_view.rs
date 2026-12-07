@@ -3627,10 +3627,11 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         sw("hover-details", p, s.item_hover_details, |s, v| s.item_hover_details = v),
     ));
     // what typing in a folder's list does: select (Explorer), filter (issue 106), or the search box (Discord, 2026-11-30)
-    let typing = |s: &Settings| if s.type_to_search { 2 } else if s.type_to_filter { 1 } else { 0 };
+    let typing = |s: &Settings| if s.type_to_search { 2 } else if s.type_to_filter && s.filter_arrow_navigation { 3 } else if s.type_to_filter { 1 } else { 0 };
     let typing_label = |n: u8| match n {
         1 => t!("Bu klasörü süzer"),
         2 => t!("Arama kutusuna yazar"),
+        3 => t!("Bu klasörü süzer ve ok tuşlarıyla gezinir"),
         _ => t!("Adı o harflerle başlayan öğeyi seçer"),
     };
     let now = typing(s);
@@ -3641,13 +3642,14 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         Some(t!("Arama kutusunda yazılanlar bu klasörü süzer, Enter alt klasörlerde de arar.")),
         crate::select_box::select_box("type-action", p, typing_label(now), move |cx| {
             let now = typing(cx.global::<Settings>());
-            [0u8, 1, 2]
+            [0u8, 1, 3, 2]
                 .into_iter()
                 .map(|n| {
                     Choice::new(typing_label(n), n == now, move |_, cx| {
                         settings::update(cx, move |s| {
-                            s.type_to_filter = n == 1;
+                            s.type_to_filter = n == 1 || n == 3;
                             s.type_to_search = n == 2;
+                            s.filter_arrow_navigation = n == 3;
                         })
                     })
                 })
