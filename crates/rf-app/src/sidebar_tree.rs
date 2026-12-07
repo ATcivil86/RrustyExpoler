@@ -848,7 +848,8 @@ impl SidebarTree {
             })
         })
         .flatten();
-        let windows_home = cx.global::<crate::settings::Settings>().windows_file_explorer_theme && root == Some(RootKind::Profile);
+        let windows_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+        let windows_home = windows_theme && root == Some(RootKind::Profile);
         let icon_color = match root {
             Some(RootKind::Profile) => p.accent,
             Some(_) => p.text_secondary,
@@ -938,6 +939,9 @@ impl SidebarTree {
                 div()
                     .flex_1()
                     .min_w_0()
+                    // (in the Windows look the name stands 8 px from the icon, as in the sidebar's other rows just above: the row's
+                    // 4 px gap stays between the arrow and the icon)
+                    .when(windows_theme, |d| d.ml_1())
                     .overflow_hidden()
                     .text_ellipsis()
                     .whitespace_nowrap()
