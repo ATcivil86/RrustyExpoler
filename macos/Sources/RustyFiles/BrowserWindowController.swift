@@ -4,7 +4,14 @@ import AppKit
 @MainActor
 final class BrowserTab {
     var url: URL {
-        didSet { if url != oldValue { stopDiskScan() } }
+        didSet {
+            guard url != oldValue else { return }
+            stopDiskScan()
+            // A listing and its error belong to the previous URL, not the new title.
+            folder = nil
+            archive = nil
+            error = nil
+        }
     }
 
     func stopDiskScan() {
@@ -25,6 +32,12 @@ final class BrowserTab {
     var selection: [String] = []
     var scrollY: CGFloat?
     var loadID = 0
+    var loadingDelay: Task<Void, Never>?
+
+    func cancelLoadingDelay() {
+        loadingDelay?.cancel()
+        loadingDelay = nil
+    }
     /// A search's walk and what it has found so far.
     var search: SearchJob?
     /// The disk usage walk of a disk usage tab.
@@ -476,7 +489,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             // a folder opened from the sidebar takes the keyboard: the arrows work in the list at
             // once (the sidebar is mouse-only and would stay first responder); Columns marks its first row
             let opensFolder = url.isFileURL && item.kind != .trash
-            self.navigateTakingKeyboard(to: url, markFirst: opensFolder)
+            if item.kind == .drive, url.standardizedFileURL == self.tab.url, self.tab.error != nil {
+                // A drive may have become readable since the first attempt.
+                self.tab.error = nil
+                if self.list.viewMode == .columns { self.list.selectFirstIn = self.tab.url }
+                self.load(self.tab)
+            } else {
+                self.navigateTakingKeyboard(to: url, markFirst: opensFolder)
+            }
         }
         sidebar.onEject = { [weak self] url in self?.eject(url) }
         handle.currentWidth = { [weak self] in self?.sidebarWidth ?? Metrics.sidebarWidth }
@@ -663,6 +683,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         } else if let root = t.diskRoot {
             t.disk = l.showDiskUsage(root, scan: t.disk) { [weak t] scan in t?.disk = scan }
         } else if let folder = t.folder {
+            if t.archive == nil, t.searchSpec == nil { l.prepareLayout(for: t.url) }
             l.show(folder, at: t.url, selecting: t.selection, scrollTo: t.scrollY, archive: t.archive)
         } else if let error = t.error {
             l.show(error: error.text, at: t.url, needsAccess: error.needsAccess)
@@ -670,6 +691,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             // a tab never listed yet (the other tabs of a restored session, issue 1094): list it
             // now, instead of leaving the last tab's folder on screen
             load(t)
+        } else if t.loadingDelay != nil {
+            l.holdWhileLoading()
+        } else {
+            l.showLoading()
         }
     }
 
@@ -1029,6 +1054,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// Lists the tab's folder off the main thread: a slow or hung disk never stalls the window.
     private func load(_ t: BrowserTab, keepScroll: Bool = false) {
         t.loadID += 1
+        t.cancelLoadingDelay()
         let id = t.loadID
         let url = t.url
         if t.isPage {
@@ -1036,12 +1062,27 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             return
         }
         if t.searchSpec == nil { t.search?.cancel(); t.search = nil }
+        if t.folder == nil, t.error == nil {
+            if t === tab {
+                watcher = nil
+            } else if listFor(t) != nil {
+                otherWatcher = nil
+                otherWatcherURL = nil
+            }
+            listFor(t)?.holdWhileLoading()
+            // Local folders usually arrive before the old contents need replacing.
+            t.loadingDelay = Task { [weak self, weak t] in
+                do { try await Task.sleep(for: .milliseconds(175)) } catch { return }
+                guard !Task.isCancelled, let t, t.loadID == id else { return }
+                t.loadingDelay = nil
+                self?.listFor(t)?.showLoading()
+            }
+        }
         if let spec = t.searchSpec {
             if t === tab { updateChrome() }
             return startSearch(t, spec, id: id)
         }
         let pl = listFor(t) ?? list
-        if listFor(t) != nil, ArchivePlace.locate(url) == nil { pl.prepareLayout(for: url) }
         let (column, ascending, first, hidden) = (pl.sortKey.sort, pl.ascending, pl.foldersFirst, pl.showHidden)
         if t === tab { updateChrome() }
         Task.detached(priority: .userInitiated) {
@@ -1051,6 +1092,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
                 let opened: Result<Archive, Error> = cached.map { .success($0) } ?? Result { try Archive.open(path: place.archive.path, password: pw) }
                 await MainActor.run { [weak self] in
                     guard let self, t.loadID == id else { return }
+                    t.cancelLoadingDelay()
                     self.finishArchiveLoad(t, place: place, opened: opened, triedPassword: pw != nil)
                 }
                 return
@@ -1068,6 +1110,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             }
             await MainActor.run { [weak self] in
                 guard let self, t.loadID == id else { return }
+                t.cancelLoadingDelay()
                 t.archive = nil
                 switch result {
                 case .success(let f):
@@ -1122,6 +1165,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
                 let f = Folder.gathered(label: label, paths: paths, column: column, ascending: ascending, foldersFirst: first, showHidden: hidden)
                 await MainActor.run { [weak self] in
                     guard let self, t.loadID == id else { return }
+                    t.cancelLoadingDelay()
                     t.folder = f
                     t.error = nil
                     t.searchDone = true
@@ -1133,6 +1177,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         let job = SearchJob.start(root: spec.root.path, query: spec.query, includeHidden: pl.showHidden)
         t.search = job
         if t.folder == nil || t.searchHits.isEmpty {
+            t.cancelLoadingDelay()
             t.folder = Folder.gathered(label: t.url.absoluteString, paths: [], column: pl.sortKey.sort, ascending: pl.ascending, foldersFirst: pl.foldersFirst, showHidden: pl.showHidden)
             t.error = nil
             refreshPane(t)
@@ -1289,15 +1334,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     private func watch() {
-        watcher = tab.isPage || !tab.url.isFileURL ? nil : DirectoryWatcher(url: tab.url) { [weak self] in self?.reload() }
+        watcher = tab.isPage || !tab.url.isFileURL || tab.folder == nil ? nil : DirectoryWatcher(url: tab.url) { [weak self] in self?.reload() }
         // the other pane of a dual pane is watched too: a file moved out of it (dragged to this
         // pane, say) leaves its list at once, not only after a refresh (issue 1357)
         let other = dual ? (rightActive ? tabs[active] : tabs[active].right) : nil
-        if let other, !other.isPage, other.url.isFileURL, other.url != tab.url {
+        if let other, !other.isPage, other.url.isFileURL, other.folder != nil, other.url != tab.url {
             otherWatcherURL = other.url
             otherWatcher = DirectoryWatcher(url: other.url) { [weak self, weak other] in
-                guard let self, let other, let l = self.listFor(other) else { return }
-                if l.url == other.url { other.selection = l.selectedNames }
+                guard let self, let other, let l = self.listFor(other), l.url == other.url else { return }
+                other.selection = l.selectedNames
                 self.load(other, keepScroll: true)
             }
         } else {
