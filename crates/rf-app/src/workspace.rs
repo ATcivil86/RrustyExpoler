@@ -5328,6 +5328,10 @@ impl Workspace {
             (s.sidebar_compact, s.sidebar_medium)
         };
         let below_divider = if compact { px(0.) } else if medium { px(4.) } else { px(8.) };
+        // a section folded with a click on its heading shows the heading alone (issues 351 and 1050); not on the rail, whose headings
+        // are bare dividers with nothing to click on: there every section stays open
+        let folded_keys = cx.global::<crate::settings::Settings>().sidebar_folded.clone();
+        let folded = |k: &str| !rail && folded_keys.iter().any(|f| f == k);
         let section_divider = if p.dark || self.glass_shown || theme::light_explorer_uses_material() {
             p.divider
         } else {
@@ -5432,7 +5436,11 @@ impl Workspace {
         // line shows where a dropped folder goes (`pin_insert`), so the header no longer turns into a "drop here to pin" row while
         // files are dragged. (That row first stood under the pins and pushed everything below it down, issue 301; then the header said
         // it itself.)
-        let pin_header = header(t!("Sabitlenenler"));
+        let pins_folded = folded("pinned");
+        let pin_header = self.sidebar_fold(header(t!("Sabitlenenler")), "pinned", pins_folded, rail, p, cx);
+        // (folded, there are no pins on screen: a folder dropped on the heading lights it up and is pinned at the end, as with none
+        // pinned, and an open pinned folder is the tree's to show)
+        let pinned = if pins_folded { Vec::new() } else { pinned };
         let first_pin = pinned.first().map(|f| f.path.clone());
         let none_pinned = first_pin.is_none();
         head = head.child(
@@ -5553,7 +5561,8 @@ impl Workspace {
         let shown = |k: &str| !hidden.iter().any(|h| h == k);
         // (with the folder tree on, the drives are the tree's roots: the user found the second list of them needless)
         let drives = if shown("drives") && !self.shows_tree(rail) { drives } else { Vec::new() };
-        shown_elsewhere |= drives.iter().any(|d| cur == Location::Path(d.root.clone()));
+        let drives_folded = folded("drives");
+        shown_elsewhere |= !drives_folded && drives.iter().any(|d| cur == Location::Path(d.root.clone()));
         col = self.append_tree(col, &cur, shown_elsewhere, rail, p, cx);
         // the user's own places of the Drives section, after the drives (issue 408)
         let drive_places: Vec<PathBuf> = if shown("drives") { cx.global::<crate::settings::Settings>().drive_places.clone() } else { Vec::new() };
@@ -5561,8 +5570,12 @@ impl Workspace {
         let net_apart = shown("network") && cx.global::<crate::settings::Settings>().sidebar_network_drives_apart;
         let is_net = |d: &rf_win::drives::Drive| net_apart && d.kind == rf_win::drives::DriveKind::Network;
         if drives.iter().any(|d| !is_net(d)) || !drive_places.is_empty() {
-            col = col.child(header(t!("Sürücüler")));
+            col = col.child(self.sidebar_fold(header(t!("Sürücüler")), "drives", drives_folded, rail, p, cx));
         }
+        // (a folded section's rows are not made at all; the network drives listed under Network go with that section, not this one)
+        let net_folded = folded("network");
+        let drives: Vec<_> = drives.into_iter().filter(|d| if is_net(d) { !net_folded } else { !drives_folded }).collect();
+        let drive_places = if drives_folded { Vec::new() } else { drive_places };
         let mut net_drive_rows: Vec<AnyElement> = Vec::new();
         let space_numbers = cx.global::<crate::settings::Settings>().sidebar_drive_space;
         let free_numbers = cx.global::<crate::settings::Settings>().sidebar_drive_free;
@@ -5634,7 +5647,9 @@ impl Workspace {
         // the folder tree, so they are listed with the tree on too
         let devices = if shown("drives") { self.places.read(cx).devices.clone() } else { Vec::new() };
         if !devices.is_empty() {
-            col = col.child(header(t!("Cihazlar")));
+            col = col.child(self.sidebar_fold(header(t!("Cihazlar")), "devices", folded("devices"), rail, p, cx));
+        }
+        if !devices.is_empty() && !folded("devices") {
             for (i, d) in devices.into_iter().enumerate() {
                 let loc = Location::Shell { parsing: d.parsing.clone(), name: d.name.clone() };
                 let active = cur == loc;
@@ -5643,7 +5658,9 @@ impl Workspace {
         }
         let cloud = visible_places(self.places.read(cx).cloud.clone(), &cx.global::<crate::settings::Settings>().hidden_places);
         if !cloud.is_empty() && shown("cloud") {
-            col = col.child(header(t!("Bulut ve Linux")));
+            col = col.child(self.sidebar_fold(header(t!("Bulut ve Linux")), "cloud", folded("cloud"), rail, p, cx));
+        }
+        if !cloud.is_empty() && shown("cloud") && !folded("cloud") {
             for (i, c) in cloud.into_iter().enumerate() {
                 let loc = Location::Path(c.path.clone());
                 let active = cur == loc;
@@ -5654,7 +5671,9 @@ impl Workspace {
         let libraries = self.places.read(cx).libraries.clone();
         // Libraries duplicate the pinned folders: off unless turned on in Settings
         if !libraries.is_empty() && cx.global::<crate::settings::Settings>().show_libraries {
-            col = col.child(header(t!("Kütüphaneler")));
+            col = col.child(self.sidebar_fold(header(t!("Kütüphaneler")), "libraries", folded("libraries"), rail, p, cx));
+        }
+        if !libraries.is_empty() && cx.global::<crate::settings::Settings>().show_libraries && !folded("libraries") {
             for (i, l) in libraries.into_iter().enumerate() {
                 let loc = Location::Library { file: l.file.clone(), name: l.name.clone() };
                 let active = cur == loc;
@@ -5697,7 +5716,9 @@ impl Workspace {
         }
         let network = self.places.read(cx).network.clone();
         if shown("network") {
-            col = col.child(header(t!("Ağ")));
+            col = col.child(self.sidebar_fold(header(t!("Ağ")), "network", folded("network"), rail, p, cx));
+        }
+        if shown("network") && !folded("network") {
             // Windows' Network folder first: the computers on the network, each opening to its shares (issue 468: "I don't see
             // Network like in Explorer. I see only network mapped drives")
             let net = Location::Shell { parsing: rf_win::shellfolder::NETWORK.to_string(), name: t!("Ağ").to_string() };
@@ -5715,8 +5736,9 @@ impl Workspace {
         // a red and blue flash when a folder is opened with the app closed). They wait for the places.
         let tag_defs = if shown("tags") && places_loaded { cx.global::<crate::tags::Tags>().0.defs.clone() } else { Vec::new() };
         if !tag_defs.is_empty() {
-            col = col.child(header(t!("Etiketler")));
+            col = col.child(self.sidebar_fold(header(t!("Etiketler")), "tags", folded("tags"), rail, p, cx));
         }
+        let tag_defs = if folded("tags") { Vec::new() } else { tag_defs };
         for d in tag_defs {
             let loc = Location::Tag(d.id);
             let active = cur == loc;
@@ -5879,6 +5901,40 @@ impl Workspace {
                             .child(settings),
                     )
             })
+    }
+
+    /// A section's heading in the sidebar that folds the section shut with a click and opens it again with the next (issues 351 and
+    /// 1050: "collapsing a section with a click on its title"). The chevron on its right says which it is, as on a library's row; the
+    /// choice is kept in the settings file (`sidebar_folded`). On the rail the heading is a bare divider: nothing to click there.
+    fn sidebar_fold(&self, heading: Div, key: &'static str, folded: bool, rail: bool, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        if rail {
+            return heading.into_any_element();
+        }
+        let explorer_look = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+        let group: SharedString = format!("sb-fold-{key}").into();
+        let hover_text = p.text_secondary;
+        div()
+            .id(ElementId::Name(group.clone()))
+            .group(group.clone())
+            .when(explorer_look, |d| d.flex_shrink_0())
+            .child(
+                heading
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_1()
+                    .group_hover(group, move |s| s.text_color(hover_text))
+                    .child(Icon::new(if folded { L::ChevronRight } else { L::ChevronDown }).size(px(12.)).flex_shrink_0().text_color(p.text_tertiary)),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                // the folder tree folded while the keyboard is in it: the keyboard goes to the file list, a tree off the screen would
+                // keep it with nothing to show for it
+                if key == "folders" && this.tree_focus(cx).is_some_and(|f| f.is_focused(window)) {
+                    this.focus_active(window, cx);
+                }
+                crate::settings::update(cx, |s| s.toggle_sidebar_section(key))
+            }))
+            .into_any_element()
     }
 
     fn render_statusbar(&mut self, p: &Palette, strip_bar_w: Option<f32>, cx: &mut Context<Self>) -> impl IntoElement + use<> {

@@ -1118,9 +1118,16 @@ impl Workspace {
         !rail && self.side_tree.view.is_some() && !self.side_tree.in_peek
     }
 
-    /// The folder tree's focus, when the tree is on screen (the setting is on, the sidebar is open and not the rail): a stop of Tab.
+    /// Whether the "Klasörler" section is folded shut with a click on its heading (`Settings::sidebar_folded`): the heading stays,
+    /// the tree is not drawn.
+    pub(super) fn tree_folded(&self, cx: &App) -> bool {
+        cx.global::<crate::settings::Settings>().sidebar_section_folded("folders")
+    }
+
+    /// The folder tree's focus, when the tree is on screen (the setting is on, the sidebar is open and not the rail, the section is
+    /// not folded): a stop of Tab.
     pub(super) fn tree_focus(&self, cx: &App) -> Option<FocusHandle> {
-        (self.sidebar_open && self.shows_tree(self.sidebar_rail)).then(|| self.side_tree.view.as_ref().map(|v| v.read(cx).focus.clone())).flatten()
+        (self.sidebar_open && self.shows_tree(self.sidebar_rail) && !self.tree_folded(cx)).then(|| self.side_tree.view.as_ref().map(|v| v.read(cx).focus.clone())).flatten()
     }
 
     /// The keyboard came to the tree with Tab: see `SidebarTree::keyboard_entered`.
@@ -1165,6 +1172,20 @@ impl Workspace {
             MouseButton::Right,
             cx.listener(|this, _: &MouseDownEvent, window, cx| this.sidebar_own_menu(window, cx)),
         );
+        let folded = self.tree_folded(cx);
+        let heading = self.sidebar_fold(
+            div().px_2().pt_3().pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.text_tertiary).child(t!("Klasörler")),
+            "folders",
+            folded,
+            rail,
+            p,
+            cx,
+        );
+        // folded with a click on its heading, as the other sections (issues 351 and 1050), the tree is not drawn and does not follow
+        // the open folder: opened again, it catches up at its first frame
+        if folded {
+            return col.child(heading);
+        }
         let path = match cur {
             Location::Path(p) => Some(p.clone()),
             _ => None,
@@ -1181,7 +1202,7 @@ impl Workspace {
         col.track_scroll(&self.side_tree.scroll).child(
             v_flex()
                 .when(bar, |d| d.pb(px(BAR_H)))
-                .child(div().px_2().pt_3().pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.text_tertiary).child(t!("Klasörler")))
+                .child(heading)
                 .child(view),
         )
     }
@@ -1192,6 +1213,10 @@ impl Workspace {
     /// scrollbar to scroll to the left ... and I don't know how to reset it"; until then only Shift and the wheel, or a
     /// touchpad, moved it). `right` keeps it clear of the sidebar's own scrollbar.
     pub(super) fn tree_sideways_bar(&self, right: f32, thumb: Hsla, thumb_hover: Hsla, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // (no tree on screen to move sideways while its section is folded)
+        if self.tree_folded(cx) {
+            return None;
+        }
         let view = self.side_tree.view.clone().filter(|_| !self.side_tree.in_peek)?;
         let (x, most, width) = view.read(cx).sideways_state()?;
         let (start, share) = bar_thumb(x, most, width);
