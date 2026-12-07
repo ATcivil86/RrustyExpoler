@@ -31,6 +31,10 @@ pub enum MenuOutcome {
     Invoked(String),
     /// One of the app's own items (see `ExtraItem`) was chosen.
     Custom(u32),
+    /// "Open file location" on a shortcut whose target is a file or folder on disk: the app shows that target in its own window.
+    /// The shell's own command was NOT run: it opens File Explorer itself, which the Explorer catch then closes, so File Explorer
+    /// flashed up for a moment before rustyfiles (Discord, 2026-12-07).
+    OpenLocation(PathBuf),
 }
 
 /// App-provided entries shown above the shell's items. `id` is returned in `MenuOutcome::Custom`.
@@ -267,7 +271,7 @@ pub fn show_for_items(
     extra: &[ExtraItem],
 ) -> anyhow::Result<MenuOutcome> {
     let cm = menu_for_items(owner, items)?;
-    run_menu(owner, &cm, working_dir(&ShellTarget::Items(items.to_vec())).as_deref(), screen, extended, true, extra)
+    run_menu(owner, &cm, working_dir(&ShellTarget::Items(items.to_vec())).as_deref(), items, screen, extended, true, extra)
 }
 
 /// Menu for one item (used by the sidebar).
@@ -280,7 +284,7 @@ pub fn show_for_one(
 ) -> anyhow::Result<MenuOutcome> {
     let cm = menu_for_one(owner, item)?;
     // no inline rename from the sidebar
-    run_menu(owner, &cm, working_dir(&ShellTarget::One(item.to_path_buf())).as_deref(), screen, extended, false, extra)
+    run_menu(owner, &cm, working_dir(&ShellTarget::One(item.to_path_buf())).as_deref(), &[item.to_path_buf()], screen, extended, false, extra)
 }
 
 /// Background (empty space) menu of a folder.
@@ -292,7 +296,7 @@ pub fn show_for_background(
     extra: &[ExtraItem],
 ) -> anyhow::Result<MenuOutcome> {
     let (cm, _site) = menu_for_background(owner, dir)?;
-    run_menu(owner, &cm, Some(dir), screen, extended, false, extra)
+    run_menu(owner, &cm, Some(dir), &[], screen, extended, false, extra)
 }
 
 // ---------- the shell menu as data (rendered by the app's own Fluent menu) ----------
@@ -356,6 +360,8 @@ struct Session {
     deferred: Vec<(u32, windows::Win32::UI::WindowsAndMessaging::HMENU)>,
     /// The file type "Open with" lists apps for (see [`open_with_ext`]).
     ext: Option<String>,
+    /// The items the menu is for (none for a folder's background): "Open file location" reads a shortcut among them.
+    items: Vec<PathBuf>,
 }
 
 impl Drop for Session {
@@ -603,7 +609,7 @@ fn build_ex(owner: HWND, target: &ShellTarget, extended: bool, defer: bool) -> a
         // the handlers are loaded now: keep them loaded (a handler unloaded under its own objects ends the process, issue 605)
         crate::extpin::pin_loaded();
         let id = NEXT_SESSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        keep_session(Session { id, cm, site, dir: working_dir(target), hmenu, deferred, ext });
+        keep_session(Session { id, cm, site, dir: working_dir(target), hmenu, deferred, ext, items: target_items(target) });
         Ok((id, items))
     }
 }
@@ -614,7 +620,7 @@ pub fn invoke(owner: HWND, session: u64, id: u32, screen: (i32, i32)) -> anyhow:
     let Some(s) = take_session(session) else {
         anyhow::bail!("menu session expired");
     };
-    let r = invoke_offset(owner, &s.cm, s.dir.as_deref(), id - 1, screen);
+    let r = invoke_offset(owner, &s.cm, s.dir.as_deref(), &s.items, id - 1, screen);
     drop(s);
     crate::extpin::pin_loaded();
     r
@@ -672,7 +678,7 @@ pub fn invoke_default(owner: HWND, target: &ShellTarget) -> anyhow::Result<()> {
         let r = if id == u32::MAX || id == 0 {
             Err(anyhow::anyhow!("the shell menu has no default command"))
         } else {
-            invoke_offset(owner, &cm, dir.as_deref(), id - 1, (0, 0)).map(|_| ())
+            invoke_offset(owner, &cm, dir.as_deref(), &[], id - 1, (0, 0)).map(|_| ())
         };
         let _ = DestroyMenu(hmenu);
         crate::extpin::pin_loaded();
@@ -690,10 +696,40 @@ fn verb_of(cm: &IContextMenu, offset: usize) -> String {
     }
 }
 
-fn invoke_offset(owner: HWND, cm: &IContextMenu, dir: Option<&Path>, offset: u32, (x, y): (i32, i32)) -> anyhow::Result<MenuOutcome> {
+/// The items a menu target is for (none for a background).
+fn target_items(target: &ShellTarget) -> Vec<PathBuf> {
+    match target {
+        ShellTarget::Items(v) => v.clone(),
+        ShellTarget::One(p) => vec![p.clone()],
+        ShellTarget::Background(_) => Vec::new(),
+    }
+}
+
+/// Where "Open file location" goes for `items`: the target of a single shortcut, when it is a file or folder that exists. Anything
+/// else (several items, a shortcut to a Control Panel item, a target that is gone) is left to Windows' own command.
+fn shortcut_location(items: &[PathBuf]) -> Option<PathBuf> {
+    let [one] = items else { return None };
+    if !is_shortcut(one) {
+        return None;
+    }
+    let target = crate::shortcut::resolve(one).ok()?.target;
+    (!target.as_os_str().is_empty() && target.exists()).then_some(target)
+}
+
+fn is_shortcut(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+}
+
+fn invoke_offset(owner: HWND, cm: &IContextMenu, dir: Option<&Path>, items: &[PathBuf], offset: u32, (x, y): (i32, i32)) -> anyhow::Result<MenuOutcome> {
     let verb = verb_of(cm, offset as usize);
     if verb.eq_ignore_ascii_case("rename") {
         return Ok(MenuOutcome::Rename);
+    }
+    // ("opencontaining" is the verb Windows gives a shortcut's "Open file location", measured on Windows 11 26300)
+    if verb.eq_ignore_ascii_case("opencontaining")
+        && let Some(target) = shortcut_location(items)
+    {
+        return Ok(MenuOutcome::OpenLocation(target));
     }
     // (the ANSI copy only for an ASCII path: other text would reach an ANSI handler as UTF-8 bytes; Unicode handlers read the W one)
     let dir_a = dir.filter(|d| d.to_string_lossy().is_ascii()).and_then(|d| std::ffi::CString::new(d.to_string_lossy().as_bytes()).ok());
@@ -954,6 +990,7 @@ fn run_menu(
     owner: HWND,
     cm: &IContextMenu,
     dir: Option<&Path>,
+    items: &[PathBuf],
     (x, y): (i32, i32),
     extended: bool,
     can_rename: bool,
@@ -1012,7 +1049,7 @@ fn run_menu(
         } else if id >= EXTRA_BASE {
             Ok(MenuOutcome::Custom(id - EXTRA_BASE))
         } else {
-            invoke_offset(owner, cm, dir, id - 1, (x, y))
+            invoke_offset(owner, cm, dir, items, id - 1, (x, y))
         };
         let _ = DestroyMenu(hmenu);
         // (submenus filled while it was open and the command itself may have loaded more)
@@ -1132,6 +1169,16 @@ pub fn show_simple(owner: HWND, screen: (i32, i32), items: &[ExtraItem]) -> Opti
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_single_shortcut_is_looked_into_for_open_file_location() {
+        assert!(super::is_shortcut(std::path::Path::new("C:/Users/a/Desktop/Tool.lnk")));
+        assert!(super::is_shortcut(std::path::Path::new("C:/x/Upper.LNK")));
+        assert!(!super::is_shortcut(std::path::Path::new("C:/x/notes.txt")));
+        assert!(super::shortcut_location(&[]).is_none());
+        assert!(super::shortcut_location(&["a.lnk".into(), "b.lnk".into()]).is_none(), "several items: Windows' own command");
+        assert!(super::shortcut_location(&["C:/no/such/folder/gone.lnk".into()]).is_none(), "an unreadable shortcut: Windows' own");
+    }
+
     use super::{ExtraItem, extras_not_in, plain_label};
 
     /// Issue 446: Windows Terminal's "Open in &Terminal" is already in the menu, so ours ("Open in terminal") is not added again;

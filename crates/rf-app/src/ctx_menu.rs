@@ -2436,6 +2436,7 @@ fn invoke_shell(me: &Me, session: u64, id: u32, cx: &mut App) {
                 }
                 // what the shell did on a device (a deletion, a new folder) isn't watched: list again
                 Ok(Some(MenuOutcome::Invoked(_) | MenuOutcome::Rename)) if shell_folder => v.refresh(cx),
+                Ok(Some(MenuOutcome::OpenLocation(target))) => v.show_location(&target, cx),
                 _ => {}
             }
         });

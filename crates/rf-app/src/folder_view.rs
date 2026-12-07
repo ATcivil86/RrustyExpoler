@@ -6043,6 +6043,15 @@ impl FolderView {
         self.soft_reload(cx);
     }
 
+    /// A shortcut's "Open file location" from a menu: the folder that holds `target`, with `target` selected, in this tab (as the
+    /// list's own "Open file location" of a search result does).
+    pub(crate) fn show_location(&mut self, target: &std::path::Path, cx: &mut Context<Self>) {
+        if let (Some(parent), Some(name)) = (target.parent(), target.file_name()) {
+            self.set_reselect(name.to_string_lossy().into_owned());
+            self.navigate(Location::Path(parent.to_path_buf()), cx);
+        }
+    }
+
     pub(crate) fn set_reselect(&mut self, name: String) {
         self.reselect = Some(name);
     }

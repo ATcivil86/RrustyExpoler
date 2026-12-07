@@ -1282,6 +1282,7 @@ impl FolderView {
                     v.request_rename();
                     cx.notify();
                 }
+                MenuOutcome::OpenLocation(target) => v.show_location(&target, cx),
                 MenuOutcome::Custom(MENU_NEW_FOLDER) => v.create_new(true, cx),
                 MenuOutcome::Custom(MENU_NEW_TEXT) => v.create_new(false, cx),
                 MenuOutcome::Custom(MENU_COPY_PATH) => v.copy_path(cx),
