@@ -2017,6 +2017,7 @@ impl FolderView {
         self.overlay_soon = None;
         self.renaming = None;
         self._rename_sub = None;
+        self.multi = None;
         self.renamed = None;
         self.load_inner(false, cx);
         self.start_watch(cx);
@@ -3072,6 +3073,7 @@ impl FolderView {
                 }
             }
         }
+        self.rebind_multi_after_swap();
         self.apply_reselect(cx);
         // a sort or grouping by a property column is made again for the new entries
         self.props_entries_changed(cx);
