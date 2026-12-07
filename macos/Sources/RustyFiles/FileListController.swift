@@ -2274,10 +2274,12 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
 
     private static func sizeKey(_ path: String) -> String { (AppSettings.folderSizeOnDisk ? "disk:" : "") + path }
 
-    /// Two folders are measured at a time, so a long list doesn't swamp the disk.
+    /// The walks run here; the core lets two at a time touch each drive, so a long list doesn't
+    /// swamp a disk, and a walk stuck on one drive (a share that stopped answering) no longer
+    /// keeps the others at "Calculating…" (issue 963): this queue only has to leave room for them.
     private static let sizeQueue: OperationQueue = {
         let q = OperationQueue()
-        q.maxConcurrentOperationCount = 2
+        q.maxConcurrentOperationCount = 8
         q.qualityOfService = .utility
         return q
     }()
