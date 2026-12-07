@@ -8,6 +8,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use futures::StreamExt;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -42,6 +43,7 @@ pub struct PickSession {
     _sub: RefCell<Option<Subscription>>,
     /// Where the Open / Save button was last drawn, for Windows' "Snap To" (issue 148).
     pub ok_at: Rc<Cell<Option<Bounds<Pixels>>>>,
+    uia: Option<Rc<rf_win::picker_uia::PickerUiaHandle>>,
 }
 
 impl PickSession {
@@ -403,13 +405,30 @@ fn open_window(pipe: File, req: Request, cx: &mut App) {
             raise_off_thread(hwnd);
         }
         let pipe = pipe.borrow_mut().take();
+        let uia_title = title.clone();
         cx.new(|cx| {
             let mut ws = Workspace::new(Some(start), None, window, cx);
             for p in others {
                 ws.add_quiet_tab(Location::Path(p), window, cx);
             }
             // (the box's own words, shown while it is empty: the strip has no label beside it any more)
-            let hint = if req.mode == Mode::Folder { t!("Klasör:") } else { t!("Dosya adı:") }.trim_end_matches(':').to_string();
+            let edit_label = if req.mode == Mode::Folder { t!("Klasör:") } else { t!("Dosya adı:") };
+            let hint = edit_label.trim_end_matches(':').to_string();
+            let ok_text = ok_label(&req).to_string();
+            let (uia_tx, mut uia_rx) = futures::channel::mpsc::unbounded();
+            let uia = rf_win::picker_uia::attach(
+                hwnd,
+                rf_win::picker_uia::PickerUiaConfig {
+                    title: uia_title,
+                    edit_label: edit_label.to_string(),
+                    ok_label: ok_text,
+                    initial_name: req.file_name.clone(),
+                },
+                move |cmd| {
+                    let _ = uia_tx.unbounded_send(cmd);
+                },
+            )
+            .map(Rc::new);
             let name = cx.new(|cx| InputState::new(window, cx).placeholder(hint).default_value(req.file_name.clone()));
             let session = Rc::new(PickSession {
                 filter_ix: Cell::new(req.filter_index.max(1)),
@@ -420,13 +439,51 @@ fn open_window(pipe: File, req: Request, cx: &mut App) {
                 touched: Cell::new(false),
                 _sub: RefCell::new(None),
                 ok_at: Rc::new(Cell::new(None)),
+                uia: uia.clone(),
             });
-            let sub = cx.subscribe_in(&name, window, |ws: &mut Workspace, _, ev: &InputEvent, window, cx| {
-                if let InputEvent::PressEnter { .. } = ev {
-                    accept(ws, window, cx);
+            let sub = cx.subscribe_in(&name, window, |ws: &mut Workspace, input, ev: &InputEvent, window, cx| {
+                match ev {
+                    InputEvent::PressEnter { .. } => accept(ws, window, cx),
+                    InputEvent::Change => {
+                        if let Some(u) = ws.picker().and_then(|s| s.uia.clone()) {
+                            u.set_name(&input.read(cx).value());
+                        }
+                    }
+                    _ => {}
                 }
             });
             *session._sub.borrow_mut() = Some(sub);
+            if uia.is_some() {
+                let ws_weak = cx.entity().downgrade();
+                window
+                    .spawn(cx, async move |cx| {
+                        while let Some(cmd) = uia_rx.next().await {
+                            let res = cx.update(|window, cx| {
+                                let Some(ws_ent) = ws_weak.upgrade() else { return };
+                                match cmd {
+                                    rf_win::picker_uia::PickerUiaCmd::SetName(val) => {
+                                        let _ = ws_ent.update(cx, |ws, cx| {
+                                            if let Some(s) = ws.picker() {
+                                                s.touched.set(true);
+                                                s.name.update(cx, |st, cx| st.set_value(val, window, cx));
+                                            }
+                                        });
+                                    }
+                                    rf_win::picker_uia::PickerUiaCmd::Accept => {
+                                        let _ = ws_ent.update(cx, |ws, cx| accept(ws, window, cx));
+                                    }
+                                    rf_win::picker_uia::PickerUiaCmd::Cancel => {
+                                        let _ = ws_ent.update(cx, |ws, _| cancel(ws, window));
+                                    }
+                                }
+                            });
+                            if res.is_err() {
+                                break;
+                            }
+                        }
+                    })
+                    .detach();
+            }
             let save = session.req.mode == Mode::Save;
             let ok_at = session.ok_at.clone();
             ws.set_picker(session, window, cx);
