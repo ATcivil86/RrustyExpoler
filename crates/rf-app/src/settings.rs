@@ -1321,6 +1321,9 @@ pub struct Settings {
     /// The glass's tone follows what is behind it (on): light glass with dark text over a bright page. Off: the theme alone decides,
     /// glass or not (issue 388: "the dark theme randomly resets to light" over a bright window).
     pub dock_adaptive_tone: bool,
+    /// A soft shadow under the dock's and the tray's icons while the glass is light, so a white or light grey icon still shows (off;
+    /// `rf_win::dock::icon_shadow`).
+    pub dock_icon_shadow: bool,
     /// The Dock without its motions and on a solid fill: less work while a game keeps the graphics card busy (issue 133).
     pub dock_performance: bool,
     /// A thin "Show desktop" strip at the right end of the primary monitor's right island, after the bell, as on Windows' taskbar (off;
@@ -1748,6 +1751,7 @@ impl Default for Settings {
             dock_calendar_url: String::new(),
             dock_opaque: false,
             dock_adaptive_tone: true,
+            dock_icon_shadow: false,
             dock_performance: false,
             dock_show_desktop: false,
             dock_clock_seconds: false,
@@ -2959,6 +2963,16 @@ dock_own_notifications = 3
         assert!(!Settings::parse_lenient("dock_weather_location = \"yes\"\n").unwrap().dock_weather_location, "a wrong value falls back to off");
         // and no coordinates are ever part of the settings file
         assert!(!text.to_lowercase().contains("latitude") && !text.to_lowercase().contains("longitude"));
+    }
+
+    /// The shadow under the icons is off by default and for a file from before it; a wrong value costs nothing.
+    #[test]
+    fn the_icon_shadow_is_off_unless_asked_for() {
+        assert!(!Settings::default().dock_icon_shadow);
+        assert!(!Settings::parse_lenient("theme = \"dark\"\n").unwrap().dock_icon_shadow, "a file from before it: off");
+        let on = Settings { dock_icon_shadow: true, ..Default::default() };
+        assert!(Settings::parse_lenient(&toml::to_string_pretty(&on).unwrap()).unwrap().dock_icon_shadow);
+        assert!(!Settings::parse_lenient("dock_icon_shadow = \"yes\"\n").unwrap().dock_icon_shadow, "a wrong value falls back to off");
     }
 
     #[test]

@@ -60,6 +60,7 @@ pub(crate) use host::dock_edge;
 mod hover_preview;
 mod island_menu;
 mod icon_levels;
+mod icon_shadow;
 mod icons;
 mod jump_source;
 mod left;

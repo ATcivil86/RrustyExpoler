@@ -129,7 +129,8 @@ pub struct TrayState {
     /// taller than this.
     ovf: ts::OvfLimits,
     /// The pictures converted for the toolkit, with the icon generation they were made from.
-    images: HashMap<IconKey, (u64, Arc<RenderImage>)>,
+    /// (and each one's shadow layer, `icon_shadow`: made with it, retired with it)
+    images: HashMap<IconKey, (u64, Arc<RenderImage>, Option<Arc<RenderImage>>)>,
     hover: Option<Source>,
     press: Option<PressState>,
     drag: Option<Drag>,
@@ -197,13 +198,16 @@ impl TrayState {
         let mut images = HashMap::new();
         for icon in self.icons() {
             let Some(pic) = &icon.picture else { continue };
-            let kept = old.get(&icon.key).filter(|(g, _)| *g == icon.generation).cloned();
-            if let Some(e) = kept.or_else(|| to_image(pic).map(|img| (icon.generation, img))) {
+            let kept = old.get(&icon.key).filter(|(g, _, _)| *g == icon.generation).cloned();
+            if let Some(e) = kept.or_else(|| to_image(pic).map(|img| {
+                let shadow = super::icon_shadow::of(&img);
+                (icon.generation, img, shadow)
+            })) {
                 images.insert(icon.key, e);
             }
         }
         // (a picture that was replaced, or whose icon went, is retired; one that was kept is the same Arc and stays)
-        let retired: Vec<Arc<RenderImage>> = old.into_values().map(|(_, a)| a).filter(|a| !images.values().any(|(_, b)| Arc::ptr_eq(a, b))).collect();
+        let retired: Vec<Arc<RenderImage>> = old.into_values().flat_map(|(_, a, s)| [Some(a), s]).flatten().filter(|a| !images.values().any(|(_, b, s)| Arc::ptr_eq(a, b) || s.as_ref().is_some_and(|s| Arc::ptr_eq(a, s)))).collect();
         self.images = images;
         // what was held or pointed at may be gone
         if let Some(d) = self.drag
@@ -323,7 +327,7 @@ pub fn start(right: Entity<RightIsland>, cx: &mut App) {
 pub fn shutdown(cx: &mut App) {
     if cx.has_global::<TrayState>() {
         let st = cx.remove_global::<TrayState>();
-        let pictures: Vec<Arc<RenderImage>> = st.images.into_values().map(|(_, a)| a).collect();
+        let pictures: Vec<Arc<RenderImage>> = st.images.into_values().flat_map(|(_, a, s)| [Some(a), s]).flatten().collect();
         retire(pictures, cx);
     }
 }
@@ -559,12 +563,18 @@ fn with_alpha(mut c: Hsla, a: f32) -> Hsla {
 }
 
 /// An icon's picture at `size` logical px: its bitmap, or its first letter on a plain square until (or if) it has one.
-fn picture_of(st: &TrayState, i: usize, size: f32, scale: f32, pal: Palette) -> AnyElement {
+/// `shadow` is how opaque the shadow under the picture is (`icon_shadow::opacity`), `None` for none.
+fn picture_of(st: &TrayState, i: usize, size: f32, scale: f32, pal: Palette, shadow: Option<f32>) -> AnyElement {
     let Some(icon) = st.icons().get(i) else { return div().size(px(size)).into_any_element() };
-    if let Some((_, img)) = st.images.get(&icon.key) {
+    if let Some((_, img, under)) = st.images.get(&icon.key) {
         // (at its own pixels when they are close to the place: sharp, not scaled to a blur; `ts::picture_size`)
         let own = img.size(0).width.0.max(0) as u32;
-        return gpui_kit::img(img.clone()).size(px(ts::picture_size(size, own, scale))).into_any_element();
+        let side = px(ts::picture_size(size, own, scale));
+        let picture = gpui_kit::img(img.clone()).size(side);
+        return match under.clone().zip(shadow) {
+            Some((s, o)) => div().relative().size(side).child(super::icon_shadow::layer(s, o)).child(picture).into_any_element(),
+            None => picture.into_any_element(),
+        };
     }
     div()
         .size(px(size))
@@ -613,6 +623,7 @@ pub fn strip_element(pal: Palette, cx: &App) -> Option<AnyElement> {
     let dragging = st.drag.as_ref().map(|d| d.key);
     let target = st.drag.as_ref().map(|d| d.target);
     let vertical = host::vertical(cx);
+    let shadow = super::icon_shadow::opacity(pal, cx);
     let mut row = div().id("tray-strip").relative().flex_shrink_0().when(!vertical, |d| d.w(px(st.lay.block_width() * k)).h(px(ts::strip_h() * k))).when(vertical, |d| d.h(px(st.lay.block_width() * k)).w(px(ts::strip_h() * k)));
     for (j, &i) in st.lay.visible.iter().enumerate() {
         let key = st.icons()[i].key;
@@ -634,7 +645,7 @@ pub fn strip_element(pal: Palette, cx: &App) -> Option<AnyElement> {
             .when(hot, |d| d.bg(hover_bg))
             .when(pressed == Some(Source::Strip(j)), |d| d.bg(press_bg))
             .when(dragging == Some(key), |d| d.opacity(0.35))
-            .child(picture_of(st, i, ts::ICON * k, host::monitor_work(cx).map_or(1.0, |(s, _)| s), pal));
+            .child(picture_of(st, i, ts::ICON * k, host::monitor_work(cx).map_or(1.0, |(s, _)| s), pal, shadow));
         row = row.child(wire(cell, Source::Strip(j)));
     }
     // where a dragged icon would land
@@ -737,7 +748,7 @@ pub fn overflow_size(cx: &App) -> (f32, f32) {
 /// The picture of the overflow panel's cell `k`.
 pub fn overflow_picture(k: usize, size: f32, pal: Palette, cx: &App) -> AnyElement {
     match cx.try_global::<TrayState>().and_then(|st| st.lay.overflow.get(k).map(|&i| (st, i))) {
-        Some((st, i)) => picture_of(st, i, size, host::monitor_work(cx).map_or(1.0, |(s, _)| s), pal),
+        Some((st, i)) => picture_of(st, i, size, host::monitor_work(cx).map_or(1.0, |(s, _)| s), pal, super::icon_shadow::opacity(pal, cx)),
         None => div().size(px(size)).into_any_element(),
     }
 }
@@ -1324,7 +1335,7 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &st.images[&101].1), "the same generation: the same picture");
         let retired = st.set_snapshot(Some(tray_source::test_snapshot(1)), Some(2560.0));
         assert!(!Arc::ptr_eq(&first, &st.images[&101].1), "the mail icon changed: a new picture");
-        assert_eq!(retired.len(), 1, "the replaced picture is handed back to be dropped from the atlas");
+        assert_eq!(retired.len(), 2, "the replaced picture and its shadow are handed back to be dropped from the atlas");
         assert!(Arc::ptr_eq(&retired[0], &first));
         assert!(Arc::ptr_eq(&other, &st.images[&102].1), "the others did not");
     }
@@ -1377,11 +1388,11 @@ mod tests {
         let mut snap = tray_source::test_snapshot(0);
         snap.icons.retain(|i| i.key != 103);
         let retired = st.set_snapshot(Some(snap), Some(2560.0));
-        assert_eq!(retired.len(), 1);
+        assert_eq!(retired.len(), 2, "the picture and its shadow");
         assert!(Arc::ptr_eq(&retired[0], &before[2]));
-        // the host went away: every picture that was left is retired
+        // the host went away: every picture that was left is retired, each with its shadow
         let retired = st.set_snapshot(None, Some(2560.0));
-        assert_eq!(retired.len(), 5);
+        assert_eq!(retired.len(), 10);
         assert!(st.images.is_empty());
     }
 
