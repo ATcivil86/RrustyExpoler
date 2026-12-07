@@ -105,7 +105,9 @@ enum Addons {
         var program: String?
         while let u = walker?.nextObject() as? URL {
             if u.lastPathComponent == info.id, fm.isExecutableFile(atPath: u.path) {
-                program = String(u.path.dropFirst(target.path.count + 1))
+                // by path components of the resolved paths: the walker may give /private/var/… for /var/…
+                let base = target.resolvingSymlinksInPath().pathComponents
+                program = u.resolvingSymlinksInPath().pathComponents.dropFirst(base.count).joined(separator: "/")
                 break
             }
         }
