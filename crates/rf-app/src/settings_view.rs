@@ -195,9 +195,35 @@ fn never_cut(title: &str) -> bool {
 
 /// A setting's description: whole when short, else cut (`desc_cut`) with an arrow; a click on it opens or closes the rest. A setting
 /// a search result was picked for shows its description whole.
+/// `text` written so that Markdown shows it as it is: every punctuation mark Markdown could read is escaped, and a line break stays
+/// one. Pure.
+fn md_literal(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 16);
+    for c in text.chars() {
+        match c {
+            '\\' | '`' | '*' | '_' | '{' | '}' | '[' | ']' | '(' | ')' | '#' | '+' | '-' | '.' | '!' | '|' | '<' | '>' | '~' | '&' => {
+                out.push('\\');
+                out.push(c);
+            }
+            // (a backslash at the end of a line is Markdown's line break)
+            '\n' => out.push_str("\\\n"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// A setting's description as text that can be selected and copied (the user, 2026-12-08: "buradaki adres kopyalanamıyor veya
+/// seçilemiyor. hiç bir açıklama seçilemiyor": the add-on's folder path, written in its description, could not be copied).
+fn selectable(id: String, text: &str) -> AnyElement {
+    gpui_kit::component::text::TextView::markdown(SharedString::from(id), md_literal(text)).selectable(true).into_any_element()
+}
+
 fn desc_view(p: &Palette, title: &str, desc: SharedString) -> AnyElement {
     let text = div().text_xs().text_color(p.text_secondary);
-    let Some(at) = desc_cut(&desc).filter(|_| !never_cut(title)) else { return text.child(desc).into_any_element() };
+    let Some(at) = desc_cut(&desc).filter(|_| !never_cut(title)) else {
+        return text.child(selectable(format!("desc-text-{title}"), &desc)).into_any_element();
+    };
     let open = DESC_OPEN.with(|o| o.borrow().contains(title)) || FIND.with(|f| f.borrow().as_ref().is_some_and(|t| t.title == title));
     let shown: SharedString = if open { desc.clone() } else { desc_short(&desc, at).into() };
     let key = title.to_string();
@@ -206,9 +232,16 @@ fn desc_view(p: &Palette, title: &str, desc: SharedString) -> AnyElement {
         .items_end()
         .gap_1()
         .cursor_pointer()
-        .on_click(move |_, window, cx| {
+        .on_click(move |ev, window, cx| {
             // (the row around it may have a click of its own, an expander's header: this one is the description's: review)
             cx.stop_propagation();
+            // a drag or a double click selects words in it: that does not fold it
+            if let ClickEvent::Mouse(m) = ev {
+                let moved = m.up.position - m.down.position;
+                if moved.x.abs() > px(3.) || moved.y.abs() > px(3.) || m.up.click_count > 1 {
+                    return;
+                }
+            }
             DESC_OPEN.with(|o| {
                 let mut o = o.borrow_mut();
                 if !o.remove(&key) {
@@ -217,7 +250,7 @@ fn desc_view(p: &Palette, title: &str, desc: SharedString) -> AnyElement {
             });
             window.refresh();
         })
-        .child(text.flex_1().min_w_0().child(shown))
+        .child(text.flex_1().min_w_0().child(selectable(format!("desc-text-{title}"), &shown)))
         .child(Icon::new(if open { L::ChevronUp } else { L::ChevronDown }).size(px(12.)).flex_shrink_0().text_color(p.text_secondary))
         .into_any_element()
 }
@@ -4835,6 +4868,14 @@ fn normalize_exts(text: &str) -> String {
 
 #[cfg(test)]
 mod ext_tests {
+    /// A description is shown as written: a path's backslashes, a list-like start and an asterisk are not read as Markdown.
+    #[test]
+    fn a_description_stays_as_written() {
+        assert_eq!(super::md_literal(r"C:\Users\x"), r"C:\\Users\\x");
+        assert_eq!(super::md_literal("1. a *b*"), r"1\. a \*b\*");
+        assert_eq!(super::md_literal("one\ntwo"), "one\\\ntwo");
+    }
+
     /// The Dock's "Dock settings" opened DirectLook's page while rustyfiles ran: the page's name has to reach the running copy.
     #[test]
     fn a_settings_page_is_known_by_its_argument() {
