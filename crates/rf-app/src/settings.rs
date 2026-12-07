@@ -694,6 +694,84 @@ fn is_default_preview_height(h: &f32) -> bool {
     *h == rf_core::previewpane::BOTTOM_DEFAULT_H
 }
 
+/// Per-element scale & layout overrides inside the left and right Dock islands (`Settings::dock_side_elements`).
+/// Every percentage defaults to `100` (unchanged from stock proportions), `clock_gap` defaults to `0` dock units, and
+/// `clock_right` defaults to `false` (clock before bell).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SideElements {
+    /// Left island Start button scale in percent (60..=140).
+    pub start: u8,
+    /// Left island Search field / button scale in percent (60..=140).
+    pub search: u8,
+    /// Left island Weather block scale in percent (60..=140).
+    pub weather: u8,
+    /// Right island tray icons & overflow chevron scale in percent (60..=140).
+    pub tray: u8,
+    /// Right island status buttons (Volume, Network, Language, Battery, Security, Eject) scale in percent (60..=140).
+    pub status: u8,
+    /// Right island Clock & date scale in percent (70..=150).
+    pub clock: u8,
+    /// Right island Notification bell scale in percent (60..=140).
+    pub bell: u8,
+    /// Extra horizontal spacing before the clock in dock units (0..=24) to shift the clock further right.
+    pub clock_gap: u8,
+    /// Place the clock & date at the far right edge (after the notification bell) instead of before it.
+    pub clock_right: bool,
+}
+
+impl Default for SideElements {
+    fn default() -> Self {
+        Self { start: 100, search: 100, weather: 100, tray: 100, status: 100, clock: 100, bell: 100, clock_gap: 0, clock_right: false }
+    }
+}
+
+impl SideElements {
+    pub const ELEM_MIN: u8 = 60;
+    pub const ELEM_MAX: u8 = 140;
+    pub const CLOCK_MIN: u8 = 70;
+    pub const CLOCK_MAX: u8 = 150;
+    pub const GAP_MAX: u8 = 24;
+
+    pub fn start_factor(self) -> f32 {
+        f32::from(self.start.clamp(Self::ELEM_MIN, Self::ELEM_MAX)) / 100.0
+    }
+
+    pub fn search_factor(self) -> f32 {
+        f32::from(self.search.clamp(Self::ELEM_MIN, Self::ELEM_MAX)) / 100.0
+    }
+
+    pub fn weather_factor(self) -> f32 {
+        f32::from(self.weather.clamp(Self::ELEM_MIN, Self::ELEM_MAX)) / 100.0
+    }
+
+    pub fn tray_factor(self, two_rows: bool) -> f32 {
+        let f = f32::from(self.tray.clamp(Self::ELEM_MIN, Self::ELEM_MAX)) / 100.0;
+        // Two-row tray strips are 40 dock units tall at 100%; cap at 1.2 so two rows stay inside the 48-unit island glass.
+        if two_rows { f.min(1.2) } else { f }
+    }
+
+    pub fn status_factor(self) -> f32 {
+        f32::from(self.status.clamp(Self::ELEM_MIN, Self::ELEM_MAX)) / 100.0
+    }
+
+    pub fn clock_factor(self) -> f32 {
+        f32::from(self.clock.clamp(Self::CLOCK_MIN, Self::CLOCK_MAX)) / 100.0
+    }
+
+    pub fn bell_factor(self) -> f32 {
+        f32::from(self.bell.clamp(Self::ELEM_MIN, Self::ELEM_MAX)) / 100.0
+    }
+
+    pub fn clock_gap_units(self) -> f32 {
+        f32::from(self.clock_gap.min(Self::GAP_MAX))
+    }
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -1297,6 +1375,9 @@ pub struct Settings {
     /// The left and the right island are as tall as the middle one (off: they are lower, as they always were). While the dock is thin
     /// under a maximised window all three are the thin height either way.
     pub dock_side_tall: bool,
+    /// Per-element size & layout overrides inside the left and right islands (clock, status icons, bell, tray, Start, search, weather).
+    #[serde(skip_serializing_if = "SideElements::is_default")]
+    pub dock_side_elements: SideElements,
     /// The dock hides at the bottom of the screen and comes up when the pointer reaches the edge (off; issue 112). It reserves no
     /// band then: windows use the whole screen.
     pub dock_autohide: bool,
@@ -1740,6 +1821,7 @@ impl Default for Settings {
             dock_status_order: Vec::new(),
             dock_status_hidden: Vec::new(),
             dock_side_tall: false,
+            dock_side_elements: SideElements::default(),
             dock_autohide: false,
             dock_autohide_windows: false,
             dock_autohide_delay: 9,
@@ -3048,5 +3130,38 @@ dock_own_notifications = 3
     fn glass_availability_only_depends_on_the_no_backdrop_override() {
         assert!(super::glass_available_for(false));
         assert!(!super::glass_available_for(true));
+    }
+
+    #[test]
+    fn side_elements_default_clamping_and_round_trip() {
+        let d = super::SideElements::default();
+        assert!(d.is_default());
+        assert_eq!((d.start_factor(), d.search_factor(), d.weather_factor(), d.status_factor(), d.bell_factor(), d.clock_factor()), (1.0, 1.0, 1.0, 1.0, 1.0, 1.0));
+        assert_eq!(d.tray_factor(false), 1.0);
+        assert_eq!(d.tray_factor(true), 1.0);
+        assert_eq!(d.clock_gap_units(), 0.0);
+        assert!(!d.clock_right);
+        // default settings omit the table when saved
+        let default_toml = toml::to_string_pretty(&Settings::default()).unwrap();
+        assert!(!default_toml.contains("dock_side_elements"), "{default_toml}");
+        // clamping and two-row tray cap
+        let extreme = super::SideElements { start: 10, search: 250, weather: 0, tray: 200, status: 50, clock: 20, bell: 255, clock_gap: 99, clock_right: true };
+        assert_eq!(extreme.start_factor(), 0.6);
+        assert_eq!(extreme.search_factor(), 1.4);
+        assert_eq!(extreme.weather_factor(), 0.6);
+        assert_eq!(extreme.tray_factor(false), 1.4);
+        assert_eq!(extreme.tray_factor(true), 1.2);
+        assert_eq!(extreme.status_factor(), 0.6);
+        assert_eq!(extreme.clock_factor(), 0.7);
+        assert_eq!(extreme.bell_factor(), 1.4);
+        assert_eq!(extreme.clock_gap_units(), 24.0);
+        // custom values round-trip cleanly
+        let custom = Settings {
+            dock_side_elements: super::SideElements { clock: 125, bell: 95, status: 85, clock_gap: 8, clock_right: true, ..Default::default() },
+            ..Default::default()
+        };
+        let text = toml::to_string_pretty(&custom).unwrap();
+        let parsed = Settings::parse_lenient(&text).unwrap();
+        assert_eq!(parsed.dock_side_elements, custom.dock_side_elements);
     }
 }
