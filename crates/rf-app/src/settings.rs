@@ -1357,6 +1357,9 @@ pub struct Settings {
     /// The dock's network and volume symbols open our own control centre (on). Off: the old behaviour, they send Win+A (Windows' quick
     /// settings).
     pub dock_own_control_centre: bool,
+    /// Our control centre's volume slider plays Windows' Default Beep when the volume is changed, as Windows 10's taskbar slider did
+    /// (off; PR 1435).
+    pub dock_volume_preview_sound: bool,
     /// The parts of our control centre the user hid (Settings > Dock): names of `dock::cc_model::PARTS` (a tile, a card, the row of
     /// quick buttons) and of single quick buttons (`Quick::key`). Empty: everything the machine has is shown.
     pub dock_cc_hidden: Vec<String>,
@@ -1828,6 +1831,7 @@ impl Default for Settings {
             dock_weather_location: false,
             dock_own_start: true,
             dock_own_control_centre: true,
+            dock_volume_preview_sound: false,
             dock_cc_hidden: Vec::new(),
             dock_own_calendar: true,
             dock_own_notifications: true,

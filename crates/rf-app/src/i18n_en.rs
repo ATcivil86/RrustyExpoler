@@ -2191,6 +2191,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Genişlet", "Expand"),
     ("Küçült", "Collapse"),
     ("Dock boyutu", "Dock size"),
+    ("Ses değişince örnek ses çal", "Play a sound when the volume changes"),
+    ("Denetim merkezinde ses düzeyi değiştirilince Windows'un varsayılan uyarı sesi yeni düzeyde bir kez çalar.", "When the volume is changed in the control centre, Windows' default beep plays once at the new level."),
     ("Windows görev çubuğu tamamen gizli kalsın", "Keep the Windows taskbar fully hidden"),
     ("İmleç ekranın kenarına gelince Windows görev çubuğu çıkmaz. Kapalıyken Windows'un otomatik gizlemesi açılır ve görev çubuğu kenarda belirebilir.", "The Windows taskbar does not come up when the pointer reaches the screen's edge. When off, Windows' auto-hide is turned on and the taskbar can appear at the edge."),
     ("Dock sağ kenarda", "Dock on the right edge"),

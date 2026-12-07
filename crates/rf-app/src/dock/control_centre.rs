@@ -1136,6 +1136,9 @@ impl CcView {
     /// Plays the volume preview for a wheel notch or key step: immediately past the cooldown, else schedules one trailing chime when
     /// the cooldown ends so rapid scrolling or a held arrow key does not stutter and the final level is still heard.
     fn play_volume_chime_step(&mut self, cx: &mut Context<Self>) {
+        if !volume_preview_wanted(cx) {
+            return;
+        }
         let since = self.last_volume_chime.map(|at| at.elapsed().as_millis() as u64);
         match cc_model::volume_chime_delay(since) {
             None => self.play_volume_chime(),
@@ -1578,7 +1581,7 @@ impl CcView {
 
     fn drag_ended(&mut self, cx: &mut Context<Self>) {
         if let Some(which) = self.drag.take() {
-            if which == SL_VOLUME {
+            if which == SL_VOLUME && volume_preview_wanted(cx) {
                 self.play_volume_chime();
             }
             cx.notify();
@@ -2187,4 +2190,9 @@ impl Render for CcView {
             })
             .into_any_element()
     }
+}
+
+/// Settings › Dock › "Play a sound when the volume changes" (off: Windows 11's own slider is silent; PR 1435).
+fn volume_preview_wanted(cx: &App) -> bool {
+    cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_volume_preview_sound)
 }
