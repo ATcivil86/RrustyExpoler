@@ -3617,6 +3617,20 @@ impl Workspace {
         if path.parent().is_none() && !rf_win::localized::is_network(&path) {
             items.push(Item::action(t!("Disk kullanımını göster"), MenuIcon::Lucide(L::ChartPie), with(|ws, p, w, cx| ws.open_tab(Location::DiskUsage(p), w, cx))));
         }
+        // Windows' own Map / Disconnect network drive, on a drive's row (discussion 1063: they were in the command palette only, and
+        // were looked for here, as in File Explorer's This PC)
+        if path.parent().is_none() {
+            items.push(Item::action(t!("Ağ sürücüsüne bağlan…"), MenuIcon::Lucide(L::Network), with(|_, _, w, _| {
+                let owner = Self::hwnd(w).unwrap_or(0);
+                std::thread::spawn(move || rf_win::network::map_drive_dialog(owner));
+            })));
+            if rf_win::localized::is_network(&path) {
+                items.push(Item::action(t!("Ağ sürücüsü bağlantısını kes…"), MenuIcon::Lucide(L::Network), with(|_, _, w, _| {
+                    let owner = Self::hwnd(w).unwrap_or(0);
+                    std::thread::spawn(move || rf_win::network::disconnect_drive_dialog(owner));
+                })));
+            }
+        }
         // Flatten folder, as in the file list's menu (Discord: looked for in the folder tree too); not for a drive's root
         if cx.global::<crate::settings::Settings>().show_flatten && path.parent().is_some() {
             items.push(Item::action(
