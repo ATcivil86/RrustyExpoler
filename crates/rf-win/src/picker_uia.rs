@@ -53,10 +53,22 @@ struct SharedState {
     edit_label: String,
     ok_label: String,
     name: Mutex<String>,
-    on_cmd: Box<dyn Fn(PickerUiaCmd) + Send + Sync>,
+    /// Cleared deterministically when `PickerUiaHandle` drops (or on `WM_NCDESTROY`) so any lingering COM reference held by
+    /// UIAutomationCore cannot keep the UI command channel open after the picker closes.
+    on_cmd: Mutex<Option<Box<dyn Fn(PickerUiaCmd) + Send + Sync>>>,
 }
 
 impl SharedState {
+    fn emit(&self, cmd: PickerUiaCmd) {
+        if let Some(cb) = self.on_cmd.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
+            cb(cmd);
+        }
+    }
+
+    fn clear_callback(&self) {
+        *self.on_cmd.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
     fn window_rect(&self) -> UiaRect {
         let mut r = RECT::default();
         if self.hwnd != 0 && unsafe { GetWindowRect(HWND(self.hwnd as *mut c_void), &mut r) }.is_ok() {
@@ -292,7 +304,7 @@ impl IValueProvider_Impl for EditProvider_Impl {
     fn SetValue(&self, val: &PCWSTR) -> Result<()> {
         let text = unsafe { val.to_string() }.unwrap_or_default();
         *self.state.name.lock().unwrap_or_else(|p| p.into_inner()) = text.clone();
-        (self.state.on_cmd)(PickerUiaCmd::SetName(text));
+        self.state.emit(PickerUiaCmd::SetName(text));
         Ok(())
     }
 
@@ -380,7 +392,7 @@ impl IInvokeProvider_Impl for ButtonProvider_Impl {
             ChildKind::Cancel => PickerUiaCmd::Cancel,
             ChildKind::Edit => return Ok(()),
         };
-        (self.state.on_cmd)(cmd);
+        self.state.emit(cmd);
         Ok(())
     }
 }
@@ -414,6 +426,7 @@ fn make_child(state: &Arc<SharedState>, kind: ChildKind) -> IRawElementProviderF
 
 struct SubclassData {
     root: IRawElementProviderSimple,
+    state: Arc<SharedState>,
 }
 
 unsafe extern "system" fn subclass_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _uid: usize, refdata: usize) -> LRESULT {
@@ -424,6 +437,7 @@ unsafe extern "system" fn subclass_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
     if msg == WM_NCDESTROY && refdata != 0 {
         if unsafe { RemoveWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID) }.as_bool() {
             let data = unsafe { Box::from_raw(refdata as *mut SubclassData) };
+            data.state.clear_callback();
             let _ = unsafe { UiaDisconnectProvider(&data.root) };
         }
     }
@@ -446,6 +460,7 @@ impl PickerUiaHandle {
 
 impl Drop for PickerUiaHandle {
     fn drop(&mut self) {
+        self.state.clear_callback();
         if self.hwnd != 0 {
             if unsafe { RemoveWindowSubclass(HWND(self.hwnd as *mut c_void), Some(subclass_proc), SUBCLASS_ID) }.as_bool() && self.subclass_ptr != 0 {
                 let data = unsafe { Box::from_raw(self.subclass_ptr as *mut SubclassData) };
@@ -469,10 +484,10 @@ pub fn attach(hwnd: isize, cfg: PickerUiaConfig, on_cmd: impl Fn(PickerUiaCmd) +
         edit_label: cfg.edit_label,
         ok_label: cfg.ok_label,
         name: Mutex::new(cfg.initial_name),
-        on_cmd: Box::new(on_cmd),
+        on_cmd: Mutex::new(Some(Box::new(on_cmd))),
     });
     let root: IRawElementProviderSimple = RootProvider { state: state.clone() }.into();
-    let data = Box::new(SubclassData { root: root.clone() });
+    let data = Box::new(SubclassData { root: root.clone(), state: state.clone() });
     let ptr = Box::into_raw(data) as usize;
     let ok = unsafe { SetWindowSubclass(HWND(hwnd as *mut c_void), Some(subclass_proc), SUBCLASS_ID, ptr) }.as_bool();
     if !ok {
@@ -500,9 +515,9 @@ mod tests {
             edit_label: "File name:".into(),
             ok_label: "Save".into(),
             name: Mutex::new("initial.txt".into()),
-            on_cmd: Box::new(move |cmd| {
+            on_cmd: Mutex::new(Some(Box::new(move |cmd| {
                 let _ = tx.send(cmd);
-            }),
+            }))),
         });
         let root: IRawElementProviderFragment = RootProvider { state: state.clone() }.into();
         let edit = unsafe { root.Navigate(NavigateDirection_FirstChild) }.expect("edit");
