@@ -1287,6 +1287,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Yalnızca simge", "Icon only"),
     ("Sol adadaki arama: bir kutu, yalnızca simgesi ya da hiç. Logo Başlat'ı yine açar.", "The left island's search: a box, its icon only, or none. The logo still opens Start."),
     ("Arama HyperSearch'ü açar", "Search opens HyperSearch"),
+    ("Win+S and Win+Q open the dock's search", "Win+S and Win+Q open the dock's search"),
+    ("The keys open the dock's search, as a click on it does, instead of Windows' search. Works while the Windows key opens rustyfiles' Start.", "The keys open the dock's search, as a click on it does, instead of Windows' search. Works while the Windows key opens rustyfiles' Start."),
     ("Arşivden çıkarılamadı", "Could not extract it from the archive"),
     ("Bu Windows sürümünde malzeme yalnızca ana pencereye uygulanır; menüler ve açılır pencereler düz kalır.", "On this version of Windows the material is for the main window only; menus and pop-ups stay plain."),
     ("Dock'taki arama kutusuna ya da simgesine tıklamak Başlat yerine HyperSearch'ü açar. Logo Başlat'ı yine açar.", "A click on the dock's search box or icon opens HyperSearch instead of Start. The logo still opens Start."),

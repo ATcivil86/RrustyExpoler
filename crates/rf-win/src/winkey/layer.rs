@@ -60,7 +60,7 @@ pub struct KeyLayer {
     given_up: bool,
     held: Held,
     /// The keys of Win+E, Win+D and Win+Shift+S whose press was swallowed and whose release is still to come: `[E, D, S]`.
-    combo_down: [bool; 12],
+    combo_down: [bool; 13],
     /// The mask key was sent for the current Windows-key hold because a chord of ours took a key.
     combo_masked: bool,
     /// The keyboard's own state, asked once at the press of E or D (see `on_event`); `None` in the layer's unit tests that do not need it.
@@ -78,7 +78,7 @@ impl KeyLayer {
             seq: 0,
             given_up: false,
             held: Held { lwin: win_left, rwin: win_right, ..Held::default() },
-            combo_down: [false; 12],
+            combo_down: [false; 13],
             combo_masked: false,
             probe: None,
         }
@@ -149,9 +149,10 @@ impl KeyLayer {
                     self.shared.post(Posted::StartTap);
                 }
                 WinOutcome::Combo(c)
-                    if (win_key && self.shared.combos_on())
+                    if (win_key && self.shared.combos_on() && c != super::machine::Combo::Search)
                         || (c == super::machine::Combo::Explorer && self.shared.win_e_on())
-                        || (matches!(c, super::machine::Combo::App(_)) && win_key && self.shared.digits_on()) =>
+                        || (matches!(c, super::machine::Combo::App(_)) && win_key && self.shared.digits_on())
+                        || (c == super::machine::Combo::Search && win_key && self.shared.search_on()) =>
                 {
                     // one mask for the hold: the system will see the Windows key go down and up with nothing between
                     if !self.combo_masked {
@@ -253,7 +254,7 @@ impl KeyLayer {
     }
 }
 
-/// Which of the three taken keys a virtual key is: `[E, D, S]`.
+/// Which of the taken keys a virtual key is: `[E, D, S, 1 .. 9, Q]`.
 fn combo_slot(vk: u32) -> Option<usize> {
     match vk {
         VK_E => Some(0),
@@ -261,6 +262,7 @@ fn combo_slot(vk: u32) -> Option<usize> {
         VK_S => Some(2),
         // (Win+1 .. Win+9)
         0x31..=0x39 => Some(3 + (vk - 0x31) as usize),
+        super::machine::VK_Q => Some(12),
         _ => None,
     }
 }
@@ -904,6 +906,38 @@ mod tests {
         r.feed.push_raw(key_3, scan_3, 0, false);
         r.win_up(VK_LWIN);
         assert!(r.posted().is_empty());
+    }
+
+    /// Win+S and Win+Q open the dock's search when Settings asks for it, beside Explorer too; otherwise they are Windows' search,
+    /// also while the other chords are ours (no Explorer).
+    #[test]
+    fn win_s_and_win_q_are_taken_only_while_the_search_is_on() {
+        use crate::winkey::machine::{Combo, VK_Q};
+        const SCAN_Q: u32 = 0x10;
+        let mut r = combo_rig(false);
+        for (key, scan) in [(KEY_S, SCAN_S), (VK_Q, SCAN_Q)] {
+            r.win_down(VK_LWIN);
+            assert!(!r.feed.push_raw(key, scan, 0, true), "off: {key:#x} passes");
+            r.feed.push_raw(key, scan, 0, false);
+            r.win_up(VK_LWIN);
+        }
+        assert!(r.posted().is_empty());
+        r.shared.set_search(true);
+        for (key, scan) in [(KEY_S, SCAN_S), (VK_Q, SCAN_Q)] {
+            r.win_down(VK_LWIN);
+            assert!(r.feed.push_raw(key, scan, 0, true), "on: the press of {key:#x} is swallowed");
+            assert!(r.feed.push_raw(key, scan, 0, false), "and its release");
+            r.win_up(VK_LWIN);
+        }
+        assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::Search), Posted::WinCombo(Combo::Search)]);
+        // Win+Shift+S stays the snip
+        r.win_down(VK_LWIN);
+        r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, true);
+        assert!(r.feed.push_raw(KEY_S, SCAN_S, 0, true));
+        r.feed.push_raw(KEY_S, SCAN_S, 0, false);
+        r.feed.push_raw(VK_LSHIFT, SCAN_SHIFT, 0, false);
+        r.win_up(VK_LWIN);
+        assert_eq!(r.posted(), vec![Posted::WinCombo(Combo::Snip)]);
     }
 
     #[test]

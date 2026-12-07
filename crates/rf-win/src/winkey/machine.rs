@@ -34,11 +34,14 @@ pub enum Combo {
     Snip,
     /// Win+1 .. Win+9: the dock's first .. ninth app (0 .. 8), as on Windows' taskbar (issue 91).
     App(u8),
+    /// Win+S or Win+Q: the dock's search (taken only when Settings asks for it: `Shared::search_on`).
+    Search,
 }
 
 pub const VK_E: u32 = 0x45;
 pub const VK_D: u32 = 0x44;
 pub const VK_S: u32 = 0x53;
+pub const VK_Q: u32 = 0x51;
 pub const VK_SHIFT: u32 = 0x10;
 pub const VK_LSHIFT: u32 = 0xA0;
 pub const VK_RSHIFT: u32 = 0xA1;
@@ -54,6 +57,8 @@ pub const fn combo_of(vk: u32) -> Option<Combo> {
     match vk {
         VK_E => Some(Combo::Explorer),
         VK_D => Some(Combo::Desktop),
+        // (Win+Shift+S is the snip: a held Shift keeps it out of here)
+        VK_S | VK_Q => Some(Combo::Search),
         0x31..=0x39 => Some(Combo::App((vk - 0x31) as u8)),
         _ => None,
     }
@@ -476,10 +481,13 @@ mod tests {
     }
 
     #[test]
-    fn win_and_s_without_shift_is_windows_search_and_not_ours() {
-        let mut m = WinMachine::new();
-        let r = feed_snip(&mut m, &[(VK_LWIN, true), (KEY_S, true), (KEY_S, false), (VK_LWIN, false)]);
-        assert!(r.iter().all(|o| *o == WinOutcome::Nothing), "{r:?}");
+    fn win_and_s_or_q_without_shift_is_the_search_not_the_snip() {
+        // (whether the search is taken or left to Windows is the layer's decision: `Shared::search_on`)
+        for key in [KEY_S, VK_Q] {
+            let mut m = WinMachine::new();
+            let r = feed_snip(&mut m, &[(VK_LWIN, true), (key, true), (key, false), (VK_LWIN, false)]);
+            assert_eq!(r, vec![WinOutcome::Nothing, WinOutcome::Combo(Combo::Search), WinOutcome::Nothing, WinOutcome::Nothing], "{key:#x}");
+        }
     }
 
     #[test]

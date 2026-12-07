@@ -1360,6 +1360,9 @@ pub struct Settings {
     pub dock_search: DockSearch,
     /// A click on the dock's search field or button opens HyperSearch instead of the Start panel (issue 41). Off by default.
     pub dock_search_hypersearch: bool,
+    /// Win+S and Win+Q open the dock's search (as a click on it) instead of Windows' search, while the Windows key opens our Start.
+    /// Off by default: with it off the keys are Windows' own, as they always were.
+    pub dock_win_search: bool,
     /// The tray icons of the right island stand closer together (18 px a cell instead of 24; off). Issue 34.
     pub dock_tray_compact: bool,
     /// The tray icons in two rows at their usual size (off). Issue 34: compact was too small on a wide screen.
@@ -1764,6 +1767,7 @@ impl Default for Settings {
             dock_ignored_apps: String::new(),
             dock_search: DockSearch::Field,
             dock_search_hypersearch: false,
+            dock_win_search: false,
             dock_tray_compact: false,
             dock_tray_two_rows: false,
             dock_scroll_volume: true,
