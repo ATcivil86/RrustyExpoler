@@ -17199,5 +17199,11 @@
   "key": "İşe yarayacağı anda pencerenin altında tek satırlık bir öneri: her biri bir kez, günde en fazla bir tane",
   "tr": "İşe yarayacağı anda pencerenin altında tek satırlık bir öneri: her biri bir kez, günde en fazla bir tane",
   "en": "A one-line suggestion at the window's foot when it would help: each once, at most one a day"
+ },
+ {
+  "id": "19595131",
+  "key": "Kısayolları burada oluştur",
+  "tr": "Kısayolları burada oluştur",
+  "en": "Create shortcuts here"
  }
 ]
