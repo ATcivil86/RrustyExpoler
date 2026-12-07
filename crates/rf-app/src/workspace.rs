@@ -6128,7 +6128,7 @@ impl Workspace {
                 busy,
                 git: git.is_some(),
                 ide: ide_button.is_some(),
-                update: matches!(crate::installer::state(), crate::installer::State::Ready(_)),
+                update: matches!(crate::installer::state(), crate::installer::State::Ready(_)) || crate::addons_page::update_waiting().is_some(),
             };
             crate::transfer_view::strip(&self.ops, p, rf_core::transfer::strip_room(bar_w, held), cx)
         });
@@ -6210,6 +6210,22 @@ impl Workspace {
                             .on_click(|_, _, _| {
                                 std::thread::spawn(crate::installer::restart_to_update);
                             })
+                    }))
+                    // an add-on's new version: one click installs it (Settings › Add-ons can do it by itself)
+                    .children(crate::addons_page::update_waiting().map(|what| {
+                        h_flex()
+                            .id("addon-update")
+                            .h(px(22.))
+                            .px_2()
+                            .gap_1()
+                            .items_center()
+                            .rounded(theme::RADIUS_SM)
+                            .text_color(p.accent)
+                            .hover(|s| s.bg(p.hover))
+                            .child(Icon::new(L::ArrowDownToLine).size(px(12.)))
+                            .child(what)
+                            .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Eklentinin yeni sürümünü kur")).build(w, cx))
+                            .on_click(|_, _, cx| crate::addons_page::update_waiting_now(cx))
                     }))
                     .children(ms.filter(|_| in_folder && perf).map(|ms| format!("{ms} ms")))
                     .children(perf.then(|| render_backend_badge(p))),
