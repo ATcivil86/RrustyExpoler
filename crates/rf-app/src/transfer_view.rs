@@ -24,6 +24,11 @@ use crate::status_center::{OpPhase, OpView, Ops, RingState};
 use crate::t;
 use crate::theme::{self, Palette};
 
+// Commander mode's keyboard for the copy question (see commander.rs)
+#[path = "commander_transfer.rs"]
+mod commander_transfer;
+pub(crate) use commander_transfer::QuestionKeyboard;
+
 /// "45,3 MB/sn" in the app's own size formatting.
 pub(crate) fn speed_text(bytes_per_sec: f64) -> String {
     format!("{}/{}", format::size(bytes_per_sec as u64), t!("sn"))
@@ -360,14 +365,18 @@ pub(crate) fn strip_due(ops: &Entity<Ops>, cx: &App) -> bool {
 
 /// The strip for the newest running operation (or a question, or an unseen failure), `avail`
 /// pixels wide: the middle of the status bar.
-pub(crate) fn strip(ops: &Entity<Ops>, p: &Palette, avail: f32, cx: &App) -> Option<AnyElement> {
+pub(crate) fn strip(ops: &Entity<Ops>, p: &Palette, avail: f32, keyboard: &mut QuestionKeyboard, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let views = ops.read(cx).views();
     let briefs: Vec<xfer::Brief> = views.iter().map(|v| v.brief).collect();
     let (v, others) = match xfer::strip_pick(&briefs) {
-        Strip::Nothing => return None,
+        Strip::Nothing => {
+            keyboard.sync(None, window, cx);
+            return None;
+        }
         Strip::Failed { index } => (&views[index], 0),
         Strip::Running { index, others } => (&views[index], others),
     };
+    keyboard.sync(v.question.is_some().then_some(v.id), window, cx);
     let fit = xfer::strip_fit(avail, others);
     let id = v.id;
     // (clipped: the room is an estimate of what the rest of the status bar leaves, and a wrong guess must cut the strip, not overlap its neighbours)
@@ -420,7 +429,7 @@ pub(crate) fn strip(ops: &Entity<Ops>, p: &Palette, avail: f32, cx: &App) -> Opt
         // the copy stands still until this is answered: an accent-tinted bar, not a status line like the others (issue 95: the
         // question went unseen and the copy "would not begin")
         return Some(
-            frame
+            keyboard.controls(frame, v, ops)
                 .bg(p.accent.opacity(0.14))
                 .border_1()
                 .border_color(p.accent.opacity(0.45))
@@ -430,7 +439,7 @@ pub(crate) fn strip(ops: &Entity<Ops>, p: &Palette, avail: f32, cx: &App) -> Opt
                         .child(Icon::new(L::CircleAlert).size(px(14.)).text_color(p.accent))
                         .child(words(question_text(v), p.text)),
                 )
-                .children(answer_buttons(ops, p, v))
+                .children(keyboard.buttons(ops, p, v, window))
                 .child(cancel)
                 .into_any_element(),
         );
@@ -505,10 +514,13 @@ const CARD_W: f32 = 340.0;
 
 /// The cards at the bottom right corner of the content, `bottom` pixels above its lower edge
 /// (above the status bar). `None` when no card is due.
-pub(crate) fn cards(ops: &Entity<Ops>, p: &Palette, bottom: f32, cx: &App) -> Option<AnyElement> {
+pub(crate) fn cards(ops: &Entity<Ops>, p: &Palette, bottom: f32, keyboard: &mut QuestionKeyboard, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let views = ops.read(cx).views();
     let stages: Vec<(u64, Stage)> = views.iter().map(|v| (v.id, v.stage)).collect();
     let stack = xfer::stack(&stages);
+    // (Commander mode: the question among the cards takes the keyboard)
+    let question = stack.shown.iter().copied().find(|id| views.iter().any(|v| v.id == *id && v.stage == Stage::Asking));
+    keyboard.sync(question, window, cx);
     if stack.shown.is_empty() {
         return None;
     }
@@ -536,7 +548,7 @@ pub(crate) fn cards(ops: &Entity<Ops>, p: &Palette, bottom: f32, cx: &App) -> Op
     }
     for id in &stack.shown {
         let Some(v) = views.iter().find(|v| v.id == *id) else { continue };
-        let card = card(ops, p, v);
+        let card = card(ops, p, v, keyboard, window);
         col = col.child(if animate {
             // slides up and fades in once (the id is the operation's, so a redraw does not restart it)
             card.with_animation(("card-in", v.id as usize), Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()), |el, t| el.opacity(t).mb(px(-10. * (1. - t)))).into_any_element()
@@ -547,7 +559,7 @@ pub(crate) fn cards(ops: &Entity<Ops>, p: &Palette, bottom: f32, cx: &App) -> Op
     Some(col.into_any_element())
 }
 
-fn card(ops: &Entity<Ops>, p: &Palette, v: &OpView) -> Stateful<Div> {
+fn card(ops: &Entity<Ops>, p: &Palette, v: &OpView, keyboard: &QuestionKeyboard, window: &Window) -> Stateful<Div> {
     let id = v.id as usize;
     let shell = v_flex()
         .id(("card", id))
@@ -618,10 +630,10 @@ fn card(ops: &Entity<Ops>, p: &Palette, v: &OpView) -> Stateful<Div> {
         Stage::Result(Outcome::Cancelled) => shell
             .child(h_flex().gap_2().items_center().child(div().flex_1().min_w_0().child(title(L::CircleSlash, p.text_secondary, v.title.clone()))).child(dismiss))
             .child(div().text_xs().text_color(p.text_secondary).child(t!("İptal edildi"))),
-        Stage::Asking => shell
+        Stage::Asking => keyboard.controls(shell, v, ops)
             .child(h_flex().gap_2().items_center().child(div().flex_1().min_w_0().child(title(L::CircleAlert, p.accent, v.title.clone()))).child(cancel))
             .child(div().text_xs().text_color(p.text_secondary).child(question_text(v)))
-            .child(h_flex().gap_2().flex_wrap().children(answer_buttons(ops, p, v))),
+            .child(h_flex().gap_2().flex_wrap().children(keyboard.buttons(ops, p, v, window))),
         _ => running_card(ops, p, v, shell, cancel),
     }
 }

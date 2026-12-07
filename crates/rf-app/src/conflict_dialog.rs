@@ -149,7 +149,9 @@ impl ConflictView {
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match ev.keystroke.key.as_str() {
+        // (Commander mode reads ←/→ as ↑/↓ and swallows a held Enter, see `commander::dialog_key`)
+        match crate::commander::dialog_key(ev.keystroke.key.as_str(), ev.is_held) {
+            "" => {}
             "escape" if self.each => {
                 self.each = false;
                 cx.notify();

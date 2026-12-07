@@ -3421,6 +3421,19 @@ fn layout(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         ),
         section(p, t!("Ayrıntılar görünümü")),
     ];
+    // Commander mode (see commander.rs); its keys are listed under the switch, on or off
+    v.push(
+        shell(p)
+            .child(card_body(
+                p,
+                L::Keyboard,
+                t!("Commander mode").into(),
+                Some(t!("Two-pane keyboard workflow: [..] row, cursor separate from marks, F3–F8 bar and Tab focus cycling. Off: nothing changes.").into()),
+                Some(sw("commander-mode", p, s.commander_mode, |s, v| s.commander_mode = v)),
+            ))
+            .child(crate::commander::render_key_list(p))
+            .into_any_element(),
+    );
     let c = s.columns.clone();
     let pp = *p;
     v.push(expander(

@@ -359,6 +359,8 @@ fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-h", ToggleHidden, None),
         KeyBinding::new("ctrl-shift-`", OpenTerminal, None),
     ]);
+    // Commander mode's keys, bound last so they win over the defaults above while the mode is on (see commander.rs)
+    bind_defaults(cx, crate::commander::bindings());
     bind_layout_shifted(cx);
 }
 
