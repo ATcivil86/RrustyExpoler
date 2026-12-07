@@ -871,6 +871,9 @@ pub struct FolderView {
     pub focus: FocusHandle,
     /// Re-select this name after the next load (e.g. after going up a level).
     reselect: Option<String>,
+    /// The List filled column by column scrolls sideways to this item once its columns are laid out for the folder now shown: a
+    /// Back put back only the up-and-down place, and in a folder wider than the window it landed at the first column (issue 1276).
+    list_reveal: Option<String>,
     /// A rename that is under way: the item's name on disk until now, and the name it is getting. Its row shows the NEW name from
     /// the moment the rename box closes. WHY (the old name flashed for a moment after the rename box closed): the rename itself is done off this thread and the list learns of it from the folder's watcher, so for a
     /// moment the row had nothing but the entry's old name to show. Taken away when the listing no longer holds the old name
@@ -1190,6 +1193,7 @@ impl FolderView {
             own_cols: None,
             focus: cx.focus_handle(),
             reselect: None,
+            list_reveal: None,
             menu_after_load: None,
             renamed: None,
             rename_after_load: false,
@@ -2820,6 +2824,9 @@ impl FolderView {
                     let strategy = if std::mem::take(&mut self.center_reselect) { ScrollStrategy::Center } else { ScrollStrategy::Nearest };
                     let line = self.scroll_line(vi);
                     self.scroll.scroll_to_item(line, strategy);
+                    if self.view_mode == ViewMode::Grid && self.grid_style == GridStyle::List {
+                        self.list_reveal = Some(name.clone());
+                    }
                 }
                 if std::mem::take(&mut self.rename_after_load) {
                     self.pending_rename = true;
@@ -3966,6 +3973,12 @@ impl FolderView {
                 c
             })
             .collect();
+        // the item a Back came back to, now that the columns are this folder's (`list_reveal`)
+        if let Some(name) = self.list_reveal.take()
+            && let Some(vi) = self.visible.iter().position(|&i| *self.entries[i as usize].name == *name)
+        {
+            self.reveal_list_column(vi);
+        }
         let total = x + LIST_PAD_LEFT;
         let off = -f32::from(base.offset().x);
         let width = if view.size.width > px(1.) { f32::from(view.size.width) } else { f32::from(self.content_width) };
