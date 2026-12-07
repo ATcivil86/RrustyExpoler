@@ -6264,10 +6264,70 @@ pub(crate) fn drop_files_then(paths: &ExternalPaths, dest: PathBuf, cx: &mut App
     if sources.is_empty() {
         return;
     }
+    // dragged with the right button: asked first, as File Explorer asks (discussion 528)
+    if gpui_windows::dnd_hint::right_button() {
+        ask_drop(sources, dest, Box::new(after), cx);
+        return;
+    }
     let (ctrl, shift, alt) = unsafe {
         use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
         (GetAsyncKeyState(VK_CONTROL.0 as i32) < 0, GetAsyncKeyState(VK_SHIFT.0 as i32) < 0, GetAsyncKeyState(VK_MENU.0 as i32) < 0)
     };
+    drop_with_keys(sources, dest, ctrl, shift, alt, after, cx);
+}
+
+/// What a right-button drop asks for, File Explorer's choices: Copy here, Move here, Create shortcuts here, Cancel. The menu opens
+/// where the items were let go; the source's allowed effects are kept for the choice (a copy-only source cannot be moved).
+fn ask_drop(sources: Vec<PathBuf>, dest: PathBuf, after: Box<dyn FnOnce(&mut App)>, cx: &mut App) {
+    use crate::fluent_menu::{self, MenuIcon};
+    let allowed = gpui_windows::dnd_hint::allowed();
+    let Some((handle, at)) = window_under_cursor(cx) else { return };
+    let after = std::rc::Rc::new(std::cell::RefCell::new(Some(after)));
+    let item = |label: &'static str, icon: L, keys: (bool, bool, bool)| {
+        let (sources, dest, after) = (sources.clone(), dest.clone(), after.clone());
+        fluent_menu::Item::action(label, MenuIcon::Lucide(icon), move |_, cx| {
+            let Some(after) = after.borrow_mut().take() else { return };
+            let (ctrl, shift, alt) = keys;
+            drop_with_keys(sources.clone(), dest.clone(), ctrl, shift, alt, after, cx);
+        })
+    };
+    let mut items = vec![item(t!("Buraya kopyala"), L::Copy, (true, false, false))];
+    if allowed & gpui_windows::dnd_hint::MOVE != 0 {
+        items.push(item(t!("Buraya taşı"), L::Scissors, (false, true, false)));
+    }
+    if allowed & gpui_windows::dnd_hint::LINK != 0 && !rf_win::ftp::is_ftp(&dest) {
+        items.push(item(t!("Kısayolları burada oluştur"), L::Link, (false, false, true)));
+    }
+    items.push(fluent_menu::Item::Separator);
+    items.push(fluent_menu::Item::action(t!("İptal"), MenuIcon::Lucide(L::X), |_, _| {}));
+    // (the drop is being handled inside this window's update: the menu opens right after it)
+    cx.defer(move |cx| {
+        let _ = handle.update(cx, |_, window, cx| {
+            fluent_menu::show(fluent_menu::Menu { quick: Vec::new(), items }, at, window, cx);
+        });
+    });
+}
+
+/// The window under the pointer and the pointer's place in it (window coordinates).
+fn window_under_cursor(cx: &mut App) -> Option<(AnyWindowHandle, Point<Pixels>)> {
+    let mut p = windows::Win32::Foundation::POINT::default();
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) }.ok()?;
+    cx.windows().into_iter().find_map(|h| {
+        let at = h
+            .update(cx, |_, window, _| {
+                let s = window.scale_factor().max(0.01);
+                let b = window.bounds();
+                let at = point(px(p.x as f32 / s) - b.origin.x, px(p.y as f32 / s) - b.origin.y);
+                (at.x >= px(0.) && at.y >= px(0.) && at.x < b.size.width && at.y < b.size.height).then_some(at)
+            })
+            .ok()
+            .flatten()?;
+        Some((h, at))
+    })
+}
+
+/// [`drop_files_then`] with the keys decided: Ctrl copies, Shift moves, Alt (or Ctrl+Shift) makes shortcuts, none: the usual rule.
+fn drop_with_keys(sources: Vec<PathBuf>, dest: PathBuf, ctrl: bool, shift: bool, alt: bool, after: impl FnOnce(&mut App) + 'static, cx: &mut App) {
     // Alt or Ctrl+Shift: shortcuts to the items, made in the folder (a phone's or an FTP folder takes no shortcut: the items go as usual)
     if crate::ops::drop_makes_links(ctrl, shift, alt, gpui_windows::dnd_hint::allowed()) && !rf_win::ftp::is_ftp(&dest) && dest.is_dir() {
         cx.spawn(async move |cx| {

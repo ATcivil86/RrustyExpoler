@@ -2837,4 +2837,5 @@ pub const EN: &[(&str, &str)] = &[
     ("Ana Sayfa'da göster", "Show on Home"),
     ("Öneriler", "Suggestions"),
     ("İşe yarayacağı anda pencerenin altında tek satırlık bir öneri: her biri bir kez, günde en fazla bir tane", "A one-line suggestion at the window's foot when it would help: each once, at most one a day"),
+    ("Kısayolları burada oluştur", "Create shortcuts here"),
 ];
