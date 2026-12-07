@@ -7,7 +7,7 @@ use windows::Win32::System::Com::{CoTaskMemFree, IServiceProvider, IServiceProvi
 use windows::Win32::System::Ole::IObjectWithSite;
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    CMF_CANRENAME, CMF_EXPLORE, CMF_EXTENDEDVERBS, CMF_NORMAL, CMIC_MASK_PTINVOKE,
+    CMF_ASYNCVERBSTATE, CMF_CANRENAME, CMF_EXPLORE, CMF_EXTENDEDVERBS, CMF_NORMAL, CMIC_MASK_PTINVOKE,
     CMINVOKECOMMANDINFO, CMINVOKECOMMANDINFOEX, GCS_VERBW, IContextMenu, IContextMenu2, IContextMenu3, IFolderView, IFolderView_Impl, ILFindLastID,
     IShellFolder, IShellItem, IShellItemArray, SHBindToObject, SHCreateItemFromIDList, SHCreateShellItemArrayFromShellItem, SHParseDisplayName, SVGIO_SELECTION, SVGIO_TYPE_MASK, _SVGIO,
 };
@@ -579,7 +579,9 @@ fn build_ex(owner: HWND, target: &ShellTarget, extended: bool, defer: bool) -> a
     let (cm, can_rename, site) = context_menu_for(owner, target)?;
     unsafe {
         let hmenu = CreatePopupMenu()?;
-        let mut flags = CMF_NORMAL | CMF_EXPLORE;
+        // CMF_ASYNCVERBSTATE as Explorer asks: without it, Windows also puts into the classic menu the commands a program registers
+        // for Windows 11's new menu (Bandizip's "Bandizip >" over its own classic rows), which the new menu's list already has
+        let mut flags = CMF_NORMAL | CMF_EXPLORE | CMF_ASYNCVERBSTATE;
         if can_rename {
             flags |= CMF_CANRENAME;
         }
@@ -959,7 +961,9 @@ fn run_menu(
 ) -> anyhow::Result<MenuOutcome> {
     unsafe {
         let hmenu = CreatePopupMenu()?;
-        let mut flags = CMF_NORMAL | CMF_EXPLORE;
+        // CMF_ASYNCVERBSTATE as Explorer asks: without it, Windows also puts into the classic menu the commands a program registers
+        // for Windows 11's new menu (Bandizip's "Bandizip >" over its own classic rows), which the new menu's list already has
+        let mut flags = CMF_NORMAL | CMF_EXPLORE | CMF_ASYNCVERBSTATE;
         if can_rename {
             flags |= CMF_CANRENAME;
         }
