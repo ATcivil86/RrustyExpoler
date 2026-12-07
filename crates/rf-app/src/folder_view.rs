@@ -4868,6 +4868,12 @@ impl FolderView {
             self.finish_col_pick(cx);
             return;
         }
+        if plain && double && ev.modifiers.alt {
+            // Alt+double click shows the item's Properties, as in File Explorer (issue 1407: it opened the item)
+            self.select_only(vi);
+            self.properties(cx);
+            return;
+        }
         if plain && double {
             // with "open with a single click" the first release has opened it already: a double click out of habit must not start
             // a program twice
