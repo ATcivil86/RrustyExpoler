@@ -612,7 +612,7 @@ impl Render for RecycleView {
         let col_head = |id: &'static str, label: &'static str, col: Col, width: Option<f32>, cx: &mut Context<Self>| {
             let name_width = Rc::clone(&name_width);
             let resize = div()
-                .id(("rb-column-resize", id))
+                .id(("rb-column-resize", col as usize))
                 .absolute()
                 .right_0()
                 .top_0()
