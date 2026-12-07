@@ -2147,7 +2147,7 @@ fn apply_reloaded(fresh: Option<Settings>, stamp: Option<SystemTime>, cx: &mut A
     }
     // the thin dock follows its switch (see thin.rs)
     super::thin::on_settings(cx);
-    cx.refresh_windows();
+    crate::shell::cover::refresh_dock_windows(cx);
     // (the taskbar's hide may just have been switched: the slow watch would see it too)
     super::corners::refresh(cx);
     super::band_backdrop::on_settings(cx);
