@@ -430,6 +430,16 @@ pub enum Source {
     Follow(String),
 }
 
+/// Where a finished download came from, kept for the Downloads page's tooltip. A download the browser extension handed over is
+/// followed by its GID, so its address is the one the add-on's status names; the GID itself was kept before, and the tooltip
+/// showed `0000000000000006` (hyperdownload issue 8). Pure.
+fn history_source(source: &Source, url: &str, status: &Value) -> String {
+    match source {
+        Source::Follow(_) => status.pointer("/files/0/uris/0/uri").and_then(Value::as_str).unwrap_or_default().to_string(),
+        _ => url.to_string(),
+    }
+}
+
 /// Standard base64 (with padding), as aria2's `addTorrent` takes the torrent file.
 pub fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -642,7 +652,7 @@ pub fn download_source(source: Source, dir: PathBuf, cx: &mut gpui_kit::App) {
                                 name,
                                 path: place,
                                 size: s.total.max(s.done),
-                                source: url.clone(),
+                                source: history_source(&source, &url, &v),
                                 torrent,
                                 finished_ms: crate::hd_history::now_ms(),
                             });
@@ -671,6 +681,17 @@ pub fn download_source(source: Source, dir: PathBuf, cx: &mut gpui_kit::App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A download taken from the browser keeps its address, not its GID; a link or a torrent file keeps what it was started with.
+    #[test]
+    fn a_download_from_the_browser_keeps_its_address_not_its_id() {
+        let status = json!({ "files": [{ "uris": [{ "uri": "https://example.com/a/photo.jpg", "status": "used" }] }] });
+        let follow = Source::Follow("0000000000000006".into());
+        assert_eq!(history_source(&follow, "0000000000000006", &status), "https://example.com/a/photo.jpg");
+        assert_eq!(history_source(&follow, "0000000000000006", &json!({ "hdKind": "torrent" })), "");
+        let link = Source::Link("https://example.com/b.zip".into());
+        assert_eq!(history_source(&link, "https://example.com/b.zip", &status), "https://example.com/b.zip");
+    }
 
     /// The store's extension can only talk to the program when the manifest names its id: a manifest an older rustyfiles wrote
     /// (the unpacked id alone) is found wanting, one with every id is not.

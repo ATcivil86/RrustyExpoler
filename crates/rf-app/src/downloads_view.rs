@@ -543,6 +543,12 @@ fn source_tip(source: &str) -> String {
     format!("{host}/…{tail}")
 }
 
+/// A download's id in HyperDownload (16 hex digits): what a download taken from the browser kept as its source before it kept the
+/// address. Such a row has no tooltip. Pure.
+fn is_gid(source: &str) -> bool {
+    source.len() == 16 && source.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn done_row(i: usize, e: &Entry, there: bool, p: &Palette) -> AnyElement {
     let (open, show, forget) = (e.path.clone(), e.path.clone(), e.path.clone());
     let when = format::datetime(e.finished_ms);
@@ -554,17 +560,28 @@ fn done_row(i: usize, e: &Entry, there: bool, p: &Palette) -> AnyElement {
         .items_center()
         .rounded(theme::RADIUS_SM)
         .hover(|s| s.bg(p.hover))
-        .when(!e.source.is_empty(), |d| {
-            let src: SharedString = source_tip(&e.source).into();
-            d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(src.clone()).build(w, cx))
-        })
         .when(there, |d| d.cursor_pointer().on_click(move |ev, _, cx| {
             if ev.click_count() >= 2 {
                 crate::folder_view::open_in_background(open.clone(), cx);
             }
         }))
         .child(div().size(px(32.)).flex_shrink_0().flex().items_center().justify_center().rounded(px(8.)).bg(p.card_bg).child(Icon::new(if e.torrent { L::FolderDown } else { L::FileCheck }).size(px(16.)).text_color(if there { ember() } else { p.text_tertiary })))
-        .child(div().flex_1().min_w_0().truncate().text_sm().when(!there, |d| d.text_color(p.text_tertiary).line_through()).child(e.name.clone()))
+        // where it came from is the name's tooltip, not the row's: the row stays hovered over its buttons, and its tooltip came up
+        // there before theirs (hyperdownload issue 8)
+        .child(
+            div()
+                .id(("dl-name", i))
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_sm()
+                .when(!there, |d| d.text_color(p.text_tertiary).line_through())
+                .when(!e.source.is_empty() && !is_gid(&e.source), |d| {
+                    let src: SharedString = source_tip(&e.source).into();
+                    d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(src.clone()).build(w, cx))
+                })
+                .child(e.name.clone()),
+        )
         .when(!there, |d| d.child(col(80., t!("Silinmiş"), p.text_tertiary)))
         .child(col(90., format::size(e.size), p.text_secondary))
         .child(col(130., when, p.text_tertiary))
@@ -678,5 +695,14 @@ mod source_tip_tests {
         let tip = source_tip(&long);
         assert!(tip.starts_with("drive.example.com/…") && tip.ends_with("movie.mkv"), "{tip}");
         assert!(tip.chars().count() <= 62, "{tip}");
+    }
+
+    #[test]
+    fn a_kept_download_id_is_not_taken_for_an_address() {
+        assert!(super::is_gid("0000000000000006"));
+        assert!(super::is_gid("00000000000a1f3c"));
+        assert!(!super::is_gid("https://example.com/a.jpg"));
+        assert!(!super::is_gid(r"C:\Users\a\file.torrent"));
+        assert!(!super::is_gid("000000000000006"));
     }
 }
