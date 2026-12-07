@@ -7406,6 +7406,9 @@ impl Render for Workspace {
             .size_full()
             .bg(p.window_bg)
             .text_color(p.text)
+            // Windows 10 draws no top edge on a window without a title bar (Windows 11 does): the line is drawn here, as Windows
+            // Terminal does (issue 990: "a line is missing from the top of the window"), but not on a maximized window, which has none
+            .when(rf_win::osver::build() < 22000 && !window.is_maximized(), |d| d.border_t_1().border_color(p.border))
             // the pointer coming over the window gives its glass back the full rate (and thaws it): one event on entering, none while
             // it moves
             .on_hover(cx.listener(|this, over: &bool, _, _| {
