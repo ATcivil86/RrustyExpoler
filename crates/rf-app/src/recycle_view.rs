@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::scroll::Scrollbar;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarHandle};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -922,6 +922,8 @@ impl Render for RecycleView {
                 body
             } else {
                 // Scroll the headers and rows together so widening a column keeps later columns reachable.
+                // (the wheel stays on its own axis: a plain wheel turned the rows AND moved the columns sideways, which GPUI does for a box
+                // that scrolls only sideways)
                 let width = self.name_width.unwrap_or(MIN_NAME_WIDTH) + self.location_width + self.deleted_width + self.size_width;
                 let padding = 2. * (6. + 12.) + 4. * 8. + ROW_PICTURE;
                 div()
@@ -929,14 +931,52 @@ impl Render for RecycleView {
                     .flex_1()
                     .min_h_0()
                     .child(
-                        div().id("recycle-column-scroll").size_full().overflow_x_scroll().track_scroll(&self.column_scroll).child(
+                        div().id("recycle-column-scroll").size_full().overflow_x_scroll().restrict_scroll_to_axis().track_scroll(&self.column_scroll).child(
                             v_flex().size_full().min_w(px(width + padding)).child(columns).child(body),
                         ),
                     )
                     .child(Scrollbar::horizontal(&self.column_scroll).id("recycle-column-scrollbar").mode(crate::folder_view::scrollbar_mode()))
+                    // the rows' own scrollbar, as the file list has it (issue 1442: the Recycle Bin had none, only the wheel scrolled it);
+                    // over the visible part, whatever the columns' sideways scroll
+                    .when(cx.global::<crate::settings::Settings>().show_scrollbar, |d| {
+                        let rows = VisibleRows { rows: self.scroll.clone(), visible: self.column_scroll.clone() };
+                        d.child(Scrollbar::vertical(&rows).id("recycle-scrollbar").mode(crate::folder_view::scrollbar_mode()))
+                    })
                     .into_any_element()
             })
             .children(self.settings.clone())
+    }
+}
+
+/// The rows' scroll for the Recycle Bin's vertical scrollbar, placed over the part of the list that is on screen. The rows are as wide as
+/// all the columns and scroll sideways inside `visible` (the box that holds them), so the rows' own bounds reach past its right edge, and
+/// a scrollbar placed by them was drawn there, cut off (issue 1442). The scrolling itself is the rows'.
+#[derive(Clone)]
+struct VisibleRows {
+    rows: UniformListScrollHandle,
+    visible: ScrollHandle,
+}
+
+impl ScrollbarHandle for VisibleRows {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        let rows = self.rows.viewport_bounds();
+        let shown = self.visible.bounds();
+        if shown.size.width <= px(0.) {
+            return rows;
+        }
+        Bounds { origin: point(shown.origin.x, rows.origin.y), size: size(shown.size.width, rows.size.height) }
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        self.rows.offset()
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        self.rows.set_offset(offset);
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        self.rows.content_size()
     }
 }
 
