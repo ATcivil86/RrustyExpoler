@@ -969,6 +969,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Video veya ses dosyaları seçildiğinde durum çubuğunda toplam süreyi gösterir", "Shows the combined duration in the status bar when video or audio files are selected"),
     ("Kenar çubuğu bölümleri", "Sidebar sections"),
     ("Sabitlenenlerle aynı klasörleri gösterir", "Shows the same folders as pinned items"),
+    ("Kullanıcı klasörleri", "User folders"),
+    ("Masaüstü, İndirilenler, Belgeler, Resimler, Müzik ve Videolar sabitlenenlerden ayrı, kendi bölümlerinde", "Desktop, Downloads, Documents, Pictures, Music and Videos in a section of their own, apart from the pinned folders"),
     ("Düzen ve sıralamayı tüm klasörlerde eşitle", "Use the same layout and sorting in all folders"),
     ("Kapalıyken her klasör kendi görünümünü ve sıralamasını hatırlar.", "When off, each folder remembers its own view and sorting."),
     ("Varsayılan düzen", "Default layout"),

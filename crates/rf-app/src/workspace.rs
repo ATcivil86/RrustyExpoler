@@ -4970,6 +4970,27 @@ impl Workspace {
         cx: &mut Context<Self>,
         theme_names: &'static [&'static str],
     ) -> impl IntoElement + use<> {
+        self.sidebar_item_with_shell_icon(id, icon, icon_color, label, target, active, pin_indicator, extra, p, cx, theme_names, None)
+    }
+
+    /// [`sidebar_item`](Self::sidebar_item) whose picture in the Windows look is the one of `shell_icon` (a name the shell takes)
+    /// instead of the target's: the user folders section gives their "This PC" items. Only there: a pinned folder keeps the picture
+    /// of its path, which is the one a user sets in its Properties (the "This PC" item does not show that one).
+    fn sidebar_item_with_shell_icon(
+        &self,
+        id: ElementId,
+        icon: L,
+        icon_color: Hsla,
+        label: String,
+        target: Location,
+        active: bool,
+        pin_indicator: bool,
+        extra: Option<AnyElement>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+        theme_names: &'static [&'static str],
+        shell_icon: Option<&'static str>,
+    ) -> impl IntoElement + use<> {
         let target2 = target.clone();
         let target3 = target.clone();
         let drop_dir = target.path().map(Path::to_path_buf);
@@ -5085,9 +5106,9 @@ impl Workspace {
                     })
                 }
                 _ => {
-                    let parsing = target
-                        .path()
-                        .map(|path| path.to_string_lossy().into_owned())
+                    let parsing = shell_icon
+                        .map(str::to_string)
+                        .or_else(|| target.path().map(|path| path.to_string_lossy().into_owned()))
                         .or_else(|| match &target {
                             Location::Shell { parsing, .. } => Some(parsing.clone()),
                             _ => None,
@@ -5573,6 +5594,40 @@ impl Workspace {
         let drives = if shown("drives") && !self.shows_tree(rail) { drives } else { Vec::new() };
         let drives_folded = folded("drives");
         shown_elsewhere |= !drives_folded && drives.iter().any(|d| cur == Location::Path(d.root.clone()));
+        // The user's folders in a section of their own, apart from the pins (`sidebar_user_folders`, off by default), as Explorer had
+        // them under "This PC" before Windows 11: under the pins, above the tree and the drives. Each is where Windows has it now, and
+        // they are in the alphabetical order of their names in the interface's language, as "This PC" listed them. In the Windows look
+        // their pictures are their "This PC" items', as Explorer shows them: the folder's path gives a plain folder once the folder is
+        // in a sync folder that left its desktop.ini out (a Nextcloud user: all six were plain yellow folders).
+        if cx.global::<crate::settings::Settings>().sidebar_user_folders {
+            let mut folders: Vec<(String, rf_win::KnownFolder, places::Pinned)> =
+                self.places.read(cx).user_folders.iter().map(|(k, f)| (crate::i18n::td(&f.title), *k, f.clone())).collect();
+            let turkish = crate::i18n::is_tr();
+            folders.sort_by(|(a, ..), (b, ..)| rf_win::dock::startlist::compare(a, b, turkish));
+            if !folders.is_empty() {
+                col = col.child(header(t!("Kullanıcı klasörleri")));
+            }
+            shown_elsewhere |= folders.iter().any(|(.., f)| cur == Location::Path(f.path.clone()));
+            for (i, (name, known, f)) in folders.into_iter().enumerate() {
+                let loc = Location::Path(f.path);
+                let active = cur == loc;
+                let row = self.sidebar_item_with_shell_icon(
+                    ("sb-user", i).into(),
+                    f.icon,
+                    p.accent,
+                    name,
+                    loc,
+                    active,
+                    false,
+                    None,
+                    p,
+                    cx,
+                    crate::icon_theme::FOLDER_NAMES,
+                    Some(known.this_pc_name()),
+                );
+                col = col.child(row);
+            }
+        }
         col = self.append_tree(col, &cur, shown_elsewhere, rail, p, cx);
         // the user's own places of the Drives section, after the drives (issue 408)
         let drive_places: Vec<PathBuf> = if shown("drives") { cx.global::<crate::settings::Settings>().drive_places.clone() } else { Vec::new() };
