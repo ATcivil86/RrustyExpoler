@@ -237,8 +237,43 @@ fn without_customized(bindings: impl IntoIterator<Item = KeyBinding>, custom: &s
     bindings.into_iter().filter(|b| !custom.contains(short_name(b.action().name()))).collect()
 }
 
-pub(crate) fn parent_backspace(ev: &KeyDownEvent, parent_mode: bool, filter_empty: bool) -> bool {
-    parent_mode && filter_empty && !ev.is_held && ev.keystroke.key == "backspace" && !ev.keystroke.modifiers.modified()
+/// Backspace is handled before GPUI resolves its shortcut or the input's delete action.
+/// Keep the press state across navigation and filter edits, until the key is released.
+#[derive(Default)]
+pub(crate) struct ParentBackspace {
+    down: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum BackspaceDecision {
+    Pass,
+    Consume,
+    Navigate,
+}
+
+impl ParentBackspace {
+    pub(crate) fn press(&mut self, key: &Keystroke, parent_mode: bool, empty_target: bool) -> BackspaceDecision {
+        if key.key != "backspace" {
+            return BackspaceDecision::Pass;
+        }
+        // Also remember presses that begin in a text field or with a modifier held:
+        // repeats must not become navigation just because the filter becomes empty.
+        let was_down = std::mem::replace(&mut self.down, true);
+        if !parent_mode || !empty_target || key.modifiers.modified() {
+            return BackspaceDecision::Pass;
+        }
+        if was_down { BackspaceDecision::Consume } else { BackspaceDecision::Navigate }
+    }
+
+    pub(crate) fn release(&mut self, key: &Keystroke) {
+        if key.key == "backspace" {
+            self.reset();
+        }
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.down = false;
+    }
 }
 
 fn bind(cx: &mut App) {
@@ -260,7 +295,8 @@ fn bind(cx: &mut App) {
         KeyBinding::new("alt-home", GoHome, None),
         // Backspace goes back only from the list itself (issue 171: "after deleting letters rustyfiles navigates up"): a text box
         // in the view (the rename box, the filter) passes Backspace on when its caret is at the start, and that went back
-        // Parent navigation checks the raw key event so a held Backspace cannot run past the last filter character (PR 1248).
+        // Parent navigation intercepts the keystroke before actions and waits for release, so holding Backspace cannot run
+        // past the last filter character or climb several folders (PR 1248).
         KeyBinding::new("backspace", BackspaceBack, f),
         KeyBinding::new("f5", Refresh, None),
         KeyBinding::new("ctrl-r", Refresh, None),
@@ -418,25 +454,60 @@ fn bind_layout_shifted(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     // (not `super::*`: gpui's `test` macro would take the place of `#[test]`)
-    use super::{DuplicateItems, FOLDER_CTX, NewTab, ZoomIn, parent_backspace, short_name, types_text, without_customized};
-    use gpui_kit::{KeyBinding, KeyDownEvent, Keystroke, OperatingSystem};
+    use super::{BackspaceDecision, DuplicateItems, FOLDER_CTX, NewTab, ParentBackspace, ZoomIn, short_name, types_text, without_customized};
+    use gpui_kit::{KeyBinding, Keystroke, OperatingSystem};
+
+    fn key(keys: &str) -> Keystroke {
+        Keystroke::parse_with_os(keys, OperatingSystem::Windows).unwrap()
+    }
 
     #[test]
-    fn parent_backspace_requires_a_fresh_unmodified_press_and_empty_filter() {
-        let event = |keys, is_held| KeyDownEvent {
-            keystroke: Keystroke::parse_with_os(keys, OperatingSystem::Windows).unwrap(),
-            is_held,
-            prefer_character_input: false,
-        };
-        let press = event("backspace", false);
-        assert!(!parent_backspace(&press, false, true));
-        // The press deleting the last character starts with a non-empty filter.
-        assert!(!parent_backspace(&press, true, false));
-        assert!(!parent_backspace(&event("backspace", true), true, true));
-        assert!(parent_backspace(&press, true, true));
-        for keys in ["shift-backspace", "ctrl-backspace", "alt-left", "alt-up"] {
-            assert!(!parent_backspace(&event(keys, false), true, true));
+    fn parent_backspace_navigates_once_until_release() {
+        let mut state = ParentBackspace::default();
+        let backspace = key("backspace");
+        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Navigate);
+        // Simulate repeat events, even if dispatch no longer carries the held-key flag.
+        for _ in 0..5 {
+            assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Consume);
         }
+        state.release(&key("a"));
+        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Consume);
+        state.release(&backspace);
+        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Navigate);
+    }
+
+    #[test]
+    fn clearing_the_filter_does_not_navigate_until_a_new_press() {
+        let mut state = ParentBackspace::default();
+        let backspace = key("backspace");
+        assert_eq!(state.press(&backspace, true, false), BackspaceDecision::Pass);
+        assert_eq!(state.press(&backspace, true, false), BackspaceDecision::Pass);
+        // The same press is still held after the final character was deleted.
+        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Consume);
+        state.release(&backspace);
+        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Navigate);
+        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Consume);
+    }
+
+    #[test]
+    fn parent_backspace_leaves_history_other_inputs_and_modified_keys_alone() {
+        let mut state = ParentBackspace::default();
+        let backspace = key("backspace");
+        for _ in 0..3 {
+            assert_eq!(state.press(&backspace, false, true), BackspaceDecision::Pass);
+        }
+        state.release(&backspace);
+        assert_eq!(state.press(&backspace, true, false), BackspaceDecision::Pass);
+        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Consume);
+        state.release(&backspace);
+        for keys in ["shift-backspace", "ctrl-backspace", "alt-left", "alt-up"] {
+            let k = key(keys);
+            assert_eq!(state.press(&k, true, true), BackspaceDecision::Pass);
+            state.release(&k);
+        }
+        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Navigate);
+        state.reset(); // a window can lose the corresponding key-up when deactivated
+        assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Navigate);
     }
 
     #[test]

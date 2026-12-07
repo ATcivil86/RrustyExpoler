@@ -8774,16 +8774,8 @@ impl Render for FolderView {
                 {
                     this.back(cx);
                 } else {
-                    // GPUI dispatches actions first. Pass parent mode on to the key listener for the repeat flag.
+                    // Parent mode is handled before shortcut dispatch in the workspace.
                     cx.propagate();
-                }
-            }))
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                if this.focus.is_focused(window) && this.renaming.is_none()
-                    && parent_backspace(ev, cx.global::<crate::settings::Settings>().backspace_to_parent, this.filter.query.is_empty())
-                {
-                    cx.stop_propagation();
-                    this.up(cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_cursor(this.row_step(), false, cx)))

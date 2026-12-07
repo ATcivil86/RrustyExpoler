@@ -179,6 +179,7 @@ pub struct Workspace {
     /// Files' "Filter by" strip under the command bar (name filter for this folder).
     filter_bar: bool,
     filter_input: Entity<InputState>,
+    parent_backspace: ParentBackspace,
     sidebar_open: bool,
     sidebar_w: f32,
     sidebar_width_explorer_mode: bool,
@@ -1003,6 +1004,18 @@ impl Workspace {
         let filter_input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Dosya adı")));
 
         let mut subs = Vec::new();
+        // Intercept before GPUI dispatches BackspaceBack or the input's delete action.
+        // Neither action carries the physical key's repeat information.
+        let ws = cx.entity().downgrade();
+        let window_id = window.window_handle().window_id();
+        subs.push(cx.intercept_keystrokes(move |ev, window, cx| {
+            if window.window_handle().window_id() != window_id || ev.keystroke.key != "backspace" {
+                return;
+            }
+            if let Some(ws) = ws.upgrade() {
+                ws.update(cx, |this, cx| this.handle_parent_backspace(&ev.keystroke, window, cx));
+            }
+        }));
         subs.push(cx.subscribe_in(&address, window, |this, input, ev: &InputEvent, window, cx| match ev {
             InputEvent::PressEnter { .. } => {
                 let from_completion = this.addr_sel.and_then(|i| this.addr_suggest.get(i)).is_some();
@@ -1127,7 +1140,11 @@ impl Workspace {
             cx.notify();
         })
         .detach();
-        cx.observe_window_activation(window, |_: &mut Self, window, cx| {
+        cx.observe_window_activation(window, |this: &mut Self, window, cx| {
+            if !window.is_window_active() {
+                // Key-up may be delivered to a different application after switching away.
+                this.parent_backspace.reset();
+            }
             // (a drag picture left on the screen after a drag goes when rustyfiles comes to the front: issue 80)
             if window.is_window_active() {
                 rf_win::dnd::sweep_drag_images();
@@ -1202,6 +1219,7 @@ impl Workspace {
             search,
             filter_bar: false,
             filter_input,
+            parent_backspace: ParentBackspace::default(),
             sidebar_open: prefs.sidebar_open,
             compact: None,
             sidebar_w: if prefs.windows_file_explorer_theme {
@@ -2332,6 +2350,28 @@ impl Workspace {
         cx.notify();
     }
 
+    fn handle_parent_backspace(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+        let enabled = cx.global::<crate::settings::Settings>().backspace_to_parent;
+        // Check the input before the delete action can change its value. Only the filter
+        // and the focused file list may navigate; rename, address and search keep their keys.
+        let empty_target = if self.filter_bar && self.filter_input.read(cx).focus_handle(cx).is_focused(window) {
+            self.filter_input.read(cx).value().is_empty()
+        } else {
+            self.tabs.get(self.active).is_some_and(|tab| {
+                let view = tab.view().read(cx);
+                view.focus.is_focused(window) && view.renaming.is_none() && view.filter.query.is_empty()
+            })
+        };
+        match self.parent_backspace.press(key, enabled, empty_target) {
+            BackspaceDecision::Pass => {}
+            BackspaceDecision::Consume => cx.stop_propagation(),
+            BackspaceDecision::Navigate => {
+                cx.stop_propagation();
+                self.with_tab(cx, |v, cx| v.up(cx));
+            }
+        }
+    }
+
     /// The "Filter by" strip: typing filters this folder by name; closing clears the filter.
     fn toggle_filter_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.filter_bar = !self.filter_bar;
@@ -2376,16 +2416,7 @@ impl Workspace {
                         .border_1()
                         .border_color(p.border)
                         .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                            // The input consumes Backspace when it deletes text. At the start of the field it
-                            // passes the key on, even if text remains to the right of the caret (PR 1248).
-                            if parent_backspace(
-                                ev,
-                                cx.global::<crate::settings::Settings>().backspace_to_parent,
-                                this.filter_input.read(cx).value().is_empty(),
-                            ) {
-                                cx.stop_propagation();
-                                this.with_tab(cx, |v, cx| v.up(cx));
-                            } else if ev.keystroke.key == "escape" {
+                            if ev.keystroke.key == "escape" {
                                 this.toggle_filter_bar(window, cx);
                                 cx.stop_propagation();
                             }
@@ -7407,6 +7438,9 @@ impl Render for Workspace {
 
         v_flex()
             .id("workspace")
+            // Release at the workspace level so navigation, redraws and focus changes
+            // between the filter and list do not lose the press state.
+            .capture_key_up(cx.listener(|this, ev: &KeyUpEvent, _, _| this.parent_backspace.release(&ev.keystroke)))
             // (and on any click in the window: issue 80)
             .capture_any_mouse_down(|_, _, _| rf_win::dnd::sweep_drag_images())
             // a tab let go of outside the window goes into the window under the pointer, or into a new one (issue 305; the capture
