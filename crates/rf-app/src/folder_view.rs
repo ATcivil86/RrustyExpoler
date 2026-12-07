@@ -8770,7 +8770,8 @@ impl Render for FolderView {
             .size_full()
             .on_action(cx.listener(|this, _: &BackspaceBack, window, cx| {
                 if this.focus.is_focused(window) && this.renaming.is_none()
-                    && !cx.global::<crate::settings::Settings>().backspace_to_parent
+                    && (!cx.global::<crate::settings::Settings>().backspace_to_parent || !parent_backspace_list(this.location()))
+                    && crate::keymap_editor::capturing(cx).is_none()
                 {
                     this.back(cx);
                 } else {

@@ -2354,14 +2354,14 @@ impl Workspace {
         let enabled = cx.global::<crate::settings::Settings>().backspace_to_parent;
         // Check the input before the delete action can change its value. Only the filter
         // and the focused file list may navigate; rename, address and search keep their keys.
-        let empty_target = if self.filter_bar && self.filter_input.read(cx).focus_handle(cx).is_focused(window) {
-            self.filter_input.read(cx).value().is_empty()
-        } else {
-            self.tabs.get(self.active).is_some_and(|tab| {
-                let view = tab.view().read(cx);
-                view.focus.is_focused(window) && view.renaming.is_none() && view.filter.query.is_empty()
-            })
-        };
+        let recording = crate::keymap_editor::capturing(cx).is_some();
+        let filter_empty_if_focused = (self.filter_bar && self.filter_input.read(cx).focus_handle(cx).is_focused(window))
+            .then(|| self.filter_input.read(cx).value().is_empty());
+        let empty_target = self.tabs.get(self.active).is_some_and(|tab| {
+            let view = tab.view().read(cx);
+            parent_backspace_target(view.location(), recording, filter_empty_if_focused,
+                view.focus.is_focused(window), view.renaming.is_some(), view.filter.query.is_empty())
+        });
         match self.parent_backspace.press(key, enabled, empty_target) {
             BackspaceDecision::Pass => {}
             BackspaceDecision::Consume => cx.stop_propagation(),

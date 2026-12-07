@@ -237,6 +237,23 @@ fn without_customized(bindings: impl IntoIterator<Item = KeyBinding>, custom: &s
     bindings.into_iter().filter(|b| !custom.contains(short_name(b.action().name()))).collect()
 }
 
+/// Only the locations that render the file list may use parent Backspace.
+pub(crate) fn parent_backspace_list(location: &rf_core::Location) -> bool {
+    matches!(location, rf_core::Location::Path(_) | rf_core::Location::Search { .. } | rf_core::Location::Tag(_) | rf_core::Location::Library { .. } | rf_core::Location::Shell { .. })
+}
+
+/// The outer FolderView focus also belongs to Settings and other non-list pages.
+/// A shortcut recorder has priority over both eligible targets.
+pub(crate) fn parent_backspace_target(
+    location: &rf_core::Location, recording: bool, filter_empty_if_focused: Option<bool>,
+    list_focused: bool, renaming: bool, query_empty: bool,
+) -> bool {
+    if recording || !parent_backspace_list(location) || renaming {
+        return false;
+    }
+    filter_empty_if_focused.unwrap_or(list_focused && query_empty)
+}
+
 /// Backspace is handled before GPUI resolves its shortcut or the input's delete action.
 /// Keep the press state across navigation and filter edits, until the key is released.
 #[derive(Default)]
@@ -454,7 +471,8 @@ fn bind_layout_shifted(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     // (not `super::*`: gpui's `test` macro would take the place of `#[test]`)
-    use super::{BackspaceDecision, DuplicateItems, FOLDER_CTX, NewTab, ParentBackspace, ZoomIn, short_name, types_text, without_customized};
+    use super::{BackspaceDecision, DuplicateItems, FOLDER_CTX, NewTab, ParentBackspace, ZoomIn, parent_backspace_target, short_name, types_text, without_customized};
+    use rf_core::Location;
     use gpui_kit::{KeyBinding, Keystroke, OperatingSystem};
 
     fn key(keys: &str) -> Keystroke {
@@ -508,6 +526,41 @@ mod tests {
         assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Navigate);
         state.reset(); // a window can lose the corresponding key-up when deactivated
         assert_eq!(state.press(&backspace, true, true), BackspaceDecision::Navigate);
+    }
+
+    #[test]
+    fn parent_backspace_yields_to_shortcut_recording_even_with_list_focus() {
+        let folder = Location::Path("C:\\test".into());
+        let mut state = ParentBackspace::default();
+        let backspace = key("backspace");
+        for filter in [None, Some(true)] {
+            let target = parent_backspace_target(&folder, true, filter, true, false, true);
+            assert!(!target);
+            assert_eq!(state.press(&backspace, true, target), BackspaceDecision::Pass);
+            state.release(&backspace);
+        }
+        let target = parent_backspace_target(&folder, false, None, true, false, true);
+        assert_eq!(state.press(&backspace, true, target), BackspaceDecision::Navigate);
+    }
+
+    #[test]
+    fn parent_backspace_excludes_settings_and_other_non_list_pages() {
+        for page in [Location::Settings, Location::Home, Location::Downloads, Location::RecycleBin, Location::DiskUsage("C:\\test".into())] {
+            for filter in [None, Some(true)] {
+                assert!(!parent_backspace_target(&page, false, filter, true, false, true));
+            }
+        }
+    }
+
+    #[test]
+    fn parent_backspace_only_uses_exact_list_or_empty_filter_focus() {
+        let folder = Location::Path("C:\\test".into());
+        assert!(parent_backspace_target(&folder, false, None, true, false, true));
+        assert!(parent_backspace_target(&folder, false, Some(true), false, false, true));
+        assert!(!parent_backspace_target(&folder, false, Some(false), true, false, true));
+        assert!(!parent_backspace_target(&folder, false, None, false, false, true));
+        assert!(!parent_backspace_target(&folder, false, None, true, true, true));
+        assert!(!parent_backspace_target(&folder, false, None, true, false, false));
     }
 
     #[test]
