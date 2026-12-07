@@ -3484,17 +3484,31 @@ impl Workspace {
             }),
             Item::Separator,
             Item::action(t!("Son silineni geri yükle"), MenuIcon::Lucide(L::Undo2), |_, cx: &mut App| {
-                cx.background_spawn(async {
-                    rf_win::shell::ensure_com();
-                    let last = rf_win::recycle::list().map(|all| all.into_iter().max_by_key(|it| it.deleted_ms));
-                    match last {
-                        Ok(Some(it)) => {
-                            if let Err(e) = rf_win::recycle::restore(std::slice::from_ref(&it)) {
-                                log::warn!("recycle bin: restore the last item: {e:#}");
+                cx.spawn(async move |cx| {
+                    let restored = cx
+                        .background_spawn(async {
+                            rf_win::shell::ensure_com();
+                            let last = rf_win::recycle::list().map(|all| all.into_iter().max_by_key(|it| it.deleted_ms));
+                            match last {
+                                Ok(Some(it)) => match rf_win::recycle::restore(std::slice::from_ref(&it)) {
+                                    Ok(_) => true,
+                                    Err(e) => {
+                                        log::warn!("recycle bin: restore the last item: {e:#}");
+                                        false
+                                    }
+                                },
+                                Ok(None) => false,
+                                Err(e) => {
+                                    log::warn!("recycle bin: list: {e:#}");
+                                    false
+                                }
                             }
-                        }
-                        Ok(None) => {}
-                        Err(e) => log::warn!("recycle bin: list: {e:#}"),
+                        })
+                        .await;
+                    // an open Recycle Bin no longer lists what came back (discussion 1257: the restored item stayed in the view, as
+                    // the Status Center's restore already reloads it)
+                    if restored {
+                        let _ = cx.update(|cx| reload_bins(cx));
                     }
                 })
                 .detach();
