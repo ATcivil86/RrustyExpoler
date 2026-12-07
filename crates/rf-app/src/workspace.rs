@@ -232,6 +232,8 @@ pub struct Workspace {
     bookmark_rename: Option<(usize, Entity<InputState>, Subscription)>,
     /// With "live" dragging on the bookmarks bar, where what is dragged over it would land (the others make room).
     bookmark_drop: Option<bookmarks_bar::DropPreview>,
+    /// How many bookmarks fit on the bar, measured after the last painting (`None`: all of them): the rest go behind its » button.
+    bookmarks_fit: Option<usize>,
     /// The sidebar's folder tree (empty unless the setting is on).
     side_tree: sidebar_tree::Holder,
     /// The libraries opened in the sidebar to their folders (Discussion 710), by their `.library-ms` file.
@@ -1238,6 +1240,7 @@ impl Workspace {
             pin_header_drop: None,
             bookmark_rename: None,
             bookmark_drop: None,
+            bookmarks_fit: None,
             side_tree: Default::default(),
             open_libraries: Default::default(),
             picker: None,
