@@ -17234,37 +17234,43 @@
   "id": "af10a426",
   "key": "Tırnak içinde kopyala",
   "tr": "Tırnak içinde kopyala",
-  "en": "Copy in quotation marks"
+  "en": "Copy in quotation marks",
+  "note": "Right-click command: copy the file's path wrapped in quotation marks."
  },
  {
   "id": "8df1dab5",
   "key": "Küçük (≤ 1 MB)",
   "tr": "Küçük (≤ 1 MB)",
-  "en": "Small (≤ 1 MB)"
+  "en": "Small (≤ 1 MB)",
+  "note": "A group when files are grouped by size."
  },
  {
   "id": "2ea3e5f9",
   "key": "Orta (≤ 128 MB)",
   "tr": "Orta (≤ 128 MB)",
-  "en": "Medium (≤ 128 MB)"
+  "en": "Medium (≤ 128 MB)",
+  "note": "A group when files are grouped by size."
  },
  {
   "id": "137f1835",
   "key": "Büyük (≤ 1 GB)",
   "tr": "Büyük (≤ 1 GB)",
-  "en": "Large (≤ 1 GB)"
+  "en": "Large (≤ 1 GB)",
+  "note": "A group when files are grouped by size."
  },
  {
   "id": "95d726a4",
   "key": "Çok büyük (≤ 4 GB)",
   "tr": "Çok büyük (≤ 4 GB)",
-  "en": "Huge (≤ 4 GB)"
+  "en": "Huge (≤ 4 GB)",
+  "note": "A group when files are grouped by size."
  },
  {
   "id": "787bb827",
   "key": "Devasa (> 4 GB)",
   "tr": "Devasa (> 4 GB)",
-  "en": "Gigantic (> 4 GB)"
+  "en": "Gigantic (> 4 GB)",
+  "note": "A group when files are grouped by size."
  },
  {
   "id": "d216ebe9",
@@ -17276,7 +17282,8 @@
   "id": "46aa1ff3",
   "key": "Programların komutları",
   "tr": "Programların komutları",
-  "en": "Programs' commands"
+  "en": "Programs' commands",
+  "note": "Settings card title: the commands that other programs add to the right-click menu."
  },
  {
   "id": "d6fec7d6",
@@ -17288,25 +17295,29 @@
   "id": "6f715488",
   "key": "İkisi de",
   "tr": "İkisi de",
-  "en": "Both"
+  "en": "Both",
+  "note": "A choice in Settings > Context menu > Programs' commands: show the commands of both right-click menus (Windows 11's new one and the classic one)."
  },
  {
   "id": "6f797008",
   "key": "Yalnızca yeni menü",
   "tr": "Yalnızca yeni menü",
-  "en": "Only the new menu"
+  "en": "Only the new menu",
+  "note": "A choice: only the commands of Windows 11's new right-click menu."
  },
  {
   "id": "549937d0",
   "key": "Yalnızca klasik menü",
   "tr": "Yalnızca klasik menü",
-  "en": "Only the classic menu"
+  "en": "Only the classic menu",
+  "note": "A choice: only the commands of the classic right-click menu (Show more options)."
  },
  {
   "id": "83a6ce1e",
   "key": "Gizlenen komutlar",
   "tr": "Gizlenen komutlar",
-  "en": "Hidden commands"
+  "en": "Hidden commands",
+  "note": "Settings card title: right-click menu commands that the user chose to hide."
  },
  {
   "id": "fa2a11b7",
@@ -17342,7 +17353,8 @@
   "id": "ecf46472",
   "key": "Daha fazla yer imi",
   "tr": "Daha fazla yer imi",
-  "en": "More bookmarks"
+  "en": "More bookmarks",
+  "note": "Button on the bookmarks bar that lists the bookmarks that don't fit."
  },
  {
   "id": "8e7e5e09",
@@ -17360,7 +17372,8 @@
   "id": "813350b7",
   "key": "Kullanıcı klasörleri",
   "tr": "Kullanıcı klasörleri",
-  "en": "User folders"
+  "en": "User folders",
+  "note": "Sidebar section listing the user's folders: Documents, Downloads, Pictures, Music, Videos, Desktop."
  },
  {
   "id": "a2134cbb",
@@ -17372,13 +17385,15 @@
   "id": "3b972af0",
   "key": "Bu klasörü süzer ve ok tuşlarıyla gezinir",
   "tr": "Bu klasörü süzer ve ok tuşlarıyla gezinir",
-  "en": "Filters with direct navigation"
+  "en": "Filters with direct navigation",
+  "note": "Setting: while typing to filter the file list, the arrow keys move through the matches at once."
  },
  {
   "id": "6884cb15",
   "key": "Varsayılan profil",
   "tr": "Varsayılan profil",
-  "en": "Default profile"
+  "en": "Default profile",
+  "note": "Windows Terminal's default profile (which shell opens)."
  },
  {
   "id": "615d3368",
@@ -17390,7 +17405,8 @@
   "id": "d821cbd2",
   "key": "Büyütülmüş pencerede dock arka planı",
   "tr": "Büyütülmüş pencerede dock arka planı",
-  "en": "Dock backdrop when maximized"
+  "en": "Dock backdrop when maximized",
+  "note": "Settings: what the Dock draws behind itself when a window is maximized."
  },
  {
   "id": "be34bd15",
@@ -17402,13 +17418,15 @@
   "id": "1ffe7c0b",
   "key": "Birleşik cam çubuk",
   "tr": "Birleşik cam çubuk",
-  "en": "Merged glass bar"
+  "en": "Merged glass bar",
+  "note": "A Dock backdrop style: the islands join into one glass bar."
  },
  {
   "id": "3b7db618",
   "key": "Her zaman tek çubuk",
   "tr": "Her zaman tek çubuk",
-  "en": "Always one bar"
+  "en": "Always one bar",
+  "note": "A Dock backdrop style: always shown as one bar."
  },
  {
   "id": "8bb727d9",
@@ -17420,13 +17438,15 @@
   "id": "2866f2b3",
   "key": "Bulanık (Acrylic)",
   "tr": "Bulanık (Acrylic)",
-  "en": "Blur (Acrylic)"
+  "en": "Blur (Acrylic)",
+  "note": "A Dock backdrop style: blurred translucent background (Windows' Acrylic material)."
  },
  {
   "id": "ae9eeb18",
   "key": "Düz şerit",
   "tr": "Düz şerit",
-  "en": "Solid bar"
+  "en": "Solid bar",
+  "note": "A Dock backdrop style: an opaque (non-transparent) bar."
  },
  {
   "id": "4956a443",
@@ -17438,7 +17458,8 @@
   "id": "f4b2c564",
   "key": "Ana ekran",
   "tr": "Ana ekran",
-  "en": "Primary"
+  "en": "Primary",
+  "note": "The primary display (monitor), in a menu that moves a window to another display."
  },
  {
   "id": "a0d0967f",
@@ -17451,5 +17472,69 @@
   "key": "Pencere önizlemesinde bir pencerenin üzerine farenin orta tuşuyla (tekerlek) tıklamak, Windows görev çubuğundaki gibi o pencereyi kapatmasını ister.",
   "tr": "Pencere önizlemesinde bir pencerenin üzerine farenin orta tuşuyla (tekerlek) tıklamak, Windows görev çubuğundaki gibi o pencereyi kapatmasını ister.",
   "en": "A middle click (the wheel) on a window in the preview asks that window to close, as on the Windows taskbar."
+ },
+ {
+  "id": "c935867b",
+  "key": "Hazırlanıyor…",
+  "tr": "Hazırlanıyor…",
+  "en": "Preparing…",
+  "note": "Shown while something is being set up (in progress)."
+ },
+ {
+  "id": "edacf19c",
+  "key": "Küçük resimler",
+  "tr": "Küçük resimler",
+  "en": "Thumbnails",
+  "note": "A switch in the View panel: show picture previews (thumbnails) of files instead of icons."
+ },
+ {
+  "id": "5493c6db",
+  "key": "Diğer menüsünden gizlenenler",
+  "tr": "Diğer menüsünden gizlenenler",
+  "en": "Hidden from the More menu",
+  "note": "Toolbar settings: commands the user removed from the toolbar's More (…) menu."
+ },
+ {
+  "id": "c4d17ab4",
+  "key": "Bir komuta tıklayınca Diğer menüsünde gösterilmez; yeniden tıklayınca yine gösterilir. Çubuktan kaldırılan komutlar Diğer'e düşer.",
+  "tr": "Bir komuta tıklayınca Diğer menüsünde gösterilmez; yeniden tıklayınca yine gösterilir. Çubuktan kaldırılan komutlar Diğer'e düşer.",
+  "en": "Click a command to leave it out of the More menu; click it again to bring it back. Commands taken off the bar go into More."
+ },
+ {
+  "id": "906e3a2f",
+  "key": "Alt+Tab'da fare kartı seçsin",
+  "tr": "Alt+Tab'da fare kartı seçsin",
+  "en": "Alt+Tab: the mouse chooses a card",
+  "note": "Dock setting for its own Alt+Tab window switcher: the card under the mouse pointer becomes the selected window."
+ },
+ {
+  "id": "cd4f5205",
+  "key": "Alt+Tab açıkken fareyle üzerine gelinen kart seçilir ve Alt bırakılınca o pencereye geçilir. Kapalıyken fare kartı yalnızca aydınlatır, seçim tuşlarda kalır.",
+  "tr": "Alt+Tab açıkken fareyle üzerine gelinen kart seçilir ve Alt bırakılınca o pencereye geçilir. Kapalıyken fare kartı yalnızca aydınlatır, seçim tuşlarda kalır.",
+  "en": "While Alt+Tab is open, the card under the pointer is selected and letting go of Alt goes to that window. Off, the mouse only lights a card and the selection stays with the keys."
+ },
+ {
+  "id": "e581cf27",
+  "key": "Ses değişince örnek ses çal",
+  "tr": "Ses değişince örnek ses çal",
+  "en": "Play a sound when the volume changes"
+ },
+ {
+  "id": "b66c063f",
+  "key": "Denetim merkezinde ses düzeyi değiştirilince Windows'un varsayılan uyarı sesi yeni düzeyde bir kez çalar.",
+  "tr": "Denetim merkezinde ses düzeyi değiştirilince Windows'un varsayılan uyarı sesi yeni düzeyde bir kez çalar.",
+  "en": "When the volume is changed in the control centre, Windows' default beep plays once at the new level."
+ },
+ {
+  "id": "b374494b",
+  "key": "Windows görev çubuğu tamamen gizli kalsın",
+  "tr": "Windows görev çubuğu tamamen gizli kalsın",
+  "en": "Keep the Windows taskbar fully hidden"
+ },
+ {
+  "id": "a131be82",
+  "key": "İmleç ekranın kenarına gelince Windows görev çubuğu çıkmaz. Kapalıyken Windows'un otomatik gizlemesi açılır ve görev çubuğu kenarda belirebilir.",
+  "tr": "İmleç ekranın kenarına gelince Windows görev çubuğu çıkmaz. Kapalıyken Windows'un otomatik gizlemesi açılır ve görev çubuğu kenarda belirebilir.",
+  "en": "The Windows taskbar does not come up when the pointer reaches the screen's edge. When off, Windows' auto-hide is turned on and the taskbar can appear at the edge."
  }
 ]
