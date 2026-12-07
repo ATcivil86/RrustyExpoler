@@ -2838,4 +2838,6 @@ pub const EN: &[(&str, &str)] = &[
     ("Öneriler", "Suggestions"),
     ("İşe yarayacağı anda pencerenin altında tek satırlık bir öneri: her biri bir kez, günde en fazla bir tane", "A one-line suggestion at the window's foot when it would help: each once, at most one a day"),
     ("Kısayolları burada oluştur", "Create shortcuts here"),
+    ("Küçük resimlerde uygulamanın simgesi", "The app's icon on thumbnails"),
+    ("Izgarada küçük resmin köşesinde, dosyayı açan uygulamanın küçük simgesi", "In the grid, the small icon of the app that opens the file, in the corner of its thumbnail"),
 ];

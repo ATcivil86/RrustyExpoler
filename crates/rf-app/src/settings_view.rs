@@ -2658,6 +2658,13 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 },
             ),
         )),
+        (ag(AppearanceGroup::Files), card(
+            p,
+            L::AppWindow,
+            t!("Küçük resimlerde uygulamanın simgesi"),
+            Some(t!("Izgarada küçük resmin köşesinde, dosyayı açan uygulamanın küçük simgesi")),
+            sw("thumb-app-badge", p, s.thumb_app_badge, |s, v| s.thumb_app_badge = v),
+        )),
         (ag(AppearanceGroup::Window), card(
             p,
             L::Image,

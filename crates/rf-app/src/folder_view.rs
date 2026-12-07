@@ -4352,6 +4352,36 @@ impl FolderView {
         } else {
             visual
         };
+        // Settings › "The app's icon on thumbnails" (discussion 1282, off by default): the icon Windows gives the file's type, small
+        // in the picture's bottom-right corner, so a PSD whose thumbnail looks like a JPEG's says which app opens it. One per type,
+        // made once and kept by the image cache.
+        let app_badge = is_thumb && style != GridStyle::List && cx.global::<crate::settings::Settings>().thumb_app_badge;
+        let visual = match app_badge.then(|| self.parent_of(ei).map(|d| d.to_path_buf())).flatten() {
+            Some(dir) => {
+                let ent = self.entries[ei as usize].clone();
+                match self.images.update(cx, |c, cx| c.windows_icon(&dir, &ent, 32, cx)) {
+                    Some(icon) => {
+                        let mark = (visual_px * 0.2).max(px(16.));
+                        let inset = (mark * 0.2).max(px(2.));
+                        let left = (visual_px + pic.0) / 2. - mark - inset;
+                        let top = (visual_px + pic.1) / 2. - mark - inset;
+                        div()
+                            .relative()
+                            .size(visual_px)
+                            .flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .justify_center()
+                            .overflow_hidden()
+                            .child(visual)
+                            .child(div().absolute().left(left).top(top).child(img(icon).size(mark).object_fit(ObjectFit::Contain)))
+                            .into_any_element()
+                    }
+                    None => visual,
+                }
+            }
+            None => visual,
+        };
         let overlay = self.overlay_of(ei, visual_px, cx);
         let e = &self.entries[ei as usize];
         let visual = download_marked(link_marked(visual, visual_px, e.link, overlay), self.part_frac(ei));
