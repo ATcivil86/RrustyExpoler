@@ -892,15 +892,7 @@ impl PropsView {
             if let Some(d) = &link {
                 if let Err(e) = rf_win::shortcut::save(&paths[0], d) {
                     if rf_win::shortcut::is_access_denied(&e) {
-                        let outcome = std::env::current_exe()
-                            .map(|exe| rf_win::shortcut::save_elevated(&exe, &paths[0], d))
-                            .unwrap_or(rf_win::shortcut::ElevateOutcome::Failed);
-                        match outcome {
-                            rf_win::shortcut::ElevateOutcome::Done => rf_win::shell::notify_updated(&paths[0]),
-                            rf_win::shortcut::ElevateOutcome::Declined | rf_win::shortcut::ElevateOutcome::Failed => {
-                                return Err(t!("Bu kısayolu değiştirmek yönetici izni ister").to_string());
-                            }
-                        }
+                        crate::admin_helper::save_shortcut(&paths[0], d)?;
                     } else {
                         return Err(named(&paths[0], &format!("{e:#}")));
                     }
