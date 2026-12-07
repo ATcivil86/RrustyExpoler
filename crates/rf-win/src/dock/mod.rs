@@ -96,6 +96,7 @@ pub mod identity;
 pub mod island;
 pub mod launch;
 pub mod layout;
+pub mod linkicon;
 pub mod magnify;
 pub mod model;
 pub mod monitors;
