@@ -3060,6 +3060,30 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     )));
     v.push((ag(AppearanceGroup::Preview), card(
         p,
+        L::Play,
+        "Auto-play videos in preview",
+        Some("Automatically start playing video files when selected in the preview pane"),
+        sw("preview-autoplay-video", p, s.preview_autoplay_video, |s, v| s.preview_autoplay_video = v),
+    )));
+    v.push((ag(AppearanceGroup::Preview), card(
+        p,
+        L::PanelRight,
+        "Narrow window preview",
+        Some("Preview pane behavior on narrow or vertical monitors: Close, Float over list, or Normal (always open)"),
+        dropdown(
+            "preview-narrow-mode",
+            p,
+            s.preview_narrow_mode,
+            vec![
+                (crate::settings::NarrowPreviewMode::Hide, "Close".into()),
+                (crate::settings::NarrowPreviewMode::Float, "Float".into()),
+                (crate::settings::NarrowPreviewMode::Normal, "Normal (always open)".into()),
+            ],
+            |s, v| s.preview_narrow_mode = v,
+        ),
+    )));
+    v.push((ag(AppearanceGroup::Preview), card(
+        p,
         L::FolderSearch,
         t!("Klasör boyutu yalnızca istenince"),
         Some(t!("Önizleme seçilen klasörün boyutunu kendiliğinden hesaplamaz; altındaki Boyutu hesapla düğmesine basılınca hesaplar")),

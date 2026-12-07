@@ -7594,7 +7594,10 @@ impl Render for Workspace {
                 .border_color(p.divider)
                 .child(self.shelf.clone())
         });
-        let pane_shown = self.preview_open && self.compact.is_none() && room_for_preview && self.active_tab().read(cx).location().path().is_some();
+        let narrow_mode = cx.global::<crate::settings::Settings>().preview_narrow_mode;
+        let floating_preview = !preview_bottom && !room_for_preview && narrow_mode == crate::settings::NarrowPreviewMode::Float;
+        let force_normal_preview = !room_for_preview && narrow_mode == crate::settings::NarrowPreviewMode::Normal;
+        let pane_shown = self.preview_open && self.compact.is_none() && (room_for_preview || floating_preview || force_normal_preview) && self.active_tab().read(cx).location().path().is_some();
         // the hosted preview handler is a separate window: hide it whenever something of ours
         // could be under it (pane closed, a dialog or the Status Center open, palette, bulk rename)
         let overlay_open = crate::prompt::current(window, cx).is_some() || crate::conflict_dialog::current(window, cx).is_some() || self.ops.read(cx).open || self.palette.is_some() || self.bulk.is_some() || crate::organizer::is_open(window, cx) || crate::prop_chooser::is_open(window, cx) || crate::torrent_choice::is_open(window, cx);
@@ -7667,17 +7670,40 @@ impl Render for Workspace {
                 let target = self.active_tab().read(cx).preview_target();
                 self.preview.update(cx, |pv, cx| pv.set_target(target, cx));
             }
-            Some(
-                div()
-                    .w(px(self.preview_w))
-                    .flex_shrink_0()
-                    .h_full()
-                    .relative()
-                    .border_l_1()
-                    .border_color(p.divider)
-                    .child(self.preview.clone())
-                    .child(resize_handle("preview-resize", ResizePreview, true)),
-            )
+            if floating_preview {
+                let pw = self.preview_w.min((self.viewport_w - content_side_used - 40.).max(PREVIEW_MIN));
+                Some(
+                    div()
+                        .w(px(pw))
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .right_0()
+                        .bg(p.window_bg)
+                        .shadow_lg()
+                        .border_l_1()
+                        .border_color(p.divider)
+                        .child(self.preview.clone())
+                        .child(resize_handle("preview-resize", ResizePreview, true)),
+                )
+            } else {
+                let pw = if force_normal_preview {
+                    self.preview_w.min((self.viewport_w - content_side_used - 220.).max(PREVIEW_MIN))
+                } else {
+                    self.preview_w
+                };
+                Some(
+                    div()
+                        .w(px(pw))
+                        .flex_shrink_0()
+                        .h_full()
+                        .relative()
+                        .border_l_1()
+                        .border_color(p.divider)
+                        .child(self.preview.clone())
+                        .child(resize_handle("preview-resize", ResizePreview, true)),
+                )
+            }
         } else {
             None
         };
@@ -7695,7 +7721,7 @@ impl Render for Workspace {
         let main_row: AnyElement = if preview_bottom {
             self.preview_bottom_row(list_slot, shelf, bottom_pane, cx)
         } else {
-            h_flex().flex_1().min_h_0().child(list_slot).children(shelf).children(preview).into_any_element()
+            h_flex().flex_1().min_h_0().relative().child(list_slot).children(shelf).children(preview).into_any_element()
         };
 
         v_flex()
