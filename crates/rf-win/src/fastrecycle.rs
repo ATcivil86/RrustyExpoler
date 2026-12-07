@@ -183,6 +183,27 @@ pub fn recycle(paths: &[PathBuf], tracker: &Arc<Tracker>) -> Vec<PathBuf> {
     rest
 }
 
+/// Whether Windows is sure not to put an item of `size` bytes in the Recycle Bin, with the drive's bin `settings` and
+/// whether the drive is a fixed one: the bin is switched off, the item is bigger than the bin's set maximum, or the drive
+/// has no bin (a network or removable drive). Windows then asks to delete it permanently. Only what is sure: a drive
+/// without a set maximum says nothing (issue 1442).
+pub fn bin_refuses(settings: crate::organize::BinSettings, fixed: bool, size: u64) -> bool {
+    !fixed || settings.disabled || settings.max_bytes.is_some_and(|max| size > max)
+}
+
+/// Whether Windows will not recycle at least one of `paths` (see [`bin_refuses`]). Reads the items' sizes: not for the
+/// interface thread.
+pub fn bin_refuses_any(paths: &[PathBuf]) -> bool {
+    paths.iter().any(|p| {
+        let fixed = crate::organize::on_fixed_drive(p);
+        if !fixed {
+            return true;
+        }
+        let settings = crate::organize::bin_settings(p);
+        settings.disabled || settings.max_bytes.is_some_and(|_| bin_refuses(settings, true, size_of(p)))
+    })
+}
+
 struct Done {
     path: PathBuf,
     is_dir: bool,
@@ -258,6 +279,22 @@ fn notify_gone(p: &Path, is_dir: bool) {
 
 #[cfg(test)]
 mod tests {
+    /// Issue 1442: the card said "moving to the Recycle Bin" while Windows asked to delete an item permanently.
+    #[test]
+    fn bin_refuses_only_when_sure() {
+        use super::bin_refuses;
+        use crate::organize::BinSettings;
+        let gb = 1024 * 1024 * 1024;
+        let set = BinSettings { disabled: false, max_bytes: Some(10 * gb), drive_bytes: 500 * gb };
+        assert!(!bin_refuses(set, true, 2 * gb));
+        assert!(bin_refuses(set, true, 11 * gb));
+        assert!(bin_refuses(BinSettings { disabled: true, ..set }, true, 1));
+        // no bin on a network or removable drive
+        assert!(bin_refuses(set, false, 1));
+        // no set maximum: not sure, so nothing is said
+        assert!(!bin_refuses(BinSettings { max_bytes: None, ..set }, true, 400 * gb));
+    }
+
     /// Reddit, 2026-11-30: after the icon update the bin's state in the registry (which the desktop icon and "Empty Recycle Bin"
     /// follow) is what Windows' own count says: full when it holds something, empty when not.
     #[test]

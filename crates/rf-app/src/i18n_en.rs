@@ -256,6 +256,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Varsayılan uygulamalar", "Default apps"),
     ("Sıkıştırılıyor:", "Compressing:"),
     ("Kalıcı olarak siliniyor:", "Permanently deleting:"),
+    ("Geri dönüşüm kutusu bunu almıyor:", "The Recycle Bin won't take this:"),
     ("Geri dönüşüm kutusuna taşınıyor:", "Moving to Recycle Bin:"),
     ("işlem", "operations"),
     ("İşlem başarısız", "Operation failed"),
