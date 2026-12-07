@@ -3,6 +3,7 @@
 //! Shift+right-click still opens the classic Explorer menu.
 
 use std::path::PathBuf;
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use futures::channel::oneshot;
@@ -116,6 +117,26 @@ fn start_menu_job(target: ShellTarget, own: Vec<String>, send_to: bool, pkg_item
     MenuJob { first, later }
 }
 
+/// The menu a right click waited for has opened (Settings › "Wait for Windows' items"): the normal pointer and the items' details
+/// cards come back.
+fn menu_loaded(me: &WeakEntity<FolderView>, cx: &mut App) {
+    gpui_windows::set_busy_cursor(false);
+    let _ = me.update(cx, |v, cx| {
+        if v.menu_waiting.take().is_some() {
+            cx.notify();
+        }
+    });
+}
+
+/// Opens the file list's menu as it is, its lazy rows still loading (`hold_more`: "Show more options" held back, issue 368).
+fn open_plain(menu: Menu, pos: Point<Pixels>, hold_more: bool, window: &mut Window, cx: &mut App) -> Entity<fluent_menu::MenuView> {
+    if hold_more {
+        fluent_menu::show_context_holding(menu, pos, "more", window, cx)
+    } else {
+        fluent_menu::show_context(menu, pos, window, cx)
+    }
+}
+
 fn cursor() -> (i32, i32) {
     let mut pt = POINT::default();
     unsafe {
@@ -155,11 +176,42 @@ impl FolderView {
         // opened with its height and then shrank.
         let more_key = more_kind(background, &items);
         let inline_more = !cx.global::<crate::settings::Settings>().menu.shell_submenu;
-        let menu_view = if !inline_more && more_was_empty(&more_key) {
-            fluent_menu::show_context_holding(menu, window.mouse_position(), "more", window, cx)
+        let hold_more = !inline_more && more_was_empty(&more_key);
+        let pos = window.mouse_position();
+        let handle = window.window_handle();
+        // Settings › "Wait for Windows' items": the menu waits here until it opens: at once (0), or once Windows'
+        // items have come, complete, or after the wait with what it has (they join it when they come), whichever is first.
+        let wait_ms = cx.global::<crate::settings::Settings>().menu.wait_for_shell_ms;
+        let clicked = std::time::Instant::now();
+        let unopened: Rc<RefCell<Option<Menu>>> = Rc::new(RefCell::new(Some(menu)));
+        let opened: Rc<RefCell<Option<WeakEntity<fluent_menu::MenuView>>>> = Default::default();
+        // (a right click made while an earlier one still waits: the earlier menu never opens, or both would, one after the other)
+        self.drop_waiting_menu(cx);
+        if wait_ms == 0 {
+            if let Some(menu) = unopened.borrow_mut().take() {
+                *opened.borrow_mut() = Some(open_plain(menu, pos, hold_more, window, cx).downgrade());
+            }
         } else {
-            fluent_menu::show_context(menu, window.mouse_position(), window, cx)
-        };
+            // While it waits, as Explorer does: Windows' busy pointer, and no details card opening over the
+            // menu that is coming.
+            self.menu_waiting = Some(unopened.clone());
+            gpui_windows::set_busy_cursor(true);
+            cx.notify();
+            let (unopened, opened, me) = (unopened.clone(), opened.clone(), me.clone());
+            cx.spawn(async move |_, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(wait_ms as u64)).await;
+                let Some(menu) = unopened.borrow_mut().take() else { return };
+                cx.update(|cx| {
+                    let _ = cx.update_window(handle, |_, window, cx| {
+                        *opened.borrow_mut() = Some(open_plain(menu, pos, hold_more, window, cx).downgrade());
+                    });
+                    // (also when the window has gone meanwhile: the busy pointer is the whole app's)
+                    menu_loaded(&me, cx);
+                });
+                log::info!("context menu: opened after the wait ({} ms), Windows' items still loading", clicked.elapsed().as_millis());
+            })
+            .detach();
+        }
 
         // Shell items in the background: QueryContextMenu can take a second with slow extensions.
         let target = if background { ShellTarget::Background(dir.clone()) } else { ShellTarget::Items(items.clone()) };
@@ -179,11 +231,10 @@ impl FolderView {
             _ => start_menu_job(target, own, send_to, pkg_items, background),
         };
         let MenuJob { first: rx, later: rx_later } = job;
-        let menu_weak = menu_view.downgrade();
         cx.spawn(async move |_, cx| {
             let (result, own, targets, packaged) = rx.await.unwrap_or_else(|_| (Err("cancelled".into()), Vec::new(), Vec::new(), Vec::new()));
             let session = result.as_ref().ok().map(|(s, _)| *s);
-            let (open_with_later, own_later) = cx.update(|cx| {
+            let (fill, open_with_later, own_later) = cx.update(|cx| {
                 // "Open with" left for later: its row waits for it, and the user's own programs with it
                 let mut open_with_later = None;
                 let (more, open_with, new) = match result {
@@ -205,29 +256,40 @@ impl FolderView {
                     remember_more(more_key.clone(), v.is_empty());
                 }
                 let inline = !cx.global::<crate::settings::Settings>().menu.shell_submenu;
-                if let Some(m) = menu_weak.upgrade() {
-                    m.update(cx, |m, cx| {
-                        m.set_pending("more", more, cx);
-                        if let Some(open_with) = open_with {
-                            m.set_pending("openwith", open_with, cx);
-                        }
-                        m.set_pending("new", new, cx);
-                        if send_to {
-                            m.set_pending("sendto", send_to_items(targets, drives, send_items), cx);
-                        }
-                        // Settings: shell extensions listed in the menu itself, not in a submenu
-                        if inline {
-                            m.inline_pending("more", cx);
-                        }
-                    });
-                }
-                (open_with_later, own_later)
+                let fill = move |m: &mut fluent_menu::MenuView, cx: &mut Context<fluent_menu::MenuView>| {
+                    m.set_pending("more", more, cx);
+                    if let Some(open_with) = open_with {
+                        m.set_pending("openwith", open_with, cx);
+                    }
+                    m.set_pending("new", new, cx);
+                    if send_to {
+                        m.set_pending("sendto", send_to_items(targets, drives, send_items), cx);
+                    }
+                    // Settings: shell extensions listed in the menu itself, not in a submenu
+                    if inline {
+                        m.inline_pending("more", cx);
+                    }
+                };
+                (fill, open_with_later, own_later)
             });
+            let waiting = unopened.borrow_mut().take();
+            if let Some(menu) = waiting {
+                // still waiting for these: the menu opens now, complete
+                cx.update(|cx| {
+                    let _ = cx.update_window(handle, |_, window, cx| {
+                        *opened.borrow_mut() = Some(fluent_menu::show_context_ready(menu, pos, fill, window, cx).downgrade());
+                    });
+                    menu_loaded(&me, cx);
+                });
+                log::info!("context menu: opened complete {} ms after the click", clicked.elapsed().as_millis());
+            } else if let Some(m) = opened.borrow().as_ref().and_then(|w| w.upgrade()) {
+                let _ = cx.update(|cx| m.update(cx, |m, cx| fill(m, cx)));
+            }
             // the submenus left for later, filled by the worker right after the rest
             let filled = rx_later.await.unwrap_or_else(|_| Err("cancelled".into()));
             let Some(session) = session else { return };
             let _ = cx.update(|cx| {
-                let Some(m) = menu_weak.upgrade() else { return };
+                let Some(m) = opened.borrow().as_ref().and_then(|w| w.upgrade()) else { return };
                 let mut own_later = Some(own_later);
                 match filled {
                     Ok(subs) => {
@@ -280,8 +342,18 @@ impl FolderView {
         .detach();
     }
 
+    /// The menu a right click is still waiting for (Settings › "Wait for Windows' items") never opens: another click or Escape came
+    /// first. (In Explorer, waiting with the window frozen, that click closes the menu the moment it opens.)
+    pub(crate) fn drop_waiting_menu(&mut self, cx: &mut Context<Self>) {
+        if let Some(waiting) = self.menu_waiting.take() {
+            waiting.borrow_mut().take();
+            gpui_windows::set_busy_cursor(false);
+            cx.notify();
+        }
+    }
+
     fn prepare_menu_for(&mut self, vi: usize, cx: &mut Context<Self>) {
-        if fluent_menu::is_open(cx) || self.native_menu || self.renaming.is_some() {
+        if fluent_menu::is_open(cx) || self.native_menu || self.menu_waiting.is_some() || self.renaming.is_some() {
             return;
         }
         if matches!(self.location(), rf_core::history::Location::Shell { .. }) {
