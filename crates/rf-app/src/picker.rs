@@ -610,6 +610,23 @@ fn parse_names(text: &str) -> Vec<String> {
     t.split('"').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
 }
 
+/// The shortcut a name typed into the file name box may mean: the name itself when it ends in `.lnk`, else the name with `.lnk` after
+/// it ("Projects" for "Projects.lnk", as Windows' own dialog takes it). Whether that file is there is asked by the caller. `None` for
+/// no name or several. Pure.
+fn typed_shortcut(dir: Option<&Path>, text: &str) -> Option<PathBuf> {
+    let text = text.trim();
+    if text.is_empty() || text.contains('"') {
+        return None;
+    }
+    let p = resolve(dir, text)?;
+    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
+        return Some(p);
+    }
+    let mut name = p.file_name()?.to_os_string();
+    name.push(".lnk");
+    Some(p.with_file_name(name))
+}
+
 fn resolve(dir: Option<&Path>, name: &str) -> Option<PathBuf> {
     let p = Path::new(name);
     if p.is_absolute() {
@@ -727,6 +744,34 @@ fn valid_save_target(target: &Path) -> bool {
 }
 
 pub(crate) fn accept(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+    let Some(s) = ws.picker() else { return };
+    // A name typed in the file name box that is a shortcut's ("Projects" with Projects.lnk here): one to a folder goes there, as in
+    // Windows' own dialog (a sponsor's mail, 2026-12-07: a folder of shortcuts to get around with, and the save made
+    // "Projects.lnk.pdf" in it). The link is read off the UI thread; anything else goes on as typed.
+    if !matches!(s.req.mode, Mode::Folder) {
+        let dir = ws.active_view().read(cx).current_dir();
+        let text = s.name.read(cx).value().trim().to_string();
+        if let Some(link) = typed_shortcut(dir.as_deref(), &text).filter(|l| l.is_file()) {
+            let name = s.name.clone();
+            cx.spawn_in(window, async move |ws, cx| {
+                let folder = cx.background_executor().spawn(async move { crate::folder_view::shortcut_folder(&link) }).await;
+                let _ = ws.update_in(cx, |ws, window, cx| match folder {
+                    Some(to) => {
+                        ws.active_view().update(cx, |v, cx| v.navigate(Location::Path(to), cx));
+                        name.update(cx, |st, cx| st.set_value("", window, cx));
+                    }
+                    None => accept_as_typed(ws, window, cx),
+                });
+            })
+            .detach();
+            return;
+        }
+    }
+    accept_as_typed(ws, window, cx);
+}
+
+/// [`accept`] for the name as typed (no shortcut to follow).
+fn accept_as_typed(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
     let Some(s) = ws.picker() else { return };
     let view = ws.active_view();
     let dir = view.read(cx).current_dir();
@@ -987,7 +1032,22 @@ pub(crate) fn footer(ws: &mut Workspace, s: &Rc<PickSession>, p: &Palette, windo
 #[cfg(test)]
 mod tests {
     // not `super::*`: gpui's `test` macro would shadow the built-in one
-    use super::{folder_choice, names_text, parse_names, renamed_for_type, resolve, save_ext, valid_save_target};
+    use super::{folder_choice, names_text, parse_names, renamed_for_type, resolve, save_ext, typed_shortcut, valid_save_target};
+
+    /// A name typed into the file name box may be a shortcut's (a folder of shortcuts to get around with, as in Windows' own
+    /// dialog): "Projects" names "Projects.lnk" when there is one, and "Projects.lnk" itself; a path too.
+    #[test]
+    fn a_typed_name_can_name_a_shortcut() {
+        use std::path::PathBuf;
+        let here = Some(std::path::Path::new(r"C:\links"));
+        assert_eq!(typed_shortcut(here, "Projects"), Some(PathBuf::from(r"C:\links\Projects.lnk")));
+        assert_eq!(typed_shortcut(here, "Projects.lnk"), Some(PathBuf::from(r"C:\links\Projects.lnk")));
+        assert_eq!(typed_shortcut(here, "Projects.LNK"), Some(PathBuf::from(r"C:\links\Projects.LNK")));
+        assert_eq!(typed_shortcut(here, "notes.txt"), Some(PathBuf::from(r"C:\links\notes.txt.lnk")));
+        assert_eq!(typed_shortcut(here, r"D:\other\Work"), Some(PathBuf::from(r"D:\other\Work.lnk")));
+        assert_eq!(typed_shortcut(here, ""), None);
+        assert_eq!(typed_shortcut(here, "\"a\" \"b\""), None, "several names");
+    }
 
     /// Issue 1315: a name Windows does not allow ("Paper title: subtitle.pdf") is refused with a word in the dialog, as Windows' own
     /// dialog does, instead of being handed to the app; the drive's colon of a full path is fine.
