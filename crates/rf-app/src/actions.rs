@@ -237,6 +237,10 @@ fn without_customized(bindings: impl IntoIterator<Item = KeyBinding>, custom: &s
     bindings.into_iter().filter(|b| !custom.contains(short_name(b.action().name()))).collect()
 }
 
+pub(crate) fn parent_backspace(ev: &KeyDownEvent, parent_mode: bool, filter_empty: bool) -> bool {
+    parent_mode && filter_empty && !ev.is_held && ev.keystroke.key == "backspace" && !ev.keystroke.modifiers.modified()
+}
+
 fn bind(cx: &mut App) {
     let f = Some(FOLDER_CTX);
     bind_defaults(cx, [KeyBinding::new("tab", LeaveTree, Some(TREE_CTX))]);
@@ -254,8 +258,8 @@ fn bind(cx: &mut App) {
         KeyBinding::new("alt-right", GoForward, None),
         KeyBinding::new("alt-up", GoUp, None),
         KeyBinding::new("alt-home", GoHome, None),
-        // Backspace goes to the parent only from the focused file list. Text inputs keep their own deletion behavior;
-        // the filter strip handles an empty input explicitly.
+        // History navigation is limited to the focused file list (issue 171). Parent navigation checks the raw
+        // key event so a held Backspace cannot run past the last filter character (PR 1248).
         KeyBinding::new("backspace", BackspaceBack, f),
         KeyBinding::new("f5", Refresh, None),
         KeyBinding::new("ctrl-r", Refresh, None),
@@ -413,8 +417,26 @@ fn bind_layout_shifted(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     // (not `super::*`: gpui's `test` macro would take the place of `#[test]`)
-    use super::{DuplicateItems, FOLDER_CTX, NewTab, ZoomIn, short_name, types_text, without_customized};
-    use gpui_kit::KeyBinding;
+    use super::{DuplicateItems, FOLDER_CTX, NewTab, ZoomIn, parent_backspace, short_name, types_text, without_customized};
+    use gpui_kit::{KeyBinding, KeyDownEvent, Keystroke, OperatingSystem};
+
+    #[test]
+    fn parent_backspace_requires_a_fresh_unmodified_press_and_empty_filter() {
+        let event = |keys, is_held| KeyDownEvent {
+            keystroke: Keystroke::parse_with_os(keys, OperatingSystem::Windows).unwrap(),
+            is_held,
+            prefer_character_input: false,
+        };
+        let press = event("backspace", false);
+        assert!(!parent_backspace(&press, false, true));
+        // The press deleting the last character starts with a non-empty filter.
+        assert!(!parent_backspace(&press, true, false));
+        assert!(!parent_backspace(&event("backspace", true), true, true));
+        assert!(parent_backspace(&press, true, true));
+        for keys in ["shift-backspace", "ctrl-backspace", "alt-left", "alt-up"] {
+            assert!(!parent_backspace(&event(keys, false), true, true));
+        }
+    }
 
     #[test]
     fn a_custom_shortcut_takes_the_place_of_the_built_in_one() {

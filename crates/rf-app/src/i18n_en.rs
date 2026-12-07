@@ -897,6 +897,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Sıkıştır / Çıkar", "Compress / Extract"),
     ("Kabuk uzantılarını alt menüye taşı", "Move shell extensions to a submenu"),
     ("Yeni sekmede adres çubuğuna yaz", "Type in the address bar of a new tab"),
+    ("Backspace ile üst klasöre git", "Go to the parent folder with Backspace"),
+    ("Kapalıyken Backspace dosya listesinde geçmişte geri gider. Açıkken filtre boşsa üst klasöre gider.", "When off, Backspace in the file list goes back in history. When on, it goes to the parent folder if the filter is empty."),
     ("Ctrl+T ve + düğmesi: bir yolu hemen yazabilir ya da yapıştırabilirsiniz", "Ctrl+T and the + button: type or paste a path at once"),
     ("Üzerine gelince ayrıntıları göster", "Show details on hover"),
     ("İşaretçi bir öğenin üzerinde durunca boyutu, tarihleri ve resmin boyutlarını gösteren kutu", "The box with the size, the dates and a picture's dimensions when the pointer rests on an item"),
