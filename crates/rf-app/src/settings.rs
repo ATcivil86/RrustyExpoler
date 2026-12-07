@@ -1490,6 +1490,9 @@ pub struct Settings {
     /// Explorer's taskbar windows (and with them its notification icons) are hidden while the dock runs and shown again when it stops;
     /// only with rustyfiles-shellguard.exe running as the safety net (see `shell/taskbar_hide.rs`).
     pub shell_hide_taskbar: bool,
+    /// With `shell_hide_taskbar`: Explorer's own auto-hide is NOT turned on, so the hidden taskbar does not slide up when the pointer
+    /// touches the screen's edge (off: the auto-hide is turned on, as before; see `shell/taskbar_hide.rs`).
+    pub shell_taskbar_fully_hidden: bool,
     /// Every screen snip is also saved to Pictures\Screenshots without asking (off: it is only copied to the clipboard, and the
     /// notice's Kaydet button saves it by hand). See `snip/`.
     pub snip_autosave: bool,
@@ -1876,6 +1879,7 @@ impl Default for Settings {
             shell_own_switcher: true,
             shell_tray_host: true,
             shell_hide_taskbar: true,
+            shell_taskbar_fully_hidden: false,
             snip_autosave: false,
             dock_one_switch: false,
             parts_unnamed_in_old_file: Vec::new(),
