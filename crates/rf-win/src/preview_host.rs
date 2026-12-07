@@ -149,7 +149,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         let _ = mp.SetPosition(&MFP_POSITIONTYPE_100NS, &at);
                     }
                 }
-                unsafe { mp.Play() }.is_ok()
+                unsafe { mp.Play() }.is_ok() && {
+                    let _ = unsafe { mp.UpdateVideo() };
+                    true
+                }
             };
             let give_up = HOST.with(|h| {
                 h.try_borrow_mut().ok().and_then(|mut h| {
@@ -395,6 +398,7 @@ fn set_playing(want: Option<bool>) -> Option<bool> {
                 let _ = mp.SetMute(true);
             }
             let _ = mp.Play();
+            let _ = mp.UpdateVideo();
         } else if play {
             let _ = SetTimer(Some(hwnd), PLAY_TIMER, 30, None);
         } else {
