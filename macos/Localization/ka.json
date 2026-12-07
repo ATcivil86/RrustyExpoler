@@ -1,4 +1,6 @@
 {
+"Rename with a slow second click": "გადარქმევა ნელი მეორე დაწკაპუნებით",
+"A click on the name of the item already selected starts renaming it, as in Finder.": "უკვე მონიშნული ელემენტის სახელზე დაწკაპუნება იწყებს მის გადარქმევას, როგორც Finder-ში.",
 "Torrents and magnet links are downloaded with HyperDownload": "ტორენტები და magnet ბმულები HyperDownload-ით იწერება",
 "HyperDownload is a free add-on of rustyfiles. Install it in Settings › Add-ons, then open the link again.": "HyperDownload rustyfiles-ის უფასო დამატებაა. დააინსტალირეთ პარამეტრები › დამატებებიდან, შემდეგ ხელახლა გახსენით ბმული.",
 "Open Add-ons": "დამატებების გახსნა",

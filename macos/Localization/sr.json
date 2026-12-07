@@ -1,4 +1,6 @@
 {
+"Rename with a slow second click": "Преименуј спорим другим кликом",
+"A click on the name of the item already selected starts renaming it, as in Finder.": "Клик на назив већ изабране ставке почиње њено преименовање, као у Finder-у.",
 "Torrents and magnet links are downloaded with HyperDownload": "Торенти и magnet везе преузимају се помоћу HyperDownload-а",
 "HyperDownload is a free add-on of rustyfiles. Install it in Settings › Add-ons, then open the link again.": "HyperDownload је бесплатан додатак за rustyfiles. Инсталирајте га у Подешавања › Додаци, па поново отворите везу.",
 "Open Add-ons": "Отвори додатке",

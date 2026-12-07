@@ -1,4 +1,6 @@
 {
+"Rename with a slow second click": "Palitan ang pangalan sa mabagal na ikalawang click",
+"A click on the name of the item already selected starts renaming it, as in Finder.": "Ang pag-click sa pangalan ng item na napili na ay nagsisimula ng pagpapalit ng pangalan nito, gaya sa Finder.",
 "Torrents and magnet links are downloaded with HyperDownload": "Dina-download ang mga torrent at magnet link gamit ang HyperDownload",
 "HyperDownload is a free add-on of rustyfiles. Install it in Settings › Add-ons, then open the link again.": "Ang HyperDownload ay libreng add-on ng rustyfiles. I-install ito sa Settings › Add-ons, saka buksan muli ang link.",
 "Open Add-ons": "Buksan ang Add-ons",

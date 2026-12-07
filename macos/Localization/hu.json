@@ -1,4 +1,6 @@
 {
+"Rename with a slow second click": "Átnevezés lassú második kattintással",
+"A click on the name of the item already selected starts renaming it, as in Finder.": "A már kijelölt elem nevére kattintva megkezdődik az átnevezése, mint a Finderben.",
 "Torrents and magnet links are downloaded with HyperDownload": "A torrentek és magnet linkek a HyperDownloaddal töltődnek le",
 "HyperDownload is a free add-on of rustyfiles. Install it in Settings › Add-ons, then open the link again.": "A HyperDownload a rustyfiles ingyenes bővítménye. Telepítse a Beállítások › Bővítmények részben, majd nyissa meg újra a linket.",
 "Open Add-ons": "Bővítmények megnyitása",

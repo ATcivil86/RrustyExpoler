@@ -1,4 +1,6 @@
 {
+"Rename with a slow second click": "Nimeä uudelleen hitaalla toisella klikkauksella",
+"A click on the name of the item already selected starts renaming it, as in Finder.": "Klikkaus jo valitun kohteen nimeen aloittaa sen nimeämisen uudelleen, kuten Finderissa.",
 "Torrents and magnet links are downloaded with HyperDownload": "Torrentit ja magnet-linkit ladataan HyperDownloadilla",
 "HyperDownload is a free add-on of rustyfiles. Install it in Settings › Add-ons, then open the link again.": "HyperDownload on rustyfilesin ilmainen lisäosa. Asenna se kohdasta Asetukset › Lisäosat ja avaa linkki uudelleen.",
 "Open Add-ons": "Avaa lisäosat",

@@ -1,4 +1,6 @@
 {
+"Rename with a slow second click": "Cambiar el nombre con un segundo clic lento",
+"A click on the name of the item already selected starts renaming it, as in Finder.": "Un clic en el nombre del ítem ya seleccionado empieza a cambiarle el nombre, como en Finder.",
 "Torrents and magnet links are downloaded with HyperDownload": "Los torrents y enlaces magnet se descargan con HyperDownload",
 "HyperDownload is a free add-on of rustyfiles. Install it in Settings › Add-ons, then open the link again.": "HyperDownload es un complemento gratuito de rustyfiles. Instálalo en Configuración › Complementos y vuelve a abrir el enlace.",
 "Open Add-ons": "Abrir complementos",

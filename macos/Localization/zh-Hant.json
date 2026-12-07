@@ -1,4 +1,6 @@
 {
+"Rename with a slow second click": "慢速再次點按以重新命名",
+"A click on the name of the item already selected starts renaming it, as in Finder.": "點按已選取項目的名稱即可開始重新命名，與 Finder 相同。",
 "Torrents and magnet links are downloaded with HyperDownload": "種子和磁力連結使用 HyperDownload 下載",
 "HyperDownload is a free add-on of rustyfiles. Install it in Settings › Add-ons, then open the link again.": "HyperDownload 是 rustyfiles 的免費附加元件。請在「設定 › 附加元件」中安裝，然後重新打開連結。",
 "Open Add-ons": "打開附加元件",
