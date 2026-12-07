@@ -751,6 +751,23 @@ fn add_between(selected: &mut HashSet<u32>, visible: &[u32], from: usize, to: us
     to.min(last)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum FilterEnter {
+    ClickFirst(u32),
+    OpenSelected(u32),
+}
+
+/// Enter ignores a previous selection unless the arrows selected a single visible result.
+fn filter_enter_target(visible: &[u32], selected: &HashSet<u32>, arrow_used: bool) -> Option<FilterEnter> {
+    let &first = visible.first()?;
+    if arrow_used && selected.len() == 1 {
+        if let Some(ei) = selected.iter().next().copied().filter(|ei| visible.contains(ei)) {
+            return Some(FilterEnter::OpenSelected(ei));
+        }
+    }
+    Some(FilterEnter::ClickFirst(first))
+}
+
 pub struct FolderView {
     pub history: History,
     /// Set by the workspace while this view is one of two panes.
@@ -3705,23 +3722,25 @@ impl FolderView {
     /// Enter after arrow navigation opens the chosen result; otherwise act like a single click on the first result.
     /// Never use a selection left over from before filtering.
     pub(crate) fn accept_filter_result(&mut self, arrow_used: bool, cx: &mut Context<Self>) -> bool {
-        if self.renaming.is_some() || self.visible.is_empty() {
+        if self.renaming.is_some() {
             return false;
         }
-        if arrow_used && self.selected.len() == 1 {
-            if let Some(ei) = self.selected.iter().next().copied().filter(|ei| self.visible.contains(ei)) {
+        match filter_enter_target(&self.visible, &self.selected, arrow_used) {
+            None => false,
+            Some(FilterEnter::OpenSelected(ei)) => {
                 self.open_entry(ei, cx);
-                return true;
+                true
+            }
+            Some(FilterEnter::ClickFirst(ei)) => {
+                self.select_only(0);
+                self.reveal_item(0);
+                if self.opens_on_single_click(ei, cx) {
+                    self.open_entry(ei, cx);
+                }
+                cx.notify();
+                true
             }
         }
-        let ei = self.visible[0];
-        self.select_only(0);
-        self.reveal_item(0);
-        if self.opens_on_single_click(ei, cx) {
-            self.open_entry(ei, cx);
-        }
-        cx.notify();
-        true
     }
 
     /// Where an extending move starts from (`Home`, `End`, or a Shift step): the item the keyboard is on, else the last one the
@@ -9141,6 +9160,43 @@ mod row_press_tests {
         }
         // (a tile has empty space around it: a press on the tile always takes the item)
         assert_eq!(row_press_band(ViewMode::Grid, false, false, true, true), None);
+    }
+}
+
+#[cfg(test)]
+mod filter_enter_tests {
+    use super::{FilterEnter, filter_enter_target};
+    use std::collections::HashSet;
+
+    #[test]
+    fn enter_without_arrows_clicks_first_result_not_old_selection() {
+        let visible = [12, 4, 9];
+        assert_eq!(filter_enter_target(&visible, &HashSet::new(), false), Some(FilterEnter::ClickFirst(12)));
+        assert_eq!(filter_enter_target(&visible, &HashSet::from([4]), false), Some(FilterEnter::ClickFirst(12)));
+        assert_eq!(filter_enter_target(&visible, &HashSet::from([99]), false), Some(FilterEnter::ClickFirst(12)));
+    }
+
+    #[test]
+    fn enter_after_arrows_opens_the_single_visible_selection() {
+        let visible = [12, 4, 9];
+        assert_eq!(filter_enter_target(&visible, &HashSet::from([4]), true), Some(FilterEnter::OpenSelected(4)));
+        assert_eq!(filter_enter_target(&visible, &HashSet::from([12]), true), Some(FilterEnter::OpenSelected(12)));
+    }
+
+    #[test]
+    fn enter_after_arrows_falls_back_if_selection_is_not_single_and_visible() {
+        let visible = [12, 4, 9];
+        for selected in [HashSet::new(), HashSet::from([99]), HashSet::from([4, 9])] {
+            assert_eq!(filter_enter_target(&visible, &selected, true), Some(FilterEnter::ClickFirst(12)));
+        }
+    }
+
+    #[test]
+    fn enter_with_no_results_does_nothing_even_after_arrows() {
+        for arrow_used in [false, true] {
+            assert_eq!(filter_enter_target(&[], &HashSet::new(), arrow_used), None);
+            assert_eq!(filter_enter_target(&[], &HashSet::from([4]), arrow_used), None);
+        }
     }
 }
 
