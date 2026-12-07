@@ -431,6 +431,8 @@ struct Presented {
     look: Look,
     /// Where the lenses were drawn and how opaque: a moving lens makes a draw different, a resting one does not.
     lenses: LensList,
+    /// Per-corner radii, per-edge rim intensity, and clip rect.
+    effects: super::GlassEffects,
 }
 
 struct Stats {
@@ -549,6 +551,7 @@ struct Win {
     /// The glass is only this rectangle of the window (device px from its top left corner), see `GlassOptions::shape`.
     shape: Option<[f32; 4]>,
     shadow: Option<Shadow>,
+    effects: super::GlassEffects,
     /// When the shape last changed: while that is recent the engine does not wait long for a frame (`Engine::frame_wait_ms`).
     shape_changed: Option<Instant>,
     visible: bool,
@@ -592,6 +595,7 @@ impl Win {
             cut_corners: opts.cut_corners,
             shape: opts.shape,
             shadow: opts.shadow,
+            effects: super::GlassEffects::default(),
             shape_changed: None,
             visible: false,
             covered: false,
@@ -826,9 +830,10 @@ unsafe fn draw(gfx: &Gfx, mon: &Monitor, others: &[&Monitor], w: &mut Win) -> Re
         }
     };
     prepared.set_lenses(&look, &lenses);
+    prepared.set_effects(w.effects, geo.scale());
     let t1 = Instant::now();
     w.stats.prep += t1 - t0;
-    let now = Presented { hash, geo: g, look, lenses };
+    let now = Presented { hash, geo: g, look, lenses, effects: w.effects };
     if w.presented == Some(now) {
         gfx.r.unbind();
         w.stats.skipped += 1;
@@ -840,6 +845,7 @@ unsafe fn draw(gfx: &Gfx, mon: &Monitor, others: &[&Monitor], w: &mut Win) -> Re
     let Some(rtv) = rtv else { return Err(Fail::Window("no render target view".into())) };
     glass_pass(&gfx.r, region, &prepared, &g, &rtv);
     target.sc.Present(0, DXGI_PRESENT(0)).ok().map_err(|e| ctx("Present", e))?;
+    super::bump_present_seq(w.hwnd);
     w.stats.glass += t1.elapsed();
     w.stats.presented += 1;
     w.presented = Some(now);
@@ -1100,6 +1106,15 @@ impl Engine {
                     && w.set_options(opts)
                 {
                     self.cover_due = true;
+                }
+            }
+            Cmd::SetEffects { hwnd, effects } => {
+                if let Some(w) = self.wins.get_mut(&hwnd)
+                    && w.effects != effects
+                {
+                    w.effects = effects;
+                    w.shape_changed = Some(Instant::now());
+                    w.dirty = true;
                 }
             }
             Cmd::SetDark { hwnd, dark } => {
@@ -1830,7 +1845,10 @@ impl Engine {
                 continue;
             }
             let Some(mon) = self.mons.get(&hmon) else { continue };
-            if !mon.has_image() {
+            // Pure reuse draws (shape/effects/lens changes on an already-prepared backdrop) do not read a fresh screen capture,
+            // so allow them while a WGC exclusion-list update briefly clears `has_image` (e.g. detaching a backdrop while unclipping an island).
+            let reuse_ok = !w.stale && w.presented.is_some() && mon.mirror().is_some();
+            if !mon.has_image() && !reuse_ok {
                 continue; // dirty stays; drawn as soon as the first picture of the screen is in
             }
             // the other monitors the window reaches onto, when their picture is in (a missing one leaves its part to the edge pixels)
@@ -2140,7 +2158,7 @@ mod tests {
     fn the_loop_guard_sees_a_new_look() {
         let geo = Geometry { w: 400, h: 300, origin: (0, 0), scale: 1.0, radius_px: 8.0, cut_corners: false, shape: None, shadow: None };
         let lenses = LensList::default();
-        let a = Presented { hash: 7, geo, look: Look::regular(false, &LookParams::DEFAULT), lenses };
+        let a = Presented { hash: 7, geo, look: Look::regular(false, &LookParams::DEFAULT), lenses, effects: super::super::GlassEffects::default() };
         let b = Presented { look: Look::regular(false, &LookParams { frost: 80.0, ..LookParams::DEFAULT }), ..a };
         let same = a;
         assert!(same == a && a != b);
@@ -2256,7 +2274,7 @@ mod tests {
         w.dirty = false;
         w.stale = false;
         let g = Geometry { w: geo.w, h: geo.h, origin: (geo.x, geo.y), scale: 1.0, radius_px: 8.0, cut_corners: false, shape: None, shadow: None };
-        w.presented = Some(Presented { hash: 7, geo: g, look: Look::regular(true, &LookParams::DEFAULT), lenses: LensList::default() });
+        w.presented = Some(Presented { hash: 7, geo: g, look: Look::regular(true, &LookParams::DEFAULT), lenses: LensList::default(), effects: super::super::GlassEffects::default() });
         w
     }
 
