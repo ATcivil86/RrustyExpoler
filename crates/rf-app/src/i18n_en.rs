@@ -1048,7 +1048,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Boyut sütunu klasörler için dosya boyutlarının toplamı yerine kümelere yuvarlanmış boyutu gösterir; sıralama da buna göre yapılır", "The Size column shows folders by the space they take on disk (rounded up to whole clusters) instead of the sum of their file sizes; sorting follows it"),
     ("Boyut sütununda klasörlerin toplam boyutu gösterilir", "The Size column shows the total size of folders"),
     ("Büyük klasörlerde disk ve işlemci yükü artabilir; hesap arka planda yapılır, arayüz donmaz.", "Large folders can increase disk and CPU usage; calculation runs in the background and the interface stays responsive."),
-    ("Değiştirmek için bir komuta tıklayıp yeni tuşlara basın (Esc: vazgeç). ↺ varsayılana döndürür.", "To change a shortcut, click a command and press the new keys (Esc: cancel). ↺ restores the default."),
+    ("Değiştirmek için bir komuta tıklayıp yeni tuşlara basın (Esc: vazgeç, Delete: kısayolu kaldırır). ↺ varsayılana döndürür.", "To change a shortcut, click a command and press the new keys (Esc: cancel, Delete: no shortcut). ↺ restores the default."),
     ("Etiket silinsin mi?", "Delete tag?"),
     ("Etiket tüm öğelerden kaldırılır. Dosyalar silinmez.", "The tag is removed from all items. Files are not deleted."),
     ("Renkli etiketlerle dosyaları klasörlerden bağımsız gruplayın. Renge tıklayarak değiştirin.", "Group files independently of folders using colored tags. Click a color to change it."),
