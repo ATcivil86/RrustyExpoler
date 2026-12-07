@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "「%@」無法移到垃圾桶，因為它所在的卷宗沒有垃圾桶。",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld 個項目無法移到垃圾桶，因為它們所在的卷宗沒有垃圾桶。",
+"Do you want to delete them immediately? This can’t be undone.": "要立即刪除它們嗎？此動作無法還原。",
+"Delete Immediately": "立即刪除",
 "Terminal button on tabs": "索引標籤上的終端機按鈕",
 "A button on each folder tab that opens a terminal in that folder.": "每個資料夾索引標籤上的按鈕，可在該資料夾中開啟終端機。",
 "rustyfiles' icon in the Dock, while it runs. It stays after updates.": "rustyfiles 執行時在 Dock 中的圖示。更新後仍會保留。",

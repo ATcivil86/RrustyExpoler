@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "„%@“ nemožno presunúť do koša, pretože jeho zväzok ho nemá.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld položiek nemožno presunúť do koša, pretože ich zväzok ho nemá.",
+"Do you want to delete them immediately? This can’t be undone.": "Chcete ich okamžite vymazať? Túto akciu nemožno vrátiť.",
+"Delete Immediately": "Vymazať okamžite",
 "Package Folder Extensions": "Prípony priečinkov-balíkov",
 "Add Package Extension": "Pridať príponu balíka",
 "Edit Package Extension": "Upraviť príponu balíka",

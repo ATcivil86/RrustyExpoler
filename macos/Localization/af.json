@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "“%@” kan nie na die asblik geskuif word nie, want sy volume het nie een nie.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld items kan nie na die asblik geskuif word nie, want hul volume het nie een nie.",
+"Do you want to delete them immediately? This can’t be undone.": "Wil jy hulle dadelik skrap? Dit kan nie ontdoen word nie.",
+"Delete Immediately": "Skrap dadelik",
 "Package Folder Extensions": "Pakketvouer-uitbreidings",
 "Add Package Extension": "Voeg pakketuitbreiding by",
 "Edit Package Extension": "Wysig pakketuitbreiding",

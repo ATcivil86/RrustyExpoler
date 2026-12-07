@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "Kohdetta ”%@” ei voi siirtää roskakoriin, koska sen taltiolla ei ole sellaista.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld kohdetta ei voi siirtää roskakoriin, koska niiden taltiolla ei ole sellaista.",
+"Do you want to delete them immediately? This can’t be undone.": "Haluatko poistaa ne heti? Tätä ei voi kumota.",
+"Delete Immediately": "Poista heti",
 "Package Folder Extensions": "Pakettikansioiden päätteet",
 "Add Package Extension": "Lisää pakettipääte",
 "Edit Package Extension": "Muokkaa pakettipäätettä",

@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "“%@” can’t be moved to the Bin because its volume doesn’t have one.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld items can’t be moved to the Bin because their volume doesn’t have one.",
+"Do you want to delete them immediately? This can’t be undone.": "Do you want to delete them immediately? This can’t be undone.",
+"Delete Immediately": "Delete Immediately",
 "Package Folder Extensions": "Package Folder Extensions",
 "Add Package Extension": "Add Package Extension",
 "Edit Package Extension": "Edit Package Extension",

@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "«%@» неможливо перемістити в Смітник: на його томі його немає.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld елементів неможливо перемістити в Смітник: на їхньому томі його немає.",
+"Do you want to delete them immediately? This can’t be undone.": "Видалити їх одразу? Цю дію не можна скасувати.",
+"Delete Immediately": "Видалити одразу",
 "Package Folder Extensions": "Розширення тек-пакетів",
 "Add Package Extension": "Додати розширення пакета",
 "Edit Package Extension": "Змінити розширення пакета",

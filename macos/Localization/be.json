@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "«%@» нельга перамясціць у сметніцу: на яго томе яе няма.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld элем. нельга перамясціць у сметніцу: на іх томе яе няма.",
+"Do you want to delete them immediately? This can’t be undone.": "Выдаліць іх адразу? Гэта нельга адрабіць.",
+"Delete Immediately": "Выдаліць адразу",
 "Package Folder Extensions": "Пашырэнні папак-пакетаў",
 "Add Package Extension": "Дадаць пашырэнне пакета",
 "Edit Package Extension": "Змяніць пашырэнне пакета",

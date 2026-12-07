@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "មិនអាចផ្លាស់ទី “%@” ទៅធុងសំរាមបានទេ ព្រោះវ៉ុលរបស់វាគ្មានធុងសំរាម។",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "មិនអាចផ្លាស់ទីធាតុ %lld ទៅធុងសំរាមបានទេ ព្រោះវ៉ុលរបស់វាគ្មានធុងសំរាម។",
+"Do you want to delete them immediately? This can’t be undone.": "តើអ្នកចង់លុបវាភ្លាមៗទេ? មិនអាចមិនធ្វើវិញបានទេ។",
+"Delete Immediately": "លុបភ្លាមៗ",
 "Package Folder Extensions": "កន្ទុយឯកសារនៃថតកញ្ចប់",
 "Add Package Extension": "បន្ថែមកន្ទុយកញ្ចប់",
 "Edit Package Extension": "កែកន្ទុយកញ្ចប់",

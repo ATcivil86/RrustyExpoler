@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "“%@” Çöp Sepeti'ne taşınamıyor, çünkü bulunduğu birimde Çöp Sepeti yok.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld öğe Çöp Sepeti'ne taşınamıyor, çünkü bulundukları birimde Çöp Sepeti yok.",
+"Do you want to delete them immediately? This can’t be undone.": "Hemen silinsinler mi? Bu geri alınamaz.",
+"Delete Immediately": "Hemen Sil",
 "Package Folder Extensions": "Paket klasörü uzantıları",
 "Add Package Extension": "Paket uzantısı ekle",
 "Edit Package Extension": "Paket uzantısını düzenle",

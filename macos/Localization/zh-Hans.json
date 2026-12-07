@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "“%@”无法移到废纸篓，因为它所在的宗卷没有废纸篓。",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld 个项目无法移到废纸篓，因为它们所在的宗卷没有废纸篓。",
+"Do you want to delete them immediately? This can’t be undone.": "要立即删除它们吗？此操作无法撤销。",
+"Delete Immediately": "立即删除",
 "Terminal button on tabs": "标签页上的终端按钮",
 "A button on each folder tab that opens a terminal in that folder.": "每个文件夹标签页上的按钮，用于在该文件夹中打开终端。",
 "rustyfiles' icon in the Dock, while it runs. It stays after updates.": "rustyfiles 运行时在程序坞中的图标。更新后仍会保留。",

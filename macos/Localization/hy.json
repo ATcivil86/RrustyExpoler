@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "«%@»-ը հնարավոր չէ տեղափոխել Աղբարկղ, քանի որ դրա հատորն Աղբարկղ չունի։",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld տարր հնարավոր չէ տեղափոխել Աղբարկղ, քանի որ դրանց հատորն Աղբարկղ չունի։",
+"Do you want to delete them immediately? This can’t be undone.": "Ջնջե՞լ դրանք անմիջապես։ Սա հնարավոր չէ հետարկել։",
+"Delete Immediately": "Ջնջել անմիջապես",
 "Package Folder Extensions": "Փաթեթ-թղթապանակների ընդլայնումներ",
 "Add Package Extension": "Ավելացնել փաթեթի ընդլայնում",
 "Edit Package Extension": "Խմբագրել փաթեթի ընդլայնումը",

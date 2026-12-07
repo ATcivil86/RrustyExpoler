@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "„%@” не може да се премести у Отпад јер његов волумен нема Отпад.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld ставки не може да се премести у Отпад јер њихов волумен нема Отпад.",
+"Do you want to delete them immediately? This can’t be undone.": "Желите ли да их одмах избришете? Ово не може да се опозове.",
+"Delete Immediately": "Избриши одмах",
 "Package Folder Extensions": "Наставци фасцикли-пакета",
 "Add Package Extension": "Додај наставак пакета",
 "Edit Package Extension": "Уреди наставак пакета",

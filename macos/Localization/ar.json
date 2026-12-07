@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "لا يمكن نقل «%@» إلى سلة المهملات لأن وحدة التخزين الخاصة به لا تحتوي على سلة.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "لا يمكن نقل %lld من العناصر إلى سلة المهملات لأن وحدة التخزين الخاصة بها لا تحتوي على سلة.",
+"Do you want to delete them immediately? This can’t be undone.": "هل تريد حذفها فورًا؟ لا يمكن التراجع عن ذلك.",
+"Delete Immediately": "حذف فورًا",
 "Package Folder Extensions": "امتدادات مجلدات الحزم",
 "Add Package Extension": "إضافة امتداد حزمة",
 "Edit Package Extension": "تعديل امتداد حزمة",

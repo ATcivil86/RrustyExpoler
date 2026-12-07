@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "“%@” nuk mund të zhvendoset te Koshi, sepse volumi i tij nuk ka një të tillë.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld artikuj nuk mund të zhvendosen te Koshi, sepse volumi i tyre nuk ka një të tillë.",
+"Do you want to delete them immediately? This can’t be undone.": "Doni t’i fshini menjëherë? Kjo nuk mund të zhbëhet.",
+"Delete Immediately": "Fshi menjëherë",
 "Package Folder Extensions": "Prapashtesat e dosjeve-paketë",
 "Add Package Extension": "Shto prapashtesë pakete",
 "Edit Package Extension": "Ndrysho prapashtesën e paketës",

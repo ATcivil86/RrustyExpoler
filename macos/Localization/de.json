@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "„%@“ kann nicht in den Papierkorb gelegt werden, da sein Volume keinen hat.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld Objekte können nicht in den Papierkorb gelegt werden, da ihr Volume keinen hat.",
+"Do you want to delete them immediately? This can’t be undone.": "Möchtest du sie sofort löschen? Das kann nicht widerrufen werden.",
+"Delete Immediately": "Sofort löschen",
 "Package Folder Extensions": "Dateiendungen für Paketordner",
 "Add Package Extension": "Paketendung hinzufügen",
 "Edit Package Extension": "Paketendung bearbeiten",

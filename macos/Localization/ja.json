@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "“%@”のボリュームにはゴミ箱がないため、ゴミ箱に入れられません。",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld 項目のボリュームにはゴミ箱がないため、ゴミ箱に入れられません。",
+"Do you want to delete them immediately? This can’t be undone.": "すぐに削除しますか？この操作は取り消せません。",
+"Delete Immediately": "すぐに削除",
 "Package Folder Extensions": "パッケージフォルダの拡張子",
 "Add Package Extension": "パッケージ拡張子を追加",
 "Edit Package Extension": "パッケージ拡張子を編集",

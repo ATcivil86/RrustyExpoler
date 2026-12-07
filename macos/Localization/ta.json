@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "“%@” இன் வால்யூமில் குப்பைத்தொட்டி இல்லாததால் அதை அங்கு நகர்த்த முடியாது.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld உருப்படிகளின் வால்யூமில் குப்பைத்தொட்டி இல்லாததால் அவற்றை அங்கு நகர்த்த முடியாது.",
+"Do you want to delete them immediately? This can’t be undone.": "அவற்றை உடனே நீக்க வேண்டுமா? இதைச் செயல்தவிர்க்க முடியாது.",
+"Delete Immediately": "உடனே நீக்கு",
 "Package Folder Extensions": "தொகுப்பு கோப்புறை நீட்டிப்புகள்",
 "Add Package Extension": "தொகுப்பு நீட்டிப்பைச் சேர்",
 "Edit Package Extension": "தொகுப்பு நீட்டிப்பைத் திருத்து",

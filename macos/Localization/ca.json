@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "No es pot traslladar «%@» a la paperera perquè el seu volum no en té.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "No es poden traslladar %lld elements a la paperera perquè el seu volum no en té.",
+"Do you want to delete them immediately? This can’t be undone.": "Voleu eliminar-los immediatament? No es pot desfer.",
+"Delete Immediately": "Eliminar immediatament",
 "Package Folder Extensions": "Extensions de carpetes de paquet",
 "Add Package Extension": "Afegeix una extensió de paquet",
 "Edit Package Extension": "Edita l’extensió de paquet",

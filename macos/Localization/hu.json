@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "A(z) „%@” nem helyezhető a Kukába, mert a kötetének nincs Kukája.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld elem nem helyezhető a Kukába, mert a kötetüknek nincs Kukája.",
+"Do you want to delete them immediately? This can’t be undone.": "Azonnal törli őket? Ez nem vonható vissza.",
+"Delete Immediately": "Azonnali törlés",
 "Package Folder Extensions": "Csomagmappák kiterjesztései",
 "Add Package Extension": "Csomagkiterjesztés hozzáadása",
 "Edit Package Extension": "Csomagkiterjesztés szerkesztése",
