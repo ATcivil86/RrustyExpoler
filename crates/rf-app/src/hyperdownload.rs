@@ -150,8 +150,32 @@ pub struct Browser {
 /// The Chromium browsers installed here (the ones the host is registered for and Windows knows a program path of). Firefox is
 /// not among them: it takes the extension as a package of its own, another way (the add-on's README).
 pub fn browsers() -> Vec<Browser> {
-    const KNOWN: [(&str, &str); 3] = [("Chrome", "chrome.exe"), ("Edge", "msedge.exe"), ("Brave", "brave.exe")];
-    KNOWN.iter().filter_map(|&(name, exe)| app_path(exe).map(|exe| Browser { name, exe })).collect()
+    // (name, program, a folder its path must have, for a program name that is not the browser's own)
+    // Yandex Browser, Vivaldi, Opera and Opera GX read the hosts from Chromium's and Chrome's keys (both in [`HOST_KEYS`]; their
+    // DLLs name those two, and each one's extension said "Connected" in a profile of its own), so they only lacked a button here.
+    // Yandex Browser's program is plain `browser.exe`.
+    const KNOWN: [(&str, &str, Option<&str>); 6] = [
+        ("Chrome", "chrome.exe", None),
+        ("Edge", "msedge.exe", None),
+        ("Brave", "brave.exe", None),
+        ("Yandex Browser", "browser.exe", Some("yandex")),
+        ("Vivaldi", "vivaldi.exe", None),
+        ("Opera", "opera.exe", None),
+    ];
+    KNOWN
+        .iter()
+        .filter_map(|&(name, exe, folder)| app_path(exe).filter(|p| in_folder(p, folder)).map(|exe| Browser { name: opera_name(name, &exe), exe }))
+        .collect()
+}
+
+/// Opera GX is `opera.exe` too, and Windows keeps one entry for the name: the one installed last. Its folder tells which. Pure.
+fn opera_name(name: &'static str, exe: &Path) -> &'static str {
+    if name == "Opera" && (in_folder(exe, Some("opera gx")) || in_folder(exe, Some("operagx"))) { "Opera GX" } else { name }
+}
+
+/// Whether a program's path has a folder named like `folder` (any case), or `folder` is none. Pure.
+fn in_folder(path: &Path, folder: Option<&str>) -> bool {
+    folder.is_none_or(|f| path.components().any(|c| c.as_os_str().to_string_lossy().to_lowercase().starts_with(f)))
 }
 
 /// A program's path from Windows' "App Paths" (the user's entry first, then the machine's), when the file is there.
@@ -695,6 +719,24 @@ mod tests {
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
         assert_eq!(base64(&[0xff, 0xfe, 0xfd]), "//79");
+    }
+
+    #[test]
+    fn a_plain_browser_exe_counts_only_from_yandex_s_folder() {
+        use std::path::Path;
+        assert!(super::in_folder(Path::new(r"C:\Program Files\Yandex\YandexBrowser\Application\browser.exe"), Some("yandex")));
+        assert!(super::in_folder(Path::new(r"C:\Users\a\AppData\Local\Yandex\YandexBrowser\Application\browser.exe"), Some("yandex")));
+        assert!(!super::in_folder(Path::new(r"C:\Program Files\Other\browser.exe"), Some("yandex")), "another program called browser.exe");
+        assert!(super::in_folder(Path::new(r"C:\Program Files\Google\Chrome\Application\chrome.exe"), None));
+    }
+
+    #[test]
+    fn opera_gx_is_told_from_opera_by_its_folder() {
+        use std::path::Path;
+        assert_eq!(super::opera_name("Opera", Path::new(r"C:\Users\a\AppData\Local\Programs\Opera GX\opera.exe")), "Opera GX");
+        assert_eq!(super::opera_name("Opera", Path::new(r"D:\Browsers\OperaGX\opera.exe")), "Opera GX");
+        assert_eq!(super::opera_name("Opera", Path::new(r"C:\Users\a\AppData\Local\Programs\Opera\opera.exe")), "Opera");
+        assert_eq!(super::opera_name("Vivaldi", Path::new(r"D:\Opera GX\vivaldi.exe")), "Vivaldi");
     }
 
     #[test]

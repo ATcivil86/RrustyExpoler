@@ -239,7 +239,7 @@ fn extension_card(info: &AddonInfo, p: &Palette, cx: &mut App) -> Option<AnyElem
     let browsers = crate::hyperdownload::browsers();
     if browsers.is_empty() {
         desc.push('\n');
-        desc.push_str(t!("Chrome, Edge ya da Brave bulunamadı."));
+        desc.push_str(t!("Chrome, Edge, Brave, Yandex Browser, Vivaldi ya da Opera bulunamadı."));
     }
     let control: AnyElement = if busy {
         div().text_sm().text_color(p.text_secondary).child(t!("Hazırlanıyor…")).into_any_element()
