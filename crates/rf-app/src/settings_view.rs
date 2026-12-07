@@ -2200,7 +2200,7 @@ fn slider(which: Hg, p: &Palette, value: u8, focus: FocusHandle, dragging: bool)
 }
 
 /// What a slider is bound to: the positions 0..=`max` it offers, how to read the current one and what to do for each step. The
-/// HyperGlass sliders are positions 0..=100; the Dock page's size slider (`dock::size_slider`) is positions 0..=15.
+/// HyperGlass sliders are positions 0..=100; the Dock page's size slider (`dock::size_slider`) is positions 0..=20.
 #[derive(Clone)]
 pub(crate) struct SliderSpec {
     /// Tells the sliders apart (focus, drag, the lens): the HyperGlass ones are 0..=4.
