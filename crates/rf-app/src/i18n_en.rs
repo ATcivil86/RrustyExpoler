@@ -2889,4 +2889,6 @@ pub const EN: &[(&str, &str)] = &[
     ("Küçük resimlerde uygulamanın simgesi", "The app's icon on thumbnails"),
     ("Izgarada küçük resmin köşesinde, dosyayı açan uygulamanın küçük simgesi", "In the grid, the small icon of the app that opens the file, in the corner of its thumbnail"),
     ("Yeni sekme  (Ctrl+T) · sağ tık: tüm sekmeler", "New tab  (Ctrl+T) · right-click: all tabs"),
+    ("Dock saydamlığı", "Dock opacity"),
+    ("Dock adalarının yoğunluğunu ayarlar (%0 tamamen şeffaf, %100 tam yoğun). Değiştirilmedikçe cam ve düz arka plan varsayılan görünümünü korur.", "Adjusts how opaque the Dock islands are (0% fully clear, 100% dense). Unless changed, both glass and solid background keep their default appearance."),
 ];

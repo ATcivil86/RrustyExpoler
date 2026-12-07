@@ -832,7 +832,23 @@ unsafe fn draw(gfx: &Gfx, mon: &Monitor, others: &[&Monitor], w: &mut Win) -> Re
     // The settings' look; a shape below 160 CSS px (by the GLASS's short side, not the window's) gets its rim bounded by the shape
     // (a window never does, a dock island does). The look is part of what the loop guard compares, so a change of the settings (or of
     // the theme) is drawn.
-    let look = Look::regular(w.dark, &super::look()).sized(glass_w.min(glass_h) / geo.scale()).rim_capped(super::rim_cap(w.hwnd));
+    let mut look = Look::regular(w.dark, &super::look()).sized(glass_w.min(glass_h) / geo.scale()).rim_capped(super::rim_cap(w.hwnd));
+    if let Some(op) = super::tint_opacity_override() {
+        let t = op.clamp(0.0, 1.0);
+        // Anchored on the shipped defaults at t = 0.5 (0.10 dark tint / 0.80 lum; 0.70 light tint) so 50% matches the shipped glass look.
+        if w.dark {
+            let (alpha, lum) = if t <= 0.5 {
+                (t * 0.20, 1.0 - t * 0.40)
+            } else {
+                (0.10 + (t - 0.5) * 0.90, 0.80 - (t - 0.5) * 0.50)
+            };
+            look.tint[3] = alpha;
+            look.lum = lum;
+        } else {
+            look.tint[3] = if t <= 0.5 { t * 1.40 } else { 0.70 + (t - 0.5) * 0.44 };
+            look.lum = 1.0;
+        }
+    }
     let lenses = w.lenses.draw_list();
     let t0 = Instant::now();
     let (mut prepared, hash) = match w.presented.map(|p| p.hash) {
