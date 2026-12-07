@@ -31,6 +31,7 @@
 
 pub mod hint;
 pub mod listener;
+pub mod mute;
 
 use std::fmt;
 use std::time::{Duration, Instant};

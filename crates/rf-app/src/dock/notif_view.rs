@@ -94,6 +94,8 @@ pub struct NotifView {
     /// The notifications on their way out, each with the moment its own leaving starts (see `leave`). One stays here, out of sight,
     /// until Windows' list no longer has it.
     leaving: Vec<(u32, Instant)>,
+    /// Windows' banners are off ("Do not disturb"), read when the panel opens and after each press of the mute button.
+    muted: bool,
 }
 
 /// What is removed when a leaving has been shown.
@@ -128,6 +130,7 @@ impl NotifView {
             pm: "PM".into(),
             reported: 0.0,
             leaving: Vec::new(),
+            muted: false,
         }
     }
 
@@ -179,6 +182,7 @@ impl NotifView {
         self.groups.clear();
         self.order.clear();
         self.cursor = None;
+        self.muted = !rf_win::toasts::mute::banners_enabled();
         let f = clock::system_formats();
         (self.date_pattern, self.am, self.pm) = (f.date, f.am, f.pm);
         self.reported = self.height(cx);
@@ -316,6 +320,16 @@ impl NotifView {
         if self.live_now() && self.can_remove() && !self.is_leaving(id) {
             self.leave(vec![id], Gone::One(id), cx);
         }
+    }
+
+    /// The mute button: Windows' own "Do not disturb" (banners and sounds off; the notifications still collect in the list).
+    fn toggle_mute(&mut self, cx: &mut Context<Self>) {
+        let banners_on = self.muted;
+        if !rf_win::toasts::mute::set_banners_enabled(banners_on) {
+            log::warn!("notifications: the \"do not disturb\" value could not be changed");
+        }
+        self.muted = !rf_win::toasts::mute::banners_enabled();
+        cx.notify();
     }
 
     fn clear_all(&mut self, cx: &mut Context<Self>) {
@@ -531,6 +545,8 @@ impl NotifView {
 
     fn render_header(&self, look: &Look, show_clear: bool, cx: &mut Context<Self>) -> AnyElement {
         let focus = self.stop("notif-clear", 0, cx);
+        let mute_focus = self.stop("notif-mute", 0, cx);
+        let muted = self.muted;
         let (hover, pressed, ring) = (look.pal.hover_fill().hsla(), look.pal.pressed_fill().hsla(), look.accent);
         h_flex()
             .h(px(notif_model::HEADER_H))
@@ -538,6 +554,27 @@ impl NotifView {
             .items_center()
             .px(px(4.))
             .child(div().flex_1().min_w_0().truncate().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(t!("Bildirimler")))
+            .child(
+                div()
+                    .id("notif-mute")
+                    .h(px(30.))
+                    .px(px(10.))
+                    .mr(px(4.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(8.))
+                    .border_2()
+                    .border_color(transparent_black())
+                    .cursor_pointer()
+                    .text_sm()
+                    .track_focus(&mute_focus)
+                    .focus_visible(move |s| s.border_color(ring))
+                    .hover(move |s| s.bg(hover))
+                    .active(move |s| s.bg(pressed))
+                    // only the bell: crossed out while the notifications are muted
+                    .child(Icon::new(if muted { L::BellOff } else { L::Bell }).size(px(16.)))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))),
+            )
             .when(show_clear, |d| {
                 d.child(
                     div()
