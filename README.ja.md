@@ -42,6 +42,11 @@
   <sub>一人で開発しています。rustyfiles が毎日使うファイルマネージャーになったら、ぜひ支援をご検討ください。</sub>
 </p>
 
+<p align="center">
+  <a href="https://trendshift.io/repositories/346358?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-346358"><img alt="rustyfiles on Trendshift: repository of the day" src="https://trendshift.io/api/badge/trendshift/repositories/346358/daily" width="250" height="55"></a>
+  <a href="https://trendshift.io/repositories/346358?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-346358"><img alt="rustyfiles on Trendshift: Rust repository of the day" src="https://trendshift.io/api/badge/trendshift/repositories/346358/daily?language=Rust" width="250" height="55"></a>
+</p>
+
 <table>
   <tr>
     <td width="33%" valign="top">
@@ -275,6 +280,8 @@ rustyfiles 独自のダウンロードマネージャーで、アドオンです
 同じファイルマネージャーを、同じ Rust のコアの上に AppKit と Liquid Glass でネイティブに描いたものです。タブ、デュアルペイン、すべての表示、<kbd>Space</kbd> での Quick Look、フォルダーのように開ける書庫、一括名前変更、ディスク使用量、Shelf、色タグ、Git の状態、サーバーへの接続、Ferry、そして同じ49言語。Dock、デスクトップ、HyperSearch、DirectLook は当面 Windows にあります。HyperDownload の Mac 版は、独自のリリースで後から続きます。Apple silicon と Intel の Mac、macOS 26（Tahoe）。Windows 版と同じように自分で更新されます。
 
 ## インストール
+
+> **rustyfiles は、このリポジトリの Releases、[rustyfiles.com](https://rustyfiles.com)、winget、Scoop からのみダウンロードしてください。** rustyfiles.org などの似たサイトは私たちのものではありません。rustyfiles.org は隠れた暗号資産マイナー入りのコピーを配布しています（[#1204](https://github.com/gelenmedya/rustyfiles/issues/1204)）。
 
 **Windows。** [rustyfiles-win-Setup.exe をダウンロード](https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-win-Setup.exe)（約 50 MB）して開きます。Windows に「Windows によって PC が保護されました」と表示されたら、**詳細情報** をクリックしてから **実行** をクリックしてください。インストーラーはまだコード署名されておらず、すべてのリリースは [VirusTotal](https://www.virustotal.com) でスキャンされています（レポートはリリースノートの末尾にリンクされています）。rustyfiles は自動で開き、スタートメニューに入ります。管理者パスワードは不要で、更新はバックグラウンドで静かにインストールされます。
 

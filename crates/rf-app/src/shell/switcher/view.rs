@@ -91,18 +91,7 @@ pub struct SwitcherView {
     been_active: bool,
     /// Closing has been asked for; further keys and clicks do nothing.
     closing: bool,
-    /// Where the pointer was when the switcher opened (screen px), and whether it has moved since. WHY (issue 431: "the card under
-    /// the pointer is selected instead of the most recent previous window"): Windows tells a window that appears under a still
-    /// pointer that the mouse moved over it, so the card under it took the selection although the mouse was never touched. A card
-    /// is chosen by hovering only once the pointer has really moved.
-    pointer_at_open: Option<(i32, i32)>,
-    pointer_moved: bool,
     _subs: Vec<gpui_kit::Subscription>,
-}
-
-/// Whether the pointer is where it was when the switcher opened (`None` for either: it cannot be told, so it counts as moved).
-fn pointer_still(at_open: Option<(i32, i32)>, now: Option<(i32, i32)>) -> bool {
-    matches!((at_open, now), (Some(a), Some(b)) if a == b)
 }
 
 impl SwitcherView {
@@ -146,8 +135,6 @@ impl SwitcherView {
             focus: cx.focus_handle(),
             been_active: false,
             closing: false,
-            pointer_at_open: rf_win::dock::panel::cursor(),
-            pointer_moved: false,
             _subs: vec![sub],
         }
     }
@@ -281,7 +268,9 @@ impl SwitcherView {
         }
         match self.session.apply(effect) {
             Step::Nothing => {}
-            Step::Redraw => cx.notify(),
+            Step::Redraw => {
+                cx.notify();
+            }
             Step::Choose(hwnd) => self.finish(Closing::Chosen(hwnd), cx),
             Step::Cancel => self.finish(Closing::Cancelled, cx),
             Step::Close(hwnd, pid) => self.after_close(hwnd, pid, cx),
@@ -339,18 +328,6 @@ impl SwitcherView {
         }
         if reaction.swallow {
             cx.stop_propagation();
-        }
-    }
-
-    fn hover(&mut self, i: usize, cx: &mut Context<Self>) {
-        if !self.pointer_moved {
-            if pointer_still(self.pointer_at_open, rf_win::dock::panel::cursor()) {
-                return;
-            }
-            self.pointer_moved = true;
-        }
-        if !self.closing && self.session.hover(i) == Step::Redraw {
-            cx.notify();
         }
     }
 
@@ -434,7 +411,7 @@ impl Render for SwitcherView {
                 .gap(px(6.))
                 .child(div().size(lg(icon_side)).flex_shrink_0().when_some(icon, |d, img| d.child(gpui_kit::img(img).size(lg(icon_side)))))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(font)).child(title))
-                // The close button, in the card's upper right corner, on the selected card (which is the one under the pointer).
+                // The close button, in the card's upper right corner, on the selected card and on the card under the pointer.
                 // Its room is kept on every card, so that a title does not move when the selection does.
                 .child(
                     div()
@@ -445,17 +422,17 @@ impl Render for SwitcherView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .when(is_selected, |d| {
-                            d.text_color(theme.text_secondary)
-                                .hover(|s| s.bg(theme.danger).text_color(gpui_kit::white()))
-                                .child(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::X).size(lg((icon_side * 7 / 10).max(8))))
-                                // (the card's own click chooses the window: the press and the click end here)
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.close_card(i, cx);
-                                }))
-                        }),
+                        .opacity(if is_selected { 1.0 } else { 0.0 })
+                        .group_hover("switcher-card", |s| s.opacity(1.0))
+                        .text_color(theme.text_secondary)
+                        .hover(|s| s.bg(theme.danger).text_color(gpui_kit::white()))
+                        .child(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::X).size(lg((icon_side * 7 / 10).max(8))))
+                        // (the card's own click chooses the window: the press and the click end here)
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.close_card(i, cx);
+                        })),
                 );
             root = root.child(
                 div()
@@ -467,8 +444,11 @@ impl Render for SwitcherView {
                     .h(lg(card.height()))
                     .rounded(px(12.))
                     .bg(if is_selected { with_alpha(theme.accent, 0.22) } else { wash })
+                    .group("switcher-card")
+                    // the pointer only lights a card up; the selection is the keys' (Discord, 2026-12-06: "while switching it keeps
+                    // interrupted by the mouse, while default explorer don't do that"), a click chooses
+                    .when(!is_selected, |d| d.hover(|s| s.bg(with_alpha(theme.accent, 0.10))))
                     .cursor_pointer()
-                    .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.hover(i, cx)))
                     .on_click(cx.listener(move |this, _, _, cx| this.click(i, cx)))
                     .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, _, cx| this.close_card(i, cx)))
                     .child(picture_box)
@@ -479,18 +459,5 @@ impl Render for SwitcherView {
             );
         }
         root.into_any_element()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::pointer_still;
-
-    #[test]
-    fn a_card_under_a_pointer_that_never_moved_is_not_chosen_by_hovering() {
-        assert!(pointer_still(Some((800, 500)), Some((800, 500))), "the window appeared under a still pointer");
-        assert!(!pointer_still(Some((800, 500)), Some((801, 500))), "a real move");
-        assert!(!pointer_still(None, Some((800, 500))), "unknown at the start: hovering works as before");
-        assert!(!pointer_still(Some((800, 500)), None));
     }
 }

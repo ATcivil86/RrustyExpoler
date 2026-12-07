@@ -114,6 +114,22 @@ impl Part {
     }
 }
 
+/// A dock the guard started as the Windows shell IS the shell (the desktop, Start, the tray, the keys): it runs with the Dock's switch
+/// on whatever the file says. Issue 1085: with `dock_enabled = false` the shell's host ran with its parts off, and turning the switch
+/// off stopped the host, which the guard started again at once. Applied to this process's copy of the settings where it reads them.
+pub fn hold_on_as_shell(s: &mut Settings) {
+    hold_on(std::env::var_os(rf_win::shellhost::ready::VAR).is_some(), s);
+}
+
+/// [`hold_on_as_shell`], told whether this process is the shell. Its own desktop too: there is no Explorer desktop under the shell, and
+/// "use Windows' own desktop" (`shell_desktop_cover` off) left the screen black (issue 812).
+fn hold_on(as_shell: bool, s: &mut Settings) {
+    if as_shell {
+        s.dock_enabled = true;
+        s.shell_desktop_cover = true;
+    }
+}
+
 /// Whether the part runs with these settings: the one switch is on and the part is not held off by its own value.
 pub fn runs(s: &Settings, part: Part) -> bool {
     s.dock_enabled && part.own_value(s)
@@ -250,6 +266,17 @@ pub fn failure_lines(failures: &[(Part, Why)]) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::dock_page::while_turkish;
+
+    /// Issue 812: as the shell there is no Explorer desktop, so "use Windows' own desktop" left a black screen: the shell runs with
+    /// its own desktop, and the Dock's switch on, whatever the file says. Outside the shell nothing changes.
+    #[test]
+    fn as_the_shell_the_dock_and_its_desktop_run_whatever_the_file_says() {
+        let mut s = Settings { dock_enabled: false, shell_desktop_cover: false, ..Default::default() };
+        hold_on(false, &mut s);
+        assert!(!s.dock_enabled && !s.shell_desktop_cover);
+        hold_on(true, &mut s);
+        assert!(s.dock_enabled && s.shell_desktop_cover);
+    }
 
     fn on() -> Settings {
         Settings { dock_enabled: true, ..Default::default() }

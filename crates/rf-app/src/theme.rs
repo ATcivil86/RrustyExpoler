@@ -321,7 +321,16 @@ pub fn popup_fill(p: &Palette) -> Option<Hsla> {
     if black_popups() {
         return Some(p.window_bg);
     }
-    (!crate::settings::materials_available()).then(|| if p.dark { hex(0x2C2C2C) } else { hex(0xF9F9F9) })
+    if !crate::settings::materials_available() {
+        return Some(if p.dark { hex(0x2C2C2C) } else { hex(0xF9F9F9) });
+    }
+    // Light: Windows' own light menus put a dense near-white layer over their Acrylic (luminosity ~0.85). The bare system Acrylic is
+    // thin in light, so a menu over dark windows or a dark wallpaper came out grey and darker than the app (user, 2026-12-03).
+    (!p.dark).then(|| {
+        let mut c = hex(0xF9F9F9);
+        c.a = 0.8;
+        c
+    })
 }
 
 /// The alpha of `window_bg` and `content_bg` over a window that shows glass, for the surface value (0..=100) of the HyperGlass
@@ -360,8 +369,10 @@ pub fn kind_color(cat: crate::icons::Category, dark: bool) -> Hsla {
         Document => 0x0A84FF,
         Spreadsheet => 0x30D158,
         Pdf => 0xFF453A,
-        Executable => 0x8E8E93,
-        Text => 0x8E8E93,
+        // (discussion 1218: in System32 every row was the same grey; a program and a text file get a colour of their own, and only
+        // what has no kind stays grey. Indigo is a hue no other kind uses; the slate blue of text stays calm, as text files are many)
+        Executable => 0x5E5CE6,
+        Text => 0x7D8FB3,
         Other => 0x8E8E93,
     };
     let mut h = hex(c);
