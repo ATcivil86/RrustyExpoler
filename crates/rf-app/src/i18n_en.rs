@@ -2088,6 +2088,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Açıkken rustyfiles klavyeyi sistem genelinde bir kancayla dinler ve yalnızca Alt+Tab'a (ve açıkken Sekme, oklar, Enter, Esc, Alt'ı bırakmaya) bakar; başka hiçbir tuşu saklamaz, kaydetmez ya da başka yere göndermez. Alt bırakılırken öndeki programın menü çubuğu etkinleşmesin diye tek bir görünmez, hiçbir şey yapmayan tuş gönderir. rustyfiles durursa ya da takılırsa Windows'un kendi Alt+Tab'ı geri gelir.", "While on, rustyfiles listens to the keyboard with a system-wide hook and looks only at Alt+Tab (and, while the switcher is open, Tab, the arrows, Enter, Esc and letting go of Alt); it does not store, record or forward any other key. To keep the menu bar of the program in front from activating when Alt is released it sends one invisible key that does nothing. If rustyfiles stops or stalls, Windows' own Alt+Tab comes back."),
     ("Uygulamayı başlat", "Start the app"),
     ("Dock'a sabitle", "Pin to the dock"),
+    ("Alt+Tab'da fare kartı seçsin", "Alt+Tab: the mouse chooses a card"),
+    ("Alt+Tab açıkken fareyle üzerine gelinen kart seçilir ve Alt bırakılınca o pencereye geçilir. Kapalıyken fare kartı yalnızca aydınlatır, seçim tuşlarda kalır.", "While Alt+Tab is open, the card under the pointer is selected and letting go of Alt goes to that window. Off, the mouse only lights a card and the selection stays with the keys."),
     ("Dock'tan kaldır", "Remove from the dock"),
     ("Pencereyi kapat", "Close window"),
     ("Tüm pencereleri kapat", "Close all windows"),

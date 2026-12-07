@@ -1416,6 +1416,10 @@ pub struct Settings {
     pub dock_hide_places: bool,
     /// A line between the pinned apps and the running ones that are not pinned (off; the same request).
     pub dock_running_divider: bool,
+    /// In our Alt+Tab switcher the card under the pointer becomes the selection, and letting go of Alt goes to it (off: the pointer
+    /// only lights a card, the keys keep the selection). Both ways were asked for on Discord: a hand resting on the mouse took the
+    /// selection from the keys (2026-12-04, 2026-12-06), and pointing at a card was how others chose (2026-12-07).
+    pub dock_switcher_hover_selects: bool,
     /// The badges programs put on their taskbar buttons (a chat's unread count) are shown on their icons in the dock (off; issue 705).
     /// They come through the tray host (`rf_win::dock::badges`), so only while it runs.
     pub dock_app_badges: bool,
@@ -1843,6 +1847,7 @@ impl Default for Settings {
             dock_pins_left: false,
             dock_hide_places: false,
             dock_running_divider: false,
+            dock_switcher_hover_selects: false,
             dock_app_badges: false,
             dock_lively: false,
             dock_lock_icons: false,
