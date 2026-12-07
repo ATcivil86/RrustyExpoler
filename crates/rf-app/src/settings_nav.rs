@@ -236,6 +236,8 @@ pub fn place_from_arg(name: &str) -> Place {
         "advanced" => Place::cat(Cat::Advanced),
         "addons" => Place::sub(Sub::Addons),
         "about" => Place::sub(Sub::About),
+        // (DirectLook's own "Settings": its page, as before the categories)
+        "directlook" => Place::sub(Sub::LookWindow),
         // a category's own name: its list of cards; anything else is DirectLook's, what the argument was first made for
         other => CATS.iter().find(|c| arg_of_cat(c.0) == other).map_or(Place::sub(Sub::LookWindow), |c| Place::cat(c.0)),
     }
@@ -360,6 +362,8 @@ mod tests {
         // a category's own name opens it (its list of cards)
         assert_eq!(place_from_arg("files"), Place::cat(Cat::Files));
         assert_eq!(place_from_arg("shell"), Place::cat(Cat::Shell));
+        // DirectLook's own "Settings" (its tray menu) opens its page, as it always did (review)
+        assert_eq!(place_from_arg("directlook"), Place::sub(Sub::LookWindow));
         // a sub-page of the old page's category holds what the old page had
         for page in [Page::General, Page::Appearance, Page::Advanced] {
             let old = from_old(page);

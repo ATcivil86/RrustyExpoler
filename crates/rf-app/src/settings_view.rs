@@ -85,6 +85,8 @@ fn experimental_pill(p: &Palette) -> Div {
 struct Ui {
     /// Where Settings stands: a category, and a sub-page in it or its list of cards (`settings_nav`).
     at: Place,
+    /// The search box's text at the last paint (Back needs to know whether the results are on screen).
+    query_now: String,
     /// The query a search result was picked for: its page is shown with the query kept in the box (D1268); Back, or a change of
     /// the query, shows the results again.
     result_for: Option<String>,
@@ -113,7 +115,7 @@ pub(crate) fn nav_is_strip(pane_w: f32) -> bool {
 
 fn ui(cx: &mut App) -> &mut Ui {
     if !cx.has_global::<Ui>() {
-        cx.set_global(Ui { at: Place::sub(Sub::GeneralLanguage), result_for: None, open: HashSet::new(), search: None, hg_focus: Vec::new(), pane_w: 0.0 });
+        cx.set_global(Ui { at: Place::sub(Sub::GeneralLanguage), query_now: String::new(), result_for: None, open: HashSet::new(), search: None, hg_focus: Vec::new(), pane_w: 0.0 });
     }
     cx.global_mut::<Ui>()
 }
@@ -204,7 +206,9 @@ fn desc_view(p: &Palette, title: &str, desc: SharedString) -> AnyElement {
         .items_end()
         .gap_1()
         .cursor_pointer()
-        .on_click(move |_, window, _| {
+        .on_click(move |_, window, cx| {
+            // (the row around it may have a click of its own, an expander's header: this one is the description's: review)
+            cx.stop_propagation();
             DESC_OPEN.with(|o| {
                 let mut o = o.borrow_mut();
                 if !o.remove(&key) {
@@ -462,10 +466,37 @@ fn shows_page(query: &str, result_for: Option<&str>) -> bool {
     query.is_empty() || result_for == Some(query)
 }
 
+/// What Back does in Settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BackStep {
+    /// From a page opened from the search back to its results.
+    Results,
+    /// One level up (a sub-page to its category's cards).
+    To(Place),
+    /// Out of Settings: the tab's own Back (the results themselves are on screen, or Settings is at its top).
+    Leave,
+}
+
+fn back_step(query: &str, result_for: Option<&str>, at: Place) -> BackStep {
+    if !query.is_empty() {
+        // a picked result's page, or the results (going up a level behind them would be a Back nobody sees: review)
+        return if result_for == Some(query) { BackStep::Results } else { BackStep::Leave };
+    }
+    nav::up(at).map_or(BackStep::Leave, BackStep::To)
+}
+
+/// The picked result's query, while it still stands: a box cleared since ends it (else typing the same word again showed the old
+/// page instead of the results: review).
+fn result_for_now(query: &str, result_for: Option<&str>) -> Option<String> {
+    if query.is_empty() { None } else { result_for.map(str::to_string) }
+}
+
 /// Back in Settings (the tab's Back, Alt+Left, the mouse's back button): from a page opened from the search back to its results;
-/// else one level up, from a sub-page to its category's cards. False at the top: the tab's own Back goes on.
+/// else one level up, from a sub-page to its category's cards. False when the tab's own Back is to go on.
 pub fn go_up(cx: &mut App) -> bool {
-    if ui(cx).result_for.take().is_some() {
+    let step = { let u = ui(cx); back_step(&u.query_now, u.result_for.as_deref(), u.at) };
+    if step == BackStep::Results {
+        ui(cx).result_for = None;
         // (the results from their top, not where the page was scrolled to)
         PAGE_SCROLL.with(|s| {
             if let Some(scroll) = s.borrow().as_ref() {
@@ -474,12 +505,12 @@ pub fn go_up(cx: &mut App) -> bool {
         });
         return true;
     }
-    match nav::up(ui(cx).at) {
-        Some(place) => {
+    match step {
+        BackStep::To(place) => {
             open_place(place, cx);
             true
         }
-        None => false,
+        _ => false,
     }
 }
 
@@ -1081,6 +1112,11 @@ pub fn render(p: &Palette, window: &mut Window, cx: &mut App, lens_owner: bool, 
         );
     }
     // (Ferry's page on screen shows this PC to everyone while it is: `ferry::page_seen`)
+    {
+        let u = ui(cx);
+        u.result_for = result_for_now(&query, u.result_for.as_deref());
+        u.query_now = query.clone();
+    }
     let page_shown = shows_page(&query, ui(cx).result_for.as_deref());
     if page_shown && page == Some(Page::Ferry) {
         crate::ferry::page_seen(window.window_handle(), cx);
@@ -4324,7 +4360,6 @@ fn look(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         ));
     }
     let _ = cx;
-    part_at(v.len(), Sub::LookContent);
     v.extend([
         section(p, t!("Pencere")),
         card(
@@ -4359,6 +4394,9 @@ fn look(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         card(p, L::Zap, t!("Geçiş animasyonu"), None, lsw("look-transition", p, l.look_transition, |s, v| s.look_transition = v)),
         card(p, L::RefreshCw, t!("Yeniden yükle düğmesi"), None, lsw("look-reload", p, l.look_show_reload, |s, v| s.look_show_reload = v)),
         card(p, L::FolderSync, t!("Dosya değişince yeniden yükle"), None, lsw("look-autoreload", p, l.look_auto_reload, |s, v| s.look_auto_reload = v)),
+    ]);
+    part_at(v.len(), Sub::LookContent);
+    v.extend([
         section(p, t!("İçerik")),
         card(
             p,
@@ -6057,6 +6095,22 @@ mod placement_tests {
         assert!(!shows_page("arşivler", Some("arşiv")), "the query changed since: the results again");
     }
 
+    /// Back in Settings (review findings): from a picked result to the results; with the results themselves on screen, out of
+    /// Settings (the tab's own Back), not up a level nobody sees; else up a level.
+    #[test]
+    fn back_goes_to_the_results_then_out_of_them_and_otherwise_up() {
+        use super::{BackStep, back_step};
+        use crate::settings_nav::{Cat, Place, Sub};
+        let sub = Place::sub(Sub::FilesCopy);
+        assert_eq!(back_step("kopya", Some("kopya"), sub), BackStep::Results);
+        assert_eq!(back_step("kopya", None, sub), BackStep::Leave, "the results are on screen");
+        assert_eq!(back_step("", None, sub), BackStep::To(Place::cat(Cat::Files)));
+        assert_eq!(back_step("", None, Place::cat(Cat::Files)), BackStep::Leave);
+        // a box cleared since a result was picked: that pick is over
+        assert_eq!(super::result_for_now("", Some("kopya")), None);
+        assert_eq!(super::result_for_now("kopya", Some("kopya")).as_deref(), Some("kopya"));
+    }
+
     /// The subs named in a function's marks (`part_at`, `note_as`), from its source.
     fn marked_subs(src: &str, func: &str) -> Vec<String> {
         let start = src.find(&format!("fn {func}(")).unwrap_or_else(|| panic!("fn {func}"));
@@ -6157,5 +6211,9 @@ mod placement_tests {
         assert_eq!(on("advanced", "Kopyaları doğrula").as_deref(), Some("FilesCopy"));
         assert_eq!(on("advanced", "Günlük dosyası").as_deref(), Some("Diagnostics"));
         assert_eq!(on("advanced", "Ayarları dışa aktar").as_deref(), Some("GeneralBackup"));
+        // (review: DirectLook's window settings had landed on İçerik)
+        assert_eq!(on("look", "Her zaman üstte"), None, "a window setting stays on DirectLook › Pencere");
+        assert_eq!(on("look", "Videoları döngüde oynat").as_deref(), Some("LookContent"));
+        assert_eq!(on("look", "Önizlenecek uzantılar").as_deref(), Some("LookTypes"));
     }
 }
