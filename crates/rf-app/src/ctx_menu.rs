@@ -482,9 +482,17 @@ impl FolderView {
                 cx.emit(FolderEvent::OpenInNewTab(Location::DiskUsage(d.clone())))
             })));
         }
-        if single_dir && mp.pin {
-            let d = target_dir.clone();
-            v.push(Item::action(t!("Kenar çubuğuna sabitle"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
+        match pin_kind(items, single_dir).filter(|_| mp.pin) {
+            Some(false) => {
+                let d = target_dir.clone();
+                v.push(Item::action(t!("Kenar çubuğuna sabitle"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
+            }
+            // a shortcut: the folder it points at, read when pressed (issue 1325)
+            Some(true) => {
+                let link = items[0].clone();
+                v.push(Item::action(t!("Kenar çubuğuna sabitle"), icon(L::Pin), act(me, move |v, _, cx| v.pin_shortcut(link.clone(), cx))));
+            }
+            None => {}
         }
         // a folder of the user's own in the sidebar's Drives section (issue 408)
         if full && single_dir && crate::archive_view::split(&target_dir).is_none() && target_dir.parent().is_some() {
@@ -1873,6 +1881,16 @@ fn plain_title(s: &str) -> String {
     strip_bracket_key(&s.replace('&', "")).trim().trim_end_matches("...").trim_end_matches('…').trim().to_lowercase()
 }
 
+/// Whether "Pin to sidebar" is offered for `items`, and how: `Some(false)` for one folder, `Some(true)` for one `.lnk` shortcut (its
+/// folder is read when the row is pressed: issue 1325, a desktop shortcut to a folder could not be pinned), else `None`. Pure.
+fn pin_kind(items: &[PathBuf], single_dir: bool) -> Option<bool> {
+    match items {
+        [_] if single_dir => Some(false),
+        [p] if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) => Some(true),
+        _ => None,
+    }
+}
+
 /// A title without a one-letter access key in brackets at its end ("Bandizip (B)" -> "Bandizip"), with the `&` already gone. Pure.
 fn strip_bracket_key(title: &str) -> &str {
     let t = title.trim_end();
@@ -2493,5 +2511,23 @@ mod pair_tests {
         assert!(!super::pair_fits("Obróć w lewo", "Obróć w prawo"), "Polish goes on two rows");
         assert!(!super::pair_fits("Rotate left", "Rotate right"), "a 12-character name too");
         assert!(!super::pair_fits("左に回転させる操作です", "右"), "wide characters count double");
+    }
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::pin_kind;
+    use std::path::PathBuf;
+
+    /// Issue 1325: a shortcut on the desktop to a folder could not be pinned to the sidebar (the row was only there for folders). A
+    /// single `.lnk` gets the row too; its folder is read when it is pressed (off the UI thread).
+    #[test]
+    fn a_folder_or_a_single_shortcut_can_be_pinned() {
+        let p = |s: &str| vec![PathBuf::from(s)];
+        assert_eq!(pin_kind(&p(r"C:\Users\me\Music"), true), Some(false));
+        assert_eq!(pin_kind(&p(r"C:\Users\me\Desktop\Projects.lnk"), false), Some(true));
+        assert_eq!(pin_kind(&p(r"C:\Users\me\Desktop\Projects.LNK"), false), Some(true));
+        assert_eq!(pin_kind(&p(r"C:\Users\me\Desktop\notes.txt"), false), None);
+        assert_eq!(pin_kind(&[PathBuf::from("a.lnk"), PathBuf::from("b.lnk")], false), None);
     }
 }

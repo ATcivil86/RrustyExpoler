@@ -1562,6 +1562,22 @@ impl FolderView {
         self.refresh_places(cx);
     }
 
+    /// "Pin to sidebar" on a `.lnk` shortcut: the folder it points at is pinned, read off the UI thread (issue 1325). A shortcut to
+    /// anything else pins nothing.
+    pub fn pin_shortcut(&mut self, link: PathBuf, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let l = link.clone();
+            let folder = cx.background_executor().spawn(async move { crate::folder_view::shortcut_folder(&l) }).await;
+            match folder {
+                Some(dir) => {
+                    let _ = this.update(cx, |this, cx| this.pin(dir, cx));
+                }
+                None => log::info!("pin: {} does not point at a folder", link.display()),
+            }
+        })
+        .detach();
+    }
+
     /// Our Properties window for the selection (or the current folder when nothing is selected).
     pub fn properties(&self, cx: &mut App) {
         let mut paths = self.selection_paths();
