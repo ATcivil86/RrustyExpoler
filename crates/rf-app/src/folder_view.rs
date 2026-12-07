@@ -334,6 +334,21 @@ fn name_initial(c: char, turkish: bool) -> String {
     }
 }
 
+/// A file's size group: the ranks Explorer's "Group by › Size" has. Its limits are inclusive
+/// upwards (1 MB, 128 MB and 1 GB exactly stay in the group below) and 4 GB has a group of its
+/// own (issue 1372).
+fn size_group(size: u64) -> (u32, &'static str) {
+    match size {
+        0 => (1, "Boş"),
+        s if s < 16 * 1024 => (2, "Çok küçük (< 16 KB)"),
+        s if s <= 1024 * 1024 => (3, "Küçük (≤ 1 MB)"),
+        s if s <= 128 * 1024 * 1024 => (4, "Orta (≤ 128 MB)"),
+        s if s <= 1024 * 1024 * 1024 => (5, "Büyük (≤ 1 GB)"),
+        s if s <= 4 * 1024 * 1024 * 1024 => (6, "Çok büyük (≤ 4 GB)"),
+        _ => (7, "Devasa (> 4 GB)"),
+    }
+}
+
 fn group_key(g: GroupBy, e: &Entry, now: chrono::DateTime<chrono::Local>) -> (u32, String) {
     match g {
         GroupBy::None | GroupBy::Tag | GroupBy::Folder | GroupBy::Property => (0, String::new()),
@@ -347,14 +362,8 @@ fn group_key(g: GroupBy, e: &Entry, now: chrono::DateTime<chrono::Local>) -> (u3
             if e.is_dir() {
                 return (0, "Klasörler".into());
             }
-            match e.size {
-                0 => (1, "Boş".into()),
-                s if s < 16 * 1024 => (2, "Çok küçük (< 16 KB)".into()),
-                s if s < 1024 * 1024 => (3, "Küçük (< 1 MB)".into()),
-                s if s < 128 * 1024 * 1024 => (4, "Orta (< 128 MB)".into()),
-                s if s < 1024 * 1024 * 1024 => (5, "Büyük (< 1 GB)".into()),
-                _ => (6, "Çok büyük (≥ 1 GB)".into()),
-            }
+            let (rank, label) = size_group(e.size);
+            (rank, label.into())
         }
         GroupBy::Name => {
             let c = e.name.chars().next().unwrap_or('#');
@@ -542,6 +551,31 @@ mod name_group_tests {
 }
 
 #[cfg(test)]
+mod size_group_tests {
+    use super::size_group;
+
+    /// Issue 1372: Explorer keeps 1 MB, 128 MB and 1 GB exactly in the group below, and has a
+    /// "Gigantic (> 4 GB)" group after "Huge"; 16 KB exactly is already "Small" in both.
+    #[test]
+    fn the_exact_limits_stay_in_the_group_below() {
+        const KB: u64 = 1024;
+        const MB: u64 = 1024 * KB;
+        const GB: u64 = 1024 * MB;
+        assert_eq!(size_group(0).0, 1);
+        assert_eq!(size_group(16 * KB - 1).0, 2);
+        assert_eq!(size_group(16 * KB).0, 3);
+        assert_eq!(size_group(MB).0, 3);
+        assert_eq!(size_group(MB + 1).0, 4);
+        assert_eq!(size_group(128 * MB).0, 4);
+        assert_eq!(size_group(128 * MB + 1).0, 5);
+        assert_eq!(size_group(GB).0, 5);
+        assert_eq!(size_group(GB + 1).0, 6);
+        assert_eq!(size_group(4 * GB).0, 6);
+        assert_eq!(size_group(4 * GB + 1).0, 7);
+    }
+}
+
+#[cfg(test)]
 mod col_order_tests {
     use super::{ColKey, col_moved, col_order};
 
@@ -624,7 +658,16 @@ fn view_from_sorted(entries: &[Entry], sorted: Arc<Vec<u32>>, filter: &Filter, s
             })
             .collect();
         // stable: keeps the sort order inside each group
-        v.sort_by(|a, b| keys[a].cmp(&keys[b]));
+        if group == GroupBy::Name {
+            // The headers follow the language's order (issue 1372): "É" sits by "E" and "Ñ" after
+            // "N", where the key's String would put every accented initial after "Z".
+            v.sort_by(|a, b| {
+                let (ka, kb) = (&keys[a], &keys[b]);
+                ka.0.cmp(&kb.0).then_with(|| rf_win::collate::compare_strs(&ka.1, &kb.1))
+            });
+        } else {
+            v.sort_by(|a, b| keys[a].cmp(&keys[b]));
+        }
         let mut current: Option<&(u32, String)> = None;
         let mut header_ix = 0;
         row_of_vi = Vec::with_capacity(v.len());
