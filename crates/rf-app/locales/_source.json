@@ -15143,12 +15143,6 @@
   "en": "Drives to index"
  },
  {
-  "id": "e0782fe3",
-  "key": "Ağ sürücüleri (SMB paylaşımları) buradan seçilirse dizine alınır: değişiklikler izlenir ve dizin arada bir yeniden taranır. Hiçbir sürücü seçilmemişse yerel diskler otomatik dizine alınır.",
-  "tr": "Ağ sürücüleri (SMB paylaşımları) buradan seçilirse dizine alınır: değişiklikler izlenir ve dizin arada bir yeniden taranır. Hiçbir sürücü seçilmemişse yerel diskler otomatik dizine alınır.",
-  "en": "Network drives (SMB shares) are indexed when picked here: changes are watched and the index is walked again now and then. With no drive picked, local drives are indexed automatically."
- },
- {
   "id": "c37c3a51",
   "key": "Her yerde ara",
   "tr": "Her yerde ara",
@@ -17235,5 +17229,227 @@
   "key": "Yeni sekme  (Ctrl+T) · sağ tık: tüm sekmeler",
   "tr": "Yeni sekme  (Ctrl+T) · sağ tık: tüm sekmeler",
   "en": "New tab  (Ctrl+T) · right-click: all tabs"
+ },
+ {
+  "id": "af10a426",
+  "key": "Tırnak içinde kopyala",
+  "tr": "Tırnak içinde kopyala",
+  "en": "Copy in quotation marks"
+ },
+ {
+  "id": "8df1dab5",
+  "key": "Küçük (≤ 1 MB)",
+  "tr": "Küçük (≤ 1 MB)",
+  "en": "Small (≤ 1 MB)"
+ },
+ {
+  "id": "2ea3e5f9",
+  "key": "Orta (≤ 128 MB)",
+  "tr": "Orta (≤ 128 MB)",
+  "en": "Medium (≤ 128 MB)"
+ },
+ {
+  "id": "137f1835",
+  "key": "Büyük (≤ 1 GB)",
+  "tr": "Büyük (≤ 1 GB)",
+  "en": "Large (≤ 1 GB)"
+ },
+ {
+  "id": "95d726a4",
+  "key": "Çok büyük (≤ 4 GB)",
+  "tr": "Çok büyük (≤ 4 GB)",
+  "en": "Huge (≤ 4 GB)"
+ },
+ {
+  "id": "787bb827",
+  "key": "Devasa (> 4 GB)",
+  "tr": "Devasa (> 4 GB)",
+  "en": "Gigantic (> 4 GB)"
+ },
+ {
+  "id": "d216ebe9",
+  "key": "Toplam süre",
+  "tr": "Toplam süre",
+  "en": "Total duration"
+ },
+ {
+  "id": "46aa1ff3",
+  "key": "Programların komutları",
+  "tr": "Programların komutları",
+  "en": "Programs' commands"
+ },
+ {
+  "id": "d6fec7d6",
+  "key": "Windows 11'in yeni menüsündekiler, klasik menüdekiler ya da ikisi birden. Klasik menünün tamamı Shift+sağ tıkla açılmaya devam eder.",
+  "tr": "Windows 11'in yeni menüsündekiler, klasik menüdekiler ya da ikisi birden. Klasik menünün tamamı Shift+sağ tıkla açılmaya devam eder.",
+  "en": "Those of Windows 11's new menu, those of the classic one, or both. The whole classic menu still opens with Shift+right-click."
+ },
+ {
+  "id": "6f715488",
+  "key": "İkisi de",
+  "tr": "İkisi de",
+  "en": "Both"
+ },
+ {
+  "id": "6f797008",
+  "key": "Yalnızca yeni menü",
+  "tr": "Yalnızca yeni menü",
+  "en": "Only the new menu"
+ },
+ {
+  "id": "549937d0",
+  "key": "Yalnızca klasik menü",
+  "tr": "Yalnızca klasik menü",
+  "en": "Only the classic menu"
+ },
+ {
+  "id": "83a6ce1e",
+  "key": "Gizlenen komutlar",
+  "tr": "Gizlenen komutlar",
+  "en": "Hidden commands"
+ },
+ {
+  "id": "fa2a11b7",
+  "key": "Bir komuta tıklayınca sağ tık menüsünde gösterilmez; yeniden tıklayınca yine gösterilir. Burada rustyfiles açıldığından beri menülerde görülen komutlar ve gizlenenler var.",
+  "tr": "Bir komuta tıklayınca sağ tık menüsünde gösterilmez; yeniden tıklayınca yine gösterilir. Burada rustyfiles açıldığından beri menülerde görülen komutlar ve gizlenenler var.",
+  "en": "Click a command to leave it out of the right-click menu, and again to show it. Listed: the commands seen in menus since rustyfiles started, and the hidden ones."
+ },
+ {
+  "id": "1510c24a",
+  "key": "Henüz bir menü açılmadı",
+  "tr": "Henüz bir menü açılmadı",
+  "en": "No menu has been opened yet"
+ },
+ {
+  "id": "bdb70359",
+  "key": "Windows 11'in yeni menüsünden",
+  "tr": "Windows 11'in yeni menüsünden",
+  "en": "From Windows 11's new menu"
+ },
+ {
+  "id": "510f9b40",
+  "key": "Klasik menüden",
+  "tr": "Klasik menüden",
+  "en": "From the classic menu"
+ },
+ {
+  "id": "b561918a",
+  "key": "Ağ sürücüleri (SMB paylaşımları) buradan seçilirse dizine alınır: değişiklikler izlenir ve dizin arada bir yeniden taranır. Bulut klasörleri (OneDrive ve benzeri) de buradan seçilir. Hiçbir sürücü seçilmemişse yerel diskler otomatik dizine alınır.",
+  "tr": "Ağ sürücüleri (SMB paylaşımları) buradan seçilirse dizine alınır: değişiklikler izlenir ve dizin arada bir yeniden taranır. Bulut klasörleri (OneDrive ve benzeri) de buradan seçilir. Hiçbir sürücü seçilmemişse yerel diskler otomatik dizine alınır.",
+  "en": "Network drives (SMB shares) are indexed when picked here: changes are watched and the index is walked again now and then. Cloud folders (OneDrive and the like) are picked here too. With no drive picked, local drives are indexed automatically."
+ },
+ {
+  "id": "ecf46472",
+  "key": "Daha fazla yer imi",
+  "tr": "Daha fazla yer imi",
+  "en": "More bookmarks"
+ },
+ {
+  "id": "8e7e5e09",
+  "key": "Durum çubuğunda toplam medya süresi",
+  "tr": "Durum çubuğunda toplam medya süresi",
+  "en": "Total media duration in the status bar"
+ },
+ {
+  "id": "7ab2d8ec",
+  "key": "Video veya ses dosyaları seçildiğinde durum çubuğunda toplam süreyi gösterir",
+  "tr": "Video veya ses dosyaları seçildiğinde durum çubuğunda toplam süreyi gösterir",
+  "en": "Shows the combined duration in the status bar when video or audio files are selected"
+ },
+ {
+  "id": "813350b7",
+  "key": "Kullanıcı klasörleri",
+  "tr": "Kullanıcı klasörleri",
+  "en": "User folders"
+ },
+ {
+  "id": "a2134cbb",
+  "key": "Masaüstü, İndirilenler, Belgeler, Resimler, Müzik ve Videolar sabitlenenlerden ayrı, kendi bölümlerinde",
+  "tr": "Masaüstü, İndirilenler, Belgeler, Resimler, Müzik ve Videolar sabitlenenlerden ayrı, kendi bölümlerinde",
+  "en": "Desktop, Downloads, Documents, Pictures, Music and Videos in a section of their own, apart from the pinned folders"
+ },
+ {
+  "id": "3b972af0",
+  "key": "Bu klasörü süzer ve ok tuşlarıyla gezinir",
+  "tr": "Bu klasörü süzer ve ok tuşlarıyla gezinir",
+  "en": "Filters with direct navigation"
+ },
+ {
+  "id": "6884cb15",
+  "key": "Varsayılan profil",
+  "tr": "Varsayılan profil",
+  "en": "Default profile"
+ },
+ {
+  "id": "615d3368",
+  "key": "Jupyter defteri okunamadı",
+  "tr": "Jupyter defteri okunamadı",
+  "en": "Couldn't read the Jupyter notebook"
+ },
+ {
+  "id": "d821cbd2",
+  "key": "Büyütülmüş pencerede dock arka planı",
+  "tr": "Büyütülmüş pencerede dock arka planı",
+  "en": "Dock backdrop when maximized"
+ },
+ {
+  "id": "be34bd15",
+  "key": "Pencereler dock'un altına girmediğinde büyütülmüş bir pencere varken dock adalarının arkasına tam genişlikte bir şerit koyar.",
+  "tr": "Pencereler dock'un altına girmediğinde büyütülmüş bir pencere varken dock adalarının arkasına tam genişlikte bir şerit koyar.",
+  "en": "Places a full-width blurred, solid, or merged glass bar behind the dock when space is reserved and a window is maximized."
+ },
+ {
+  "id": "1ffe7c0b",
+  "key": "Birleşik cam çubuk",
+  "tr": "Birleşik cam çubuk",
+  "en": "Merged glass bar"
+ },
+ {
+  "id": "3b7db618",
+  "key": "Her zaman tek çubuk",
+  "tr": "Her zaman tek çubuk",
+  "en": "Always one bar"
+ },
+ {
+  "id": "8bb727d9",
+  "key": "Bir arka plan biçimi seçiliyken büyütülmüş pencere olmasa bile dock'un arkasında tam genişlikte çubuk hep kalır (tam ekranda ve otomatik gizlenince yine gizlenir).",
+  "tr": "Bir arka plan biçimi seçiliyken büyütülmüş pencere olmasa bile dock'un arkasında tam genişlikte çubuk hep kalır (tam ekranda ve otomatik gizlenince yine gizlenir).",
+  "en": "When a backdrop style is chosen, keeps the full-width bar behind the dock even without a maximized window (still hides in full screen and when auto-hidden)."
+ },
+ {
+  "id": "2866f2b3",
+  "key": "Bulanık (Acrylic)",
+  "tr": "Bulanık (Acrylic)",
+  "en": "Blur (Acrylic)"
+ },
+ {
+  "id": "ae9eeb18",
+  "key": "Düz şerit",
+  "tr": "Düz şerit",
+  "en": "Solid bar"
+ },
+ {
+  "id": "4956a443",
+  "key": "{n}. ekrana taşı",
+  "tr": "{n}. ekrana taşı",
+  "en": "Move to Display {n}"
+ },
+ {
+  "id": "f4b2c564",
+  "key": "Ana ekran",
+  "tr": "Ana ekran",
+  "en": "Primary"
+ },
+ {
+  "id": "a0d0967f",
+  "key": "Önizlemede orta tıkla pencereyi kapat",
+  "tr": "Önizlemede orta tıkla pencereyi kapat",
+  "en": "Middle click closes a window in the preview"
+ },
+ {
+  "id": "7adfc4fa",
+  "key": "Pencere önizlemesinde bir pencerenin üzerine farenin orta tuşuyla (tekerlek) tıklamak, Windows görev çubuğundaki gibi o pencereyi kapatmasını ister.",
+  "tr": "Pencere önizlemesinde bir pencerenin üzerine farenin orta tuşuyla (tekerlek) tıklamak, Windows görev çubuğundaki gibi o pencereyi kapatmasını ister.",
+  "en": "A middle click (the wheel) on a window in the preview asks that window to close, as on the Windows taskbar."
  }
 ]
