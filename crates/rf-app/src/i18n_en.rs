@@ -74,6 +74,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Yalnızca kenar çubuğundaki yazıların boyutu; pencerenin geri kalanı değişmez", "The size of the sidebar's text only; the rest of the window stays as it is"),
     ("Pencereyle aynı", "Same as the window"),
     ("Sıkışık kenar çubuğu", "Compact sidebar"),
+    ("Extra compact", "Extra compact"),
     ("Sekmeler", "Tabs"),
     ("Araç çubuğu", "Toolbar"),
     ("Dosya listesi", "File list"),

@@ -2601,13 +2601,14 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             L::Rows3,
             t!("Kenar çubuğu satırları"),
             Some(t!("Satırlar inceldikçe kaydırmadan daha çok yer görünür")),
-            // (two switches as one choice: normal, medium, compact; discussion 879)
+            // Keep the density flags mutually exclusive when choosing a row size.
             dropdown(
                 "sidebar-compact",
                 p,
-                if s.sidebar_compact { 2u8 } else if s.sidebar_medium { 1 } else { 0 },
-                vec![(0u8, t!("Normal").to_string()), (1, t!("Orta yoğunlukta").to_string()), (2, t!("Sıkışık").to_string())],
+                if s.sidebar_extra_compact { 3u8 } else if s.sidebar_compact { 2 } else if s.sidebar_medium { 1 } else { 0 },
+                vec![(0u8, t!("Normal").to_string()), (1, t!("Orta yoğunlukta").to_string()), (2, t!("Sıkışık").to_string()), (3, t!("Extra compact").to_string())],
                 |s, v| {
+                    s.sidebar_extra_compact = v == 3;
                     s.sidebar_compact = v == 2;
                     s.sidebar_medium = v == 1;
                 },
