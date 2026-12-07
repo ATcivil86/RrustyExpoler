@@ -1748,7 +1748,16 @@ fn with_packaged(packaged: Vec<Packaged>, rest: Pending, prefer_classic: bool) -
     } else {
         inherit_twin_mnemonics(&mut items, &classic);
     }
-    let (keep_new, keep_classic) = twins(&items.iter().map(item_title).collect::<Vec<_>>(), &classic.iter().map(item_title).collect::<Vec<_>>(), prefer_classic);
+    let classic_titles: Vec<Option<String>> = classic.iter().map(item_title).collect();
+    let (mut keep_new, mut keep_classic) = twins(&items.iter().map(item_title).collect::<Vec<_>>(), &classic_titles, prefer_classic);
+    let children: Vec<Vec<Option<String>>> = items
+        .iter()
+        .map(|it| match it {
+            Item::Sub { items: crate::fluent_menu::Sub::Items(list), .. } => list.iter().map(item_title).collect(),
+            _ => Vec::new(),
+        })
+        .collect();
+    group_twins(&children, &classic_titles, prefer_classic, &mut keep_new, &mut keep_classic);
     let mut k = keep_new.into_iter();
     items.retain(|_| k.next().unwrap_or(true));
     let mut k = keep_classic.into_iter();
@@ -1827,12 +1836,41 @@ fn item_title(it: &Item) -> Option<String> {
 fn twins(new: &[Option<String>], classic: &[Option<String>], prefer_classic: bool) -> (Vec<bool>, Vec<bool>) {
     // (also without an access key written after the title in brackets, as East Asian menus have it: "Bandizip(&B)", issue 902:
     // the classic Bandizip row was never taken for the packaged one's twin, and both were listed)
-    let plain = |s: &String| strip_bracket_key(&s.replace('&', "")).trim().trim_end_matches("...").trim_end_matches('…').trim().to_lowercase();
+    let plain = |s: &String| plain_title(s);
     let n: Vec<Option<String>> = new.iter().map(|t| t.as_ref().map(plain).filter(|t| !t.is_empty())).collect();
     let c: Vec<Option<String>> = classic.iter().map(|t| t.as_ref().map(plain).filter(|t| !t.is_empty())).collect();
     let in_c = |t: &Option<String>| t.is_some() && c.contains(t);
     let in_n = |t: &Option<String>| t.is_some() && n.contains(t);
     (n.iter().map(|t| !(prefer_classic && in_c(t))).collect(), c.iter().map(|t| prefer_classic || !in_n(t)).collect())
+}
+
+/// [`twins`] for a submenu of the new menu whose commands the classic menu lists one by one (issue 902, Bandizip 7.47: "Bandizip" with
+/// three commands in it, and the same three in the classic part). The classic rows that are twins of its commands go; with
+/// `prefer_classic` the submenu goes instead, but only when the classic menu has every one of its commands. `children` holds each new
+/// row's commands (empty for a row that is no submenu).
+fn group_twins(children: &[Vec<Option<String>>], classic: &[Option<String>], prefer_classic: bool, keep_new: &mut [bool], keep_classic: &mut [bool]) {
+    let c: Vec<Option<String>> = classic.iter().map(|t| t.as_deref().map(plain_title).filter(|t| !t.is_empty())).collect();
+    for (i, kids) in children.iter().enumerate() {
+        let kids: Vec<String> = kids.iter().flatten().map(|t| plain_title(t)).filter(|t| !t.is_empty()).collect();
+        if kids.is_empty() || !keep_new.get(i).copied().unwrap_or(false) {
+            continue;
+        }
+        let has = |k: &String| c.iter().any(|t| t.as_ref() == Some(k));
+        if prefer_classic && kids.iter().all(has) {
+            keep_new[i] = false;
+            continue;
+        }
+        for (j, t) in c.iter().enumerate() {
+            if t.as_ref().is_some_and(|t| kids.contains(t)) {
+                keep_classic[j] = false;
+            }
+        }
+    }
+}
+
+/// A title as [`twins`] compares it: without access keys, case, and a trailing ellipsis.
+fn plain_title(s: &str) -> String {
+    strip_bracket_key(&s.replace('&', "")).trim().trim_end_matches("...").trim_end_matches('…').trim().to_lowercase()
 }
 
 /// A title without a one-letter access key in brackets at its end ("Bandizip (B)" -> "Bandizip"), with the `&` already gone. Pure.
@@ -1911,6 +1949,27 @@ mod twin_tests {
         assert_eq!(twins(&t(&["Bandizip"]), &t(&["Bandizip (&B)"]), false), (vec![true], vec![false]));
         // (a real word in brackets is no access key)
         assert_eq!(twins(&t(&["Open"]), &t(&["Open (new)"]), false), (vec![true], vec![true]));
+    }
+
+    /// Issue 902 again (Bandizip 7.47): the new menu groups its commands under one "Bandizip" submenu while the classic menu lists the
+    /// same commands one by one; they were both shown. The submenu stays and its commands leave the classic part, or with the setting
+    /// the classic rows stay and the submenu goes (only when every one of its commands is there).
+    #[test]
+    fn a_submenu_whose_commands_the_classic_menu_lists_is_shown_once() {
+        use super::group_twins;
+        let classic = t(&["Extract Here(&E)", "Extract to \"a\\\"(&X)", "Open with Bandizip(&O)", "", "TortoiseGit"]);
+        let children = vec![Vec::new(), t(&["Extract Here", "Extract to \"a\\\"", "Open with Bandizip"])];
+        let (mut keep_new, mut keep_classic) = (vec![true, true], vec![true; 5]);
+        group_twins(&children, &classic, false, &mut keep_new, &mut keep_classic);
+        assert_eq!((keep_new, keep_classic), (vec![true, true], vec![false, false, false, true, true]));
+        let (mut keep_new, mut keep_classic) = (vec![true, true], vec![true; 5]);
+        group_twins(&children, &classic, true, &mut keep_new, &mut keep_classic);
+        assert_eq!((keep_new, keep_classic), (vec![true, false], vec![true; 5]));
+        // a submenu with a command the classic menu lacks stays with the setting too; only its twins leave the classic part
+        let children = vec![t(&["Extract Here", "Compress"])];
+        let (mut keep_new, mut keep_classic) = (vec![true], vec![true; 5]);
+        group_twins(&children, &classic, true, &mut keep_new, &mut keep_classic);
+        assert_eq!((keep_new, keep_classic), (vec![true], vec![false, true, true, true, true]));
     }
 }
 
