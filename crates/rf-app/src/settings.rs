@@ -1069,6 +1069,8 @@ pub struct Settings {
     pub text_percent: u16,
     pub show_toolbar: bool,
     pub show_statusbar: bool,
+    /// Show the combined duration of selected video/audio files in the status bar. Off by default.
+    pub statusbar_media_duration: bool,
 
     // ---- Layout
     /// One layout/sort for every folder (off = each folder remembers its own).
@@ -1682,6 +1684,7 @@ impl Default for Settings {
             text_percent: 100,
             show_toolbar: true,
             show_statusbar: true,
+            statusbar_media_duration: false,
             sync_layout: false,
             default_sort: rf_core::SortKey::Name,
             default_sort_desc: false,
@@ -2916,6 +2919,24 @@ theme = \"dark\"
         assert!(split_text.contains("windows_preview_icons = false"), "{split_text}");
         let split_back = Settings::parse_lenient(&split_text).unwrap();
         assert_eq!((split_back.windows_placeholder_icons, split_back.windows_preview_icons), (P::Folders, Some(P::Off)));
+    }
+
+    #[test]
+    fn statusbar_media_duration_defaults_off_and_round_trips() {
+        assert!(!Settings::default().statusbar_media_duration);
+
+        let empty: Settings = toml::from_str("").unwrap();
+        assert!(!empty.statusbar_media_duration);
+
+        let legacy = Settings::parse_lenient("theme = \"dark\"\n").unwrap();
+        assert!(!legacy.statusbar_media_duration);
+
+        let on = Settings { statusbar_media_duration: true, ..Default::default() };
+        let text = toml::to_string_pretty(&on).unwrap();
+        let back: Settings = toml::from_str(&text).unwrap();
+        assert!(back.statusbar_media_duration);
+        let lenient_back = Settings::parse_lenient(&text).unwrap();
+        assert!(lenient_back.statusbar_media_duration);
     }
 }
 
