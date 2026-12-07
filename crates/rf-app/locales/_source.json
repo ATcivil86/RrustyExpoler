@@ -15296,10 +15296,10 @@
   "note": "followed by a version number: the version of the browser extension that was unpacked and is ready to load"
  },
  {
-  "id": "eebdebd9",
-  "key": "Chrome, Edge ya da Brave bulunamadı.",
-  "tr": "Chrome, Edge ya da Brave bulunamadı.",
-  "en": "Chrome, Edge or Brave was not found."
+  "id": "0717a9fc",
+  "key": "Chrome, Edge, Brave, Yandex Browser, Vivaldi ya da Opera bulunamadı.",
+  "tr": "Chrome, Edge, Brave, Yandex Browser, Vivaldi ya da Opera bulunamadı.",
+  "en": "Chrome, Edge, Brave, Yandex Browser, Vivaldi or Opera was not found."
  },
  {
   "id": "9c4bfa5e",
