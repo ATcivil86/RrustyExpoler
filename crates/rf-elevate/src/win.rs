@@ -366,10 +366,10 @@ fn from_wide(buf: &[u16]) -> String {
 
 fn allowed_shortcut_roots() -> Vec<PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::{FOLDERID_CommonDesktopDirectory, FOLDERID_CommonStartMenu, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    use windows::Win32::UI::Shell::{FOLDERID_CommonStartMenu, FOLDERID_PublicDesktop, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 
     let mut roots = Vec::new();
-    for id in [FOLDERID_CommonStartMenu, FOLDERID_CommonDesktopDirectory] {
+    for id in [FOLDERID_CommonStartMenu, FOLDERID_PublicDesktop] {
         if let Ok(p) = unsafe { SHGetKnownFolderPath(&id, KF_FLAG_DEFAULT, None) } {
             let s = unsafe { p.to_string() }.ok();
             unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
