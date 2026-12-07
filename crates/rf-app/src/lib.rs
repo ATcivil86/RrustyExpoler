@@ -693,9 +693,6 @@ pub fn main() {
     if std::env::args().nth(1).as_deref() == Some(rf_win::neighbours::ARG) {
         std::process::exit(rf_win::neighbours::helper_main());
     }
-    if std::env::args().nth(1).as_deref() == Some(rf_win::shortcut::SAVE_ARG) {
-        std::process::exit(rf_win::shortcut::helper_main());
-    }
     // `--thumb-helper`: the process that decodes video thumbnails for the file manager, nothing else (see video_thumb): no window, no
     // settings, no logging; it talks on stdin and stdout and ends with them
     if video_thumb_helper::is_arg(std::env::args().nth(1).as_deref()) {
