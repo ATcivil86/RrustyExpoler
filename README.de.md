@@ -42,6 +42,11 @@
   <sub>Von einer einzigen Person entwickelt. Wird rustyfiles zum täglichen Dateimanager, hilft jede Unterstützung.</sub>
 </p>
 
+<p align="center">
+  <a href="https://trendshift.io/repositories/346358?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-346358"><img alt="rustyfiles on Trendshift: repository of the day" src="https://trendshift.io/api/badge/trendshift/repositories/346358/daily" width="250" height="55"></a>
+  <a href="https://trendshift.io/repositories/346358?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-346358"><img alt="rustyfiles on Trendshift: Rust repository of the day" src="https://trendshift.io/api/badge/trendshift/repositories/346358/daily?language=Rust" width="250" height="55"></a>
+</p>
+
 <table>
   <tr>
     <td width="33%" valign="top">
@@ -284,6 +289,8 @@ Standardmäßig aus und noch früh: gebaut und auf einem PC mit zwei Monitoren g
 Derselbe Dateimanager, nativ mit AppKit und Liquid Glass gezeichnet, über demselben Rust-Kern: Tabs, zwei Fensterbereiche, jede Ansicht, Quick Look mit <kbd>Space</kbd>, Archive als Ordner, Massenumbenennung, Speicherbelegung, die Shelf, Farbmarkierungen, Git-Status, Mit Server verbinden, Ferry und dieselben 49 Sprachen. Das Dock, der Desktop, HyperSearch und DirectLook bleiben vorerst unter Windows, und die Mac-Version von HyperDownload folgt in einer eigenen Version. Apple Silicon und Intel, mit macOS 26 (Tahoe). Sie aktualisiert sich selbst wie die Windows-App.
 
 ## Installation
+
+> **Lade rustyfiles nur aus den Releases dieses Repositorys, von [rustyfiles.com](https://rustyfiles.com), über winget oder Scoop herunter.** rustyfiles.org und andere ähnlich aussehende Seiten gehören nicht zu uns: rustyfiles.org verteilt eine Kopie mit verstecktem Krypto-Miner ([#1204](https://github.com/gelenmedya/rustyfiles/issues/1204)).
 
 **Windows.** [rustyfiles-win-Setup.exe herunterladen](https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-win-Setup.exe)
 (etwa 50 MB) und öffnen. Wenn Windows meldet „Windows hat Ihren PC geschützt“, klicken Sie auf **Weitere Informationen** und dann auf

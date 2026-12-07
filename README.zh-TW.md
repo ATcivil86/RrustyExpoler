@@ -42,6 +42,11 @@
   <sub>由一個人開發。如果 rustyfiles 成為你每天使用的檔案管理器，請考慮支持它。</sub>
 </p>
 
+<p align="center">
+  <a href="https://trendshift.io/repositories/346358?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-346358"><img alt="rustyfiles on Trendshift: repository of the day" src="https://trendshift.io/api/badge/trendshift/repositories/346358/daily" width="250" height="55"></a>
+  <a href="https://trendshift.io/repositories/346358?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-346358"><img alt="rustyfiles on Trendshift: Rust repository of the day" src="https://trendshift.io/api/badge/trendshift/repositories/346358/daily?language=Rust" width="250" height="55"></a>
+</p>
+
 <table>
   <tr>
     <td width="33%" valign="top">
@@ -286,6 +291,8 @@ Shelf、色彩標籤、Git 狀態、連線到伺服器、Ferry，以及相同的
 支援 Apple 晶片與 Intel 晶片的 Mac，需要 macOS 26（Tahoe）。它會像 Windows 版一樣自行更新。
 
 ## 安裝
+
+> **請只從本儲存庫的 Releases、[rustyfiles.com](https://rustyfiles.com)、winget 或 Scoop 下載 rustyfiles。** rustyfiles.org 等相似網站與我們無關：rustyfiles.org 散布的是內含隱藏挖礦程式的副本（[#1204](https://github.com/gelenmedya/rustyfiles/issues/1204)）。
 
 **Windows。** [下載 rustyfiles-win-Setup.exe](https://github.com/gelenmedya/rustyfiles/releases/latest/download/rustyfiles-win-Setup.exe)
 （約 50 MB）並開啟。若 Windows 顯示「Windows 已保護你的電腦」，請按一下 **其他資訊**，再按 **仍要執行**：安裝程式尚未經過程式碼簽章，而每個版本都會在

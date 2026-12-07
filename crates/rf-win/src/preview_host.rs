@@ -713,6 +713,13 @@ fn client_rect(rect: RECT) -> RECT {
     RECT { left: 0, top: 0, right: (rect.right - rect.left).max(1), bottom: (rect.bottom - rect.top).max(1) }
 }
 
+/// Shows `hwnd` far off the screen, unowned and without activating it, at `w` x `h` (see `load`).
+fn show_off_screen(hwnd: HWND, w: i32, h: i32) {
+    unsafe {
+        let _ = SetWindowPos(hwnd, None, -32000, -32000, w.max(1), h.max(1), SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+    }
+}
+
 /// Sizes and moves `hwnd` while it remains hidden and unowned.
 fn position_hidden(hwnd: HWND, rect: RECT) {
     let w = (rect.right - rect.left).max(1);
@@ -818,7 +825,13 @@ fn load(hwnd: HWND, path: &Path, rect: RECT, colors: &Colors) -> Option<IPreview
         }
         let r = client_rect(rect);
         ph.SetWindow(hwnd, &r).ok()?;
-        ph.DoPreview().ok()?;
+        if ph.DoPreview().is_err() {
+            // Excel's handler refuses a hidden host (0x80070006 on Windows 10, issue 1308: an empty pane where File Explorer shows
+            // the sheet). Once more with the host shown off the screen, still unowned and not activated, so the rule of the hidden
+            // host (issue 471) holds for every handler that takes it; `attach_and_position` then brings it over the pane.
+            show_off_screen(hwnd, r.right, r.bottom);
+            ph.DoPreview().ok()?;
+        }
         Some(ph)
     }
 }
@@ -843,6 +856,34 @@ pub fn hide() {
         unsafe { detach_window(hwnd) };
     }
     unload(handler);
+}
+
+/// Before `paths` are deleted or moved: when the preview shows one of them (or something inside one), the handler is unloaded and
+/// the file let go. Waits at most `limit` for the preview thread. Call from a worker, never from the interface thread.
+///
+/// WHY (issue 1134: a PDF on a network share "disappears and comes back at once" when deleted, while doc, txt and ppt files delete;
+/// with the preview pane closed it deletes). A preview handler keeps the document open while it shows it (Edge's PDF previewer
+/// does), and a share refuses to delete a file that is open, so the delete failed and the list showed the file again.
+pub fn release_paths(paths: &[PathBuf], limit: std::time::Duration) -> bool {
+    if SHOWN.load(Ordering::SeqCst) == 0 && PENDING_OWNER.load(Ordering::SeqCst) == 0 {
+        return false;
+    }
+    let paths = paths.to_vec();
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    crate::sta::run_preview(move |_| {
+        let showing = HOST.with(|h| h.borrow().as_ref().and_then(|x| x.path.clone()));
+        let hit = showing.is_some_and(|s| paths.iter().any(|p| s.starts_with(p)));
+        if hit {
+            GEN.fetch_add(1, Ordering::SeqCst);
+            hide();
+        }
+        let _ = tx.send(hit);
+    });
+    let released = rx.recv_timeout(limit).unwrap_or(false);
+    if released {
+        log::info!("preview: let go of the file it showed before it is deleted");
+    }
+    released
 }
 
 /// The host window, its currently attached owner, and the latest owner with a pending show —
