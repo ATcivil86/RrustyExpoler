@@ -1085,9 +1085,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
                 let ms = Date().timeIntervalSince(began) * 1000
                 l.status.performance = AppSettings.performanceInfo
                     ? String(localized: "Listed in \(String(format: "%.0f", ms)) ms") : ""
-                if self.pendingRename && l === self.list {
+                // (done either way, so a listing that failed leaves no rename waiting to block the watch)
+                if self.pendingRename, t === self.tab {
                     self.pendingRename = false
-                    l.beginRename()
+                    if l === self.list, t.folder != nil { l.beginRename() }
                 }
             }
         }
@@ -1273,6 +1274,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     /// Lists the folder again in place: selection and scroll kept, or `names` selected.
     private func reload(selecting names: [String]? = nil, rename: Bool = false) {
+        // a plain reload (the folder watch) while a name is being edited, or while the listing
+        // that will start one is on its way (a new folder), would close the field or drop the
+        // rename: the rename's end lists the folder again anyway
+        if names?.isEmpty ?? true, !rename, list.isRenaming || pendingRename { return }
         if let names, !names.isEmpty {
             tab.selection = names
             tab.scrollY = nil

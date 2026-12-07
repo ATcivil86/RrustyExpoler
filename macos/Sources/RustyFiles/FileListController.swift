@@ -994,6 +994,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     }
 
     private func selectionChanged() {
+        cancelClickRename()
         // Details and the active column share the same table and name cells.
         if AppSettings.selectionBoxes, !viewMode.isGrid {
             let sel = table.selectedRowIndexes
@@ -1440,6 +1441,8 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     // MARK: rename
 
     private var renaming: (row: Int, original: String)?
+    /// A name is being edited in the list.
+    var isRenaming: Bool { renaming != nil }
 
     /// The name field of row `row` in the view that is showing.
     private func nameField(_ row: Int, make: Bool) -> NSTextField? {
@@ -1451,6 +1454,25 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
             if make { tiles.scrollToItems(at: [path], scrollPosition: .nearestHorizontalEdge) }
             return (tiles.item(at: path) as? TileItem)?.tile.label
         }
+    }
+
+    /// The rename a click on the selected item's name starts once the double-click time is over
+    /// (a second click opens the item instead); anything else done meanwhile cancels it.
+    private var clickRename: DispatchWorkItem?
+    func scheduleClickRename(row: Int) {
+        cancelClickRename()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.renaming == nil, self.selectedRows == [row], self.table.window?.isKeyWindow == true else { return }
+                self.beginRename()
+            }
+        }
+        clickRename = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval + 0.05, execute: work)
+    }
+    func cancelClickRename() {
+        clickRename?.cancel()
+        clickRename = nil
     }
 
     func beginRename() {
@@ -2479,6 +2501,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     /// Space toggles Quick Look, Enter opens, F2 renames, Backspace goes back and ⌘⌫ / Delete
     /// moves to the Trash, as in the Windows app (on a Mac keyboard). False: not ours.
     func handleKey(_ event: NSEvent) -> Bool {
+        cancelClickRename()
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let chars = event.charactersIgnoringModifiers ?? ""
         switch (chars, mods) {
