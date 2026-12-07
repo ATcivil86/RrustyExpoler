@@ -19,6 +19,10 @@ pub const OFFERED: bool = true;
 /// Whether the helper's task is there for this user.
 pub static ON: AtomicBool = AtomicBool::new(false);
 
+/// Disk usage walked a hard disk whose file table the helper would have read, the switch being off: the tips' strip offers the
+/// switch once (`suggest::Tip::Admin`).
+pub static WOULD_HELP: AtomicBool = AtomicBool::new(false);
+
 /// What the last turn of the switch came to, shown under it until the app is closed.
 static NOTE: Mutex<Option<SharedString>> = Mutex::new(None);
 
@@ -107,6 +111,10 @@ const MAX_RECORD: u32 = 100_000_000;
 pub fn fast_tree(root: &std::path::Path, cancel: &AtomicBool, progress: &rf_win::diskusage::Progress) -> Option<rf_win::diskusage::DiskTree> {
     use rf_win::mft::{Name, Record, Table};
     if !ON.load(Ordering::Relaxed) {
+        // (on the scan's thread: the same question the walk would have asked the helper first)
+        if rf_win::diskusage::mft_volume(root).is_some() {
+            WOULD_HELP.store(true, Ordering::Relaxed);
+        }
         return None;
     }
     let letter = rf_win::diskusage::mft_volume(root)?;

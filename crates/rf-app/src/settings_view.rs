@@ -1512,6 +1512,21 @@ fn general(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         },
         cx,
     ));
+    // the suggestions (suggest.rs): Quick setup on Home, the tips' strip
+    v.push(card(
+        p,
+        L::Wand,
+        t!("Hızlı kurulum"),
+        Some(t!("Ana Sayfa'nın başında, rustyfiles'tan en iyi şekilde yararlanmak için önerilenler")),
+        button("quick-setup", p, t!("Ana Sayfa'da göster"), |_, cx| settings::update(cx, |s| s.quick_setup_closed = false)),
+    ));
+    v.push(card(
+        p,
+        L::Sparkles,
+        t!("Öneriler"),
+        Some(t!("İşe yarayacağı anda pencerenin altında tek satırlık bir öneri: her biri bir kez, günde en fazla bir tane")),
+        sw("tips", p, !s.tips_off, |s, v| s.tips_off = !v),
+    ));
     part_at(v.len(), Sub::Tabs);
     v.push(card(
         p,

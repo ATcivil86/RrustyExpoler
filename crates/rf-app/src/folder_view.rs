@@ -1343,6 +1343,12 @@ impl FolderView {
         if to == Location::RecycleBin {
             self.recycle = None; // fresh listing each visit
         }
+        // an archive browsed here: Windows' default app for archives can be rustyfiles too (a tip, once; suggest.rs)
+        if let Location::Path(path) = &to {
+            if crate::archive_view::may_be_archive_name(path) {
+                crate::suggest::wanted(crate::suggest::Tip::Archives, cx);
+            }
+        }
         self.history.navigate(to);
         self.filter.query.clear();
         self.load(cx);
@@ -7956,6 +7962,8 @@ impl FolderView {
                 v_flex()
                     .p_6()
                     .gap_4()
+                    // what makes the most of rustyfiles, until closed (suggest.rs)
+                    .when(crate::suggest::quick_setup_shown(cx), |d| d.child(crate::suggest::quick_setup(p, avail, cx)).child(div().h_2()))
                     .when(shown("quick"), |d| d.child(section(t!("Hızlı Erişim"))).child(pinned_grid).child(div().h_2()))
                     .children(drive_sections)
                     .when(has_devices, |d| d.child(div().h_2()).child(section(t!("Cihazlar"))).child(device_grid))
