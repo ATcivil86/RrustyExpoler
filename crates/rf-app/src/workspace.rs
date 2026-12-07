@@ -3910,7 +3910,15 @@ impl Workspace {
         });
         match target {
             Some((handle, ws)) => {
-                self.close_tab(ix, window, cx);
+                if self.tabs.len() <= 1 {
+                    // the window's only tab went into another window: this one closes, whatever "When the last tab is closed" says
+                    // (set to Home it stayed open on Home, issue 1294)
+                    self.save_session(window, cx);
+                    Self::release_preview_host(window);
+                    window.remove_window();
+                } else {
+                    self.close_tab(ix, window, cx);
+                }
                 let _ = handle.update(cx, |_, w, cx| {
                     ws.update(cx, |t, cx| t.open_tab(loc, w, cx));
                     w.activate_window();
