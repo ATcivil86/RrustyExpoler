@@ -1900,19 +1900,26 @@ fn wake_glass_poll(cx: &mut App) {
 }
 
 /// The "solid background" switch changed (issue 113): every island's glass goes away or comes back, and the islands paint again.
-/// Updates each `IslandGlass` synchronously before refreshing so `frame_palette` never paints the stale opposite state.
+/// The glass changes first and the windows are asked to paint after it, so `frame_palette` never paints the stale opposite state
+/// (PR 1423); both from a task of the message loop, as every glass call here is made (see the module docs: letting go of the glass
+/// engine and attaching it again restyle the window, and inside an update of the app GPUI could not take the messages that brings).
 fn apply_opaque(cx: &mut App) {
     let Some(host) = cx.try_global::<Host>() else { return };
     let on = host.prefs.opaque;
     super::look::set_plain(on);
     let glasses: Vec<Rc<RefCell<IslandGlass>>> = host.docks.iter().flat_map(|d| d.placed.iter().map(|p| p.glass.clone())).collect();
-    for g in glasses {
-        g.borrow_mut().set_plain(on);
-    }
-    crate::shell::cover::refresh_dock_windows(cx);
-    if !on {
-        wake_glass_poll(cx);
-    }
+    cx.spawn(async move |cx| {
+        for g in glasses {
+            g.borrow_mut().set_plain(on);
+        }
+        let _ = cx.update(|cx| {
+            crate::shell::cover::refresh_dock_windows(cx);
+            if !on {
+                wake_glass_poll(cx);
+            }
+        });
+    })
+    .detach();
 }
 
 fn hidden_for_fullscreen(told: bool, peek_until: Option<Instant>, now: Instant) -> bool {
