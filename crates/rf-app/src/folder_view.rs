@@ -384,6 +384,8 @@ struct Marquee {
 
 pub enum FolderEvent {
     OpenInNewTab(Location),
+    /// A new tab for the folder, with the item of that name selected once it is listed ("Open file location" with Ctrl).
+    OpenInNewTabSelecting(Location, String),
     /// Open a folder in a new tab without switching to it, whatever the "switch to new tabs" setting says.
     OpenInBackgroundTab(Location),
     /// Open a folder in a new tab and switch to it, whatever that setting says.
@@ -6043,12 +6045,19 @@ impl FolderView {
         self.soft_reload(cx);
     }
 
-    /// A shortcut's "Open file location" from a menu: the folder that holds `target`, with `target` selected, in this tab (as the
-    /// list's own "Open file location" of a search result does).
+    /// "Open file location" (a search result's, a shortcut's): the folder that holds `target`, with `target` selected. In this tab;
+    /// held Ctrl opens a new tab and held Shift a new window (a Discord suggestion, 2026-12-07), read as the command is chosen.
     pub(crate) fn show_location(&mut self, target: &std::path::Path, cx: &mut Context<Self>) {
-        if let (Some(parent), Some(name)) = (target.parent(), target.file_name()) {
-            self.set_reselect(name.to_string_lossy().into_owned());
-            self.navigate(Location::Path(parent.to_path_buf()), cx);
+        let (Some(parent), Some(name)) = (target.parent(), target.file_name()) else { return };
+        let (name, loc) = (name.to_string_lossy().into_owned(), Location::Path(parent.to_path_buf()));
+        match location_way(key_held(VK_CONTROL), key_held(VK_SHIFT)) {
+            LocationWay::Here => {
+                self.set_reselect(name);
+                self.navigate(loc, cx);
+            }
+            LocationWay::NewTab => cx.emit(FolderEvent::OpenInNewTabSelecting(loc, name)),
+            // (a window of its own with the file selected: what a second launch with Explorer's `/select,` gives)
+            LocationWay::NewWindow => crate::dock::actions::run_rustyfiles(crate::dock::actions::show_in_folder_args(target)),
         }
     }
 
@@ -10266,5 +10275,44 @@ mod date_group_tests {
             .map(|t| super::relative_day(t.timestamp_millis(), now).0)
             .collect();
         assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+    }
+}
+
+/// Where "Open file location" shows its folder.
+#[derive(Debug, PartialEq, Eq)]
+enum LocationWay {
+    Here,
+    NewTab,
+    NewWindow,
+}
+
+/// Shift wins over Ctrl: a window is the bigger request.
+fn location_way(ctrl: bool, shift: bool) -> LocationWay {
+    if shift {
+        LocationWay::NewWindow
+    } else if ctrl {
+        LocationWay::NewTab
+    } else {
+        LocationWay::Here
+    }
+}
+
+use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL, VK_SHIFT};
+
+/// Whether a key is held now (the hardware's state, not the window's queue: a menu's click comes after its own window).
+fn key_held(vk: VIRTUAL_KEY) -> bool {
+    (unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk.0 as i32) } as u16 & 0x8000) != 0
+}
+
+#[cfg(test)]
+mod location_way_tests {
+    use super::{LocationWay, location_way};
+
+    #[test]
+    fn ctrl_opens_a_new_tab_shift_a_new_window_and_nothing_here() {
+        assert_eq!(location_way(false, false), LocationWay::Here);
+        assert_eq!(location_way(true, false), LocationWay::NewTab);
+        assert_eq!(location_way(false, true), LocationWay::NewWindow);
+        assert_eq!(location_way(true, true), LocationWay::NewWindow, "Shift wins");
     }
 }

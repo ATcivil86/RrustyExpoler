@@ -443,12 +443,7 @@ impl FolderView {
         }
         if self.is_search() && items.len() == 1 {
             let p = items[0].clone();
-            v.push(Item::action(t!("Dosya konumunu aç"), icon(L::FolderOpen), act(me, move |v, _, cx| {
-                if let (Some(parent), Some(name)) = (p.parent(), p.file_name()) {
-                    v.set_reselect(name.to_string_lossy().into_owned());
-                    v.navigate(Location::Path(parent.to_path_buf()), cx);
-                }
-            })));
+            v.push(Item::action(t!("Dosya konumunu aç"), icon(L::FolderOpen), act(me, move |v, _, cx| v.show_location(&p, cx))));
         }
         v.push(Item::Separator);
         if mp.copy_path {
