@@ -1022,6 +1022,10 @@ pub struct FolderView {
     /// Windows' own menu (Shift and a right click) is open over this list: the items' details cards are held back, as they are
     /// under our own menu (issue 310: the card of the item under the pointer stood behind that menu).
     pub(crate) native_menu: bool,
+    /// A right click waiting for Windows' items before its menu opens (Settings › "Wait for Windows' items"): its menu, taken
+    /// (and so never opened) by a click or Escape that comes first. The items' details cards are held back meanwhile, so that
+    /// none opens over the menu that is coming.
+    pub(crate) menu_waiting: Option<std::rc::Rc<std::cell::RefCell<Option<crate::fluent_menu::Menu>>>>,
     /// Settings › "Prepare the menu ahead": the menu built while the pointer rested on an item, and the count that tells a rest
     /// that is still the latest (see `ctx_menu::menu_prefetch_hover`).
     pub(crate) prepared_menu: Option<crate::ctx_menu::PreparedMenu>,
@@ -1235,6 +1239,7 @@ impl FolderView {
             _rename_sub: None,
             drag_origin: None,
             native_menu: false,
+            menu_waiting: None,
             prepared_menu: None,
             prefetch_serial: 0,
             pointer_away: false,
@@ -1557,7 +1562,7 @@ impl FolderView {
             let tip_path = self.path_of(ei);
             let tip_folder_size = tip_path.as_ref().and_then(|path| self.known_folder_size(path, on_disk));
             let tip_git = self.git_state_of(ei);
-            let item_tips = !crate::fluent_menu::is_open(cx) && !self.native_menu && !self.pointer_away && cx.global::<crate::settings::Settings>().item_hover_details;
+            let item_tips = !crate::fluent_menu::is_open(cx) && !self.native_menu && self.menu_waiting.is_none() && !self.pointer_away && cx.global::<crate::settings::Settings>().item_hover_details;
             // the rename box, as in the Details rows (issue 319: the columns drew none, so F2 seemed to do nothing while the keys
             // went to a box that was not on the screen)
             let rename_input = self.renaming.as_ref().filter(|(i, _)| *i == ei).map(|(_, inp)| inp.clone());
@@ -4564,7 +4569,7 @@ impl FolderView {
         let on_disk = cx.global::<crate::settings::Settings>().folder_size_on_disk;
         let tip_folder_size = tip_path.as_ref().and_then(|path| self.known_folder_size(path, on_disk));
         let tip_git = self.git_state_of(ei);
-        let item_tips = !crate::fluent_menu::is_open(cx) && !self.native_menu && !self.pointer_away && cx.global::<crate::settings::Settings>().item_hover_details;
+        let item_tips = !crate::fluent_menu::is_open(cx) && !self.native_menu && self.menu_waiting.is_none() && !self.pointer_away && cx.global::<crate::settings::Settings>().item_hover_details;
         let cell = base
             .id(("cell", vi))
             .group("cellgrp")
@@ -6800,7 +6805,7 @@ impl FolderView {
             let tip_path = self.path_of(ei);
             let tip_folder_size = tip_path.as_ref().and_then(|path| self.known_folder_size(path, on_disk));
             let tip_git = self.git_state_of(ei);
-            let item_tips = !crate::fluent_menu::is_open(cx) && !self.native_menu && !self.pointer_away && cx.global::<crate::settings::Settings>().item_hover_details;
+            let item_tips = !crate::fluent_menu::is_open(cx) && !self.native_menu && self.menu_waiting.is_none() && !self.pointer_away && cx.global::<crate::settings::Settings>().item_hover_details;
             let selected = self.selected.contains(&ei);
             // (the rows next to it that are selected too: the pill joins them)
             let sel_above = selected && vi > 0 && self.visible.get(vi - 1).is_some_and(|e| self.selected.contains(e));
@@ -8768,6 +8773,12 @@ impl Render for FolderView {
             .key_context(FOLDER_CTX)
             .track_focus(&self.focus)
             .size_full()
+            // a press while a right click waits for Windows' items: that menu never opens (see `drop_waiting_menu`)
+            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                if ev.button != MouseButton::Right {
+                    this.drop_waiting_menu(cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &BackspaceBack, window, cx| {
                 if this.focus.is_focused(window) {
                     this.back(cx);
@@ -8832,6 +8843,11 @@ impl Render for FolderView {
                 }
             }))
             .on_action(cx.listener(|this, _: &ClearSelection, window, cx| {
+                // (a right click still waiting for Windows' items: Escape is for that menu)
+                if this.menu_waiting.is_some() {
+                    this.drop_waiting_menu(cx);
+                    return;
+                }
                 if QUICK_LOOK_OPEN.load(Ordering::Relaxed) {
                     cx.emit(FolderEvent::QuickLook);
                     return;

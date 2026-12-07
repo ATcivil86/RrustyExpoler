@@ -322,6 +322,20 @@ pub fn show_on_glass(menu: Menu, pos: Point<Pixels>, window: &mut Window, cx: &m
     show_ex(menu, pos, Some(crate::settings::glass_available()), false, false, None, window, cx)
 }
 
+/// [`show_context`] for a menu whose lazy items have already come: `prepare` fills them in (`set_pending`,
+/// `inline_pending`) before the menu's window is made, so it opens once, at its final size (Settings: wait for Windows' items).
+pub fn show_context_ready(
+    menu: Menu,
+    pos: Point<Pixels>,
+    prepare: impl FnOnce(&mut MenuView, &mut Context<MenuView>) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<MenuView> {
+    let explorer_context = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+    show_ex_with(menu, pos, None, explorer_context, false, None, Some(Box::new(prepare)), window, cx)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn show_ex(
     menu: Menu,
     pos: Point<Pixels>,
@@ -329,6 +343,23 @@ fn show_ex(
     explorer_context: bool,
     original_icons: bool,
     hold: Option<&'static str>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<MenuView> {
+    show_ex_with(menu, pos, auto_liquid, explorer_context, original_icons, hold, None, window, cx)
+}
+
+type Prepare = Box<dyn FnOnce(&mut MenuView, &mut Context<MenuView>)>;
+
+#[allow(clippy::too_many_arguments)]
+fn show_ex_with(
+    menu: Menu,
+    pos: Point<Pixels>,
+    auto_liquid: Option<bool>,
+    explorer_context: bool,
+    original_icons: bool,
+    hold: Option<&'static str>,
+    prepare: Option<Prepare>,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<MenuView> {
@@ -362,6 +393,10 @@ fn show_ex(
     });
     if let Some(key) = hold {
         view.update(cx, |m, _| m.hold_back(key));
+    }
+    // a menu that opens complete gets its shell part before its windows are made: made first, they would open at one size and grow
+    if let Some(prepare) = prepare {
+        view.update(cx, |m, cx| prepare(m, cx));
     }
     if !cx.global::<crate::settings::Settings>().menu_side_buttons {
         view.update(cx, |m, _| m.root = Rc::new(expand_sides((*m.root).clone())));
