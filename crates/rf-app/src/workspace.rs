@@ -3514,12 +3514,18 @@ impl Workspace {
                 .detach();
             }),
             Item::action(t!("Geri Dönüşüm Kutusunu boşalt"), MenuIcon::Lucide(L::Trash), |_, cx: &mut App| {
-                cx.background_spawn(async {
-                    rf_win::shell::ensure_com();
-                    // (Windows asks first, as the bin's own button does)
-                    if let Err(e) = rf_win::recycle::empty(true) {
-                        log::warn!("recycle bin: empty: {e:#}");
-                    }
+                cx.spawn(async move |cx| {
+                    cx.background_spawn(async {
+                        rf_win::shell::ensure_com();
+                        // (Windows asks first, as the bin's own button does)
+                        if let Err(e) = rf_win::recycle::empty(true) {
+                            log::warn!("recycle bin: empty: {e:#}");
+                        }
+                    })
+                    .await;
+                    // an open Recycle Bin shows it empty (discussion 1257; also when the question was answered no: a reload costs
+                    // little and shows what is there)
+                    let _ = cx.update(|cx| reload_bins(cx));
                 })
                 .detach();
             }),
