@@ -57,6 +57,20 @@ impl Render for PinDrag {
     }
 }
 
+/// A separate payload keeps the virtual bin out of bookmark and folder drop handlers.
+#[derive(Clone)]
+struct RecyclePinDrag {
+    ix: usize,
+}
+
+impl Render for RecyclePinDrag {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::for_window(window);
+        div().px_3().py_1p5().rounded(theme::RADIUS).bg(p.card_bg).border_1().border_color(p.accent)
+            .text_sm().text_color(p.text).shadow_md().child(t!("Geri Dönüşüm Kutusu"))
+    }
+}
+
 /// Payload while a tab is dragged (reordering).
 #[derive(Clone)]
 struct TabDrag {
@@ -3393,17 +3407,15 @@ impl Workspace {
 
     /// Reorders pinned entries (drag & drop in the sidebar); persisted as the user's pin list.
     /// By path, not index: the drawn list may still show the order from before a previous drag.
-    fn move_pin(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
-        let mut list = self.current_pins(cx);
-        let (Some(from), Some(to)) = (list.iter().position(|p| p == from), list.iter().position(|p| p == to)) else {
-            return;
-        };
-        if from == to {
-            return;
-        }
-        let item = list.remove(from);
-        list.insert(to, item);
-        crate::settings::update(cx, |s| s.pinned = Some(list));
+    fn move_sidebar_pin(&mut self, from: Option<&Path>, to: Option<&Path>, cx: &mut Context<Self>) {
+        let list = self.current_pins(cx);
+        let settings = cx.global::<crate::settings::Settings>();
+        let bin = settings.recycle_pinned_top && !settings.sidebar_hidden.iter().any(|s| s == "recycle");
+        let Some((list, position)) = reordered_sidebar_pins(&list, bin, settings.recycle_pin_position, from, to) else { return };
+        crate::settings::update(cx, |s| {
+            s.pinned = Some(list);
+            if bin { s.recycle_pin_position = position; }
+        });
         self.places.update(cx, |p, cx| p.refresh(cx));
     }
 
@@ -3474,6 +3486,7 @@ impl Workspace {
     /// opening it first. Both run on a background thread; emptying is asked by Windows, as from the bin's own button.
     fn recycle_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use crate::fluent_menu::{Item, Menu, MenuIcon};
+        let top = cx.global::<crate::settings::Settings>().recycle_pinned_top;
         let me = cx.entity().downgrade();
         let items = vec![
             Item::action(t!("Aç"), MenuIcon::Lucide(L::SquareArrowOutUpRight), {
@@ -3482,6 +3495,11 @@ impl Workspace {
                     let _ = me.update(cx, |ws, cx| ws.navigate(Location::RecycleBin, w, cx));
                 }
             }),
+            if top {
+                Item::action(t!("Kenar çubuğundan kaldır"), MenuIcon::Lucide(L::PinOff), |_, cx: &mut App| crate::settings::update(cx, |s| s.recycle_pinned_top = false))
+            } else {
+                Item::action(t!("Kenar çubuğuna sabitle"), MenuIcon::Lucide(L::Pin), |_, cx: &mut App| crate::settings::update(cx, |s| s.recycle_pinned_top = true))
+            },
             Item::Separator,
             Item::action(t!("Son silineni geri yükle"), MenuIcon::Lucide(L::Undo2), |_, cx: &mut App| {
                 cx.spawn(async move |cx| {
@@ -4987,8 +5005,8 @@ impl Workspace {
         let text_scale = if text_percent == 0 { 1. } else { f32::from(text_percent.clamp(75, 125)) / 100. };
         // (Explorer's measures: its navigation pane's rows 32 px apart; 8 px less in a compact sidebar)
         let row_h = sidebar_row_height(if metrics && !rail { 32. } else if windows_theme || rail { 36. } else { 32. }, compact, medium);
-        let pin_target = if pin_indicator && !rail && windows_theme {
-            target.path().map(Path::to_path_buf)
+        let pin_target = if pin_indicator && !rail && windows_theme && (target.path().is_some() || matches!(target, Location::RecycleBin)) {
+            Some(target.clone())
         } else {
             None
         };
@@ -5124,7 +5142,7 @@ impl Workspace {
                         .children(extra),
                 )
             })
-            .when_some(pin_target, |d, path| {
+            .when_some(pin_target, |d, location| {
                 let pin_title = pin_label.clone();
                 d.child(
                     div()
@@ -5137,7 +5155,11 @@ impl Workspace {
                         .hover(|s| s.bg(p.hover))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
-                            this.confirm_unpin(path.clone(), pin_title.clone(), window, cx);
+                            if let Some(path) = location.path() {
+                                this.confirm_unpin(path.to_path_buf(), pin_title.clone(), window, cx);
+                            } else if matches!(location, Location::RecycleBin) {
+                                crate::settings::update(cx, |s| s.recycle_pinned_top = false);
+                            }
                         }))
                         .child(
                             Icon::new(L::Pin)
@@ -5255,6 +5277,23 @@ impl Workspace {
                         }
                     })
             })
+    }
+
+    fn pinned_recycle_item(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let position = cx.global::<crate::settings::Settings>().recycle_pin_position.unwrap_or(self.places.read(cx).pinned.len());
+        let active = self.active_tab().read(cx).location() == &Location::RecycleBin;
+        let accent = p.accent;
+        let item = self.sidebar_item(
+            "sb-recycle".into(), L::Trash, p.text_secondary, t!("Geri Dönüşüm Kutusu").into(),
+            Location::RecycleBin, active, true, None, p, cx, &["user-trash"],
+        );
+        div().id("sb-recycle-pin-wrap").flex_shrink_0()
+            .on_drag(RecyclePinDrag { ix: position }, |d, _, _, cx| cx.new(|_| d.clone()))
+            .drag_over::<PinDrag>(move |s, d, _, _| {
+                if d.ix < position { s.border_b_2().border_color(accent) } else { s.border_t_2().border_color(accent) }
+            })
+            .on_drop(cx.listener(|this, d: &PinDrag, _, cx| this.move_sidebar_pin(Some(&d.path), None, cx)))
+            .child(item)
     }
 
     fn render_sidebar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -5418,18 +5457,26 @@ impl Workspace {
         );
         let accent = p.accent;
         let hd_top = self.hd_installed && cx.global::<crate::settings::Settings>().hd_pinned_top;
+        let recycle_top = cx.global::<crate::settings::Settings>().recycle_pinned_top;
+        let recycle_shown = !cx.global::<crate::settings::Settings>().sidebar_hidden.iter().any(|s| s == "recycle");
         // the open folder is already a selected row of the sidebar (a pinned folder or a drive): the tree draws no second selection
         let mut shown_elsewhere = pinned.iter().any(|f| cur == Location::Path(f.path.clone()));
         let labels = {
             let named: Vec<(String, &std::path::Path)> = pinned.iter().map(|f| (crate::i18n::td(&f.title), f.path.as_path())).collect();
             crate::places::pin_labels(&named)
         };
+        let recycle_position = cx.global::<crate::settings::Settings>().recycle_pin_position;
+        let mut recycle_item = (recycle_top && recycle_shown).then(|| self.pinned_recycle_item(p, cx).into_any_element());
         for (i, f) in pinned.into_iter().enumerate() {
+            if recycle_position == Some(i) {
+                head = head.children(recycle_item.take());
+            }
             let loc = Location::Path(f.path.clone());
             let active = cur == loc;
             let title = labels[i].clone();
             let drag = PinDrag { ix: i, path: f.path.clone(), title: title.clone().into() };
             let target_path = f.path.clone();
+            let recycle_target = f.path.clone();
             let item = self.sidebar_item(("sb-pin", i).into(), f.icon, p.accent, title, loc, active, true, None, p, cx, crate::icon_theme::FOLDER_NAMES);
             // drag a pin onto another to reorder
             head = head.child(
@@ -5441,7 +5488,11 @@ impl Workspace {
                         // moving down inserts after the target, moving up before it
                         if d.ix < i { s.border_b_2().border_color(accent) } else { s.border_t_2().border_color(accent) }
                     })
-                    .on_drop(cx.listener(move |this, d: &PinDrag, _, cx| this.move_pin(&d.path, &target_path, cx)))
+                    .on_drop(cx.listener(move |this, d: &PinDrag, _, cx| this.move_sidebar_pin(Some(&d.path), Some(&target_path), cx)))
+                    .drag_over::<RecyclePinDrag>(move |s, d: &RecyclePinDrag, _, _| {
+                        if d.ix <= i { s.border_b_2().border_color(accent) } else { s.border_t_2().border_color(accent) }
+                    })
+                    .on_drop(cx.listener(move |this, _: &RecyclePinDrag, _, cx| this.move_sidebar_pin(None, Some(&recycle_target), cx)))
                     // a bookmark dropped on a pin is pinned too
                     .drag_over::<bookmarks_bar::BookmarkDrag>(move |s, _, _, _| s.border_t_2().border_color(accent))
                     .on_drop(cx.listener(|this, d: &bookmarks_bar::BookmarkDrag, _, cx| this.pin_bookmark(d, cx)))
@@ -5464,6 +5515,7 @@ impl Workspace {
                 &["folder-downloads", "user-downloads"],
             ));
         }
+        head = head.children(recycle_item);
         // (the narrow rail has no header to say it in: there the row stays)
         if ext_drag && rail {
             head = head.child(
@@ -5710,7 +5762,7 @@ impl Workspace {
             ));
         }
         // (it can be left out, Settings › Appearance › Sidebar sections: discussion 720)
-        col = col.when(shown("recycle"), |col| col.child(self.sidebar_item(
+        col = col.when(recycle_shown && !recycle_top, |col| col.child(self.sidebar_item(
             "sb-recycle".into(),
             L::Trash,
             p.text_secondary,
@@ -6083,6 +6135,67 @@ mod pin_insert_tests {
         assert_eq!(pins_with_inserted(&pins, &[p(r"D:\x")], &p(r"D:\gone"), true), None, "not pinned");
     }
 }
+/// `None` is the virtual bin, never a path passed to file or bookmark operations.
+/// Resolve identities again at drop time because Places refreshes asynchronously.
+fn reordered_sidebar_pins(
+    pins: &[PathBuf], bin: bool, position: Option<usize>, from: Option<&Path>, to: Option<&Path>,
+) -> Option<(Vec<PathBuf>, Option<usize>)> {
+    let mut rows: Vec<Option<PathBuf>> = pins.iter().cloned().map(Some).collect();
+    if bin {
+        rows.insert(position.unwrap_or(rows.len()).min(rows.len()), None);
+    }
+    let from = rows.iter().position(|p| p.as_deref() == from)?;
+    let to = rows.iter().position(|p| p.as_deref() == to)?;
+    if from == to { return None; }
+    let row = rows.remove(from);
+    rows.insert(to, row);
+    let position = rows.iter().position(Option::is_none).filter(|i| *i + 1 < rows.len());
+    Some((rows.into_iter().flatten().collect(), position))
+}
+
+#[cfg(test)]
+mod recycle_pin_order_tests {
+    use super::reordered_sidebar_pins;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn recycle_bin_moves_to_top_middle_and_back_to_bottom() {
+        let pins: Vec<_> = ["A", "B", "C"].into_iter().map(PathBuf::from).collect();
+        let (same, top) = reordered_sidebar_pins(&pins, true, None, None, Some(Path::new("A"))).unwrap();
+        assert_eq!(same, pins);
+        assert_eq!(top, Some(0));
+        let (same, middle) = reordered_sidebar_pins(&pins, true, top, None, Some(Path::new("B"))).unwrap();
+        assert_eq!(same, pins);
+        assert_eq!(middle, Some(2));
+        let (same, bottom) = reordered_sidebar_pins(&pins, true, middle, None, Some(Path::new("C"))).unwrap();
+        assert_eq!(same, pins);
+        assert_eq!(bottom, None);
+    }
+
+    #[test]
+    fn folders_can_move_across_or_onto_the_bin() {
+        let pins: Vec<_> = ["A", "B", "C"].into_iter().map(PathBuf::from).collect();
+        let (moved, position) = reordered_sidebar_pins(&pins, true, Some(1), Some(Path::new("A")), Some(Path::new("C"))).unwrap();
+        assert_eq!(moved, [PathBuf::from("B"), PathBuf::from("C"), PathBuf::from("A")]);
+        assert_eq!(position, Some(0));
+        let (moved, position) = reordered_sidebar_pins(&pins, true, None, Some(Path::new("A")), None).unwrap();
+        assert_eq!(moved, [PathBuf::from("B"), PathBuf::from("C"), PathBuf::from("A")]);
+        assert_eq!(position, Some(2));
+    }
+
+    #[test]
+    fn stale_positions_and_missing_targets_are_safe() {
+        let pins: Vec<_> = ["A", "B"].into_iter().map(PathBuf::from).collect();
+        assert_eq!(reordered_sidebar_pins(&pins, true, Some(99), None, Some(Path::new("A"))).unwrap().1, Some(0));
+        assert!(reordered_sidebar_pins(&pins, true, None, None, Some(Path::new("gone"))).is_none());
+        assert!(reordered_sidebar_pins(&pins, true, None, None, None).is_none());
+        assert!(reordered_sidebar_pins(&[], true, None, None, None).is_none());
+        assert!(reordered_sidebar_pins(&pins, false, None, None, Some(Path::new("A"))).is_none());
+        assert_eq!(reordered_sidebar_pins(&pins, false, None, Some(Path::new("A")), Some(Path::new("B"))).unwrap().0,
+            [PathBuf::from("B"), PathBuf::from("A")]);
+    }
+}
+
 /// The room the Explorer look's sidebar keeps at its right for the scrollbar's track.
 const SIDEBAR_BAR_ROOM: f32 = 20.;
 

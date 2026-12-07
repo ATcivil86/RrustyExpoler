@@ -1166,6 +1166,12 @@ pub struct Settings {
     pub show_libraries: bool,
     /// HyperDownload's row stands with the pinned folders, at the top of the sidebar, instead of above the Recycle Bin.
     pub hd_pinned_top: bool,
+    /// Show the Recycle Bin in Pinned instead of below the other sidebar sections.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub recycle_pinned_top: bool,
+    /// Position among pinned folders; absent means the bottom, including after HyperDownload.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recycle_pin_position: Option<usize>,
     /// Each drive in the sidebar says how much of it is used, in numbers ("238 GB / 500 GB"), under its bar. Issue 167.
     pub sidebar_drive_space: bool,
     /// Each drive in the sidebar has its capacity bar under its name (on; discussion 830 asked for a switch to hide them).
@@ -1691,6 +1697,8 @@ impl Default for Settings {
             thumb_disk_mb: None,
             show_libraries: false,
             hd_pinned_top: false,
+            recycle_pinned_top: false,
+            recycle_pin_position: None,
             sidebar_drive_space: false,
             sidebar_drive_bars: true,
             sidebar_drive_free: false,
@@ -2498,6 +2506,19 @@ mod tests {
     }
 
     use super::{Settings, ThemePref};
+
+    #[test]
+    fn recycle_bin_pinning_is_opt_in_and_survives_settings_roundtrip() {
+        let old: Settings = toml::from_str("sidebar_hidden = [\"recycle\"]").unwrap();
+        assert!(!old.recycle_pinned_top);
+        assert_eq!(old.recycle_pin_position, None);
+        assert!(!toml::to_string(&old).unwrap().contains("recycle_pinned_top"));
+        let chosen = Settings { recycle_pinned_top: true, recycle_pin_position: Some(2), ..old };
+        let back: Settings = toml::from_str(&toml::to_string(&chosen).unwrap()).unwrap();
+        assert!(back.recycle_pinned_top);
+        assert_eq!(back.recycle_pin_position, Some(2));
+        assert_eq!(back.sidebar_hidden, vec!["recycle"]);
+    }
 
     #[test]
     fn roundtrip_and_defaults() {

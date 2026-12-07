@@ -959,6 +959,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Araç çubuğunu göster", "Show toolbar"),
     ("Durum çubuğunu göster", "Show status bar"),
     ("Kenar çubuğu bölümleri", "Sidebar sections"),
+    ("Show Recycle Bin in Pinned", "Show Recycle Bin in Pinned"),
+    ("When visible, show it alongside pinned folders instead of below the other sections", "When visible, show it alongside pinned folders instead of below the other sections"),
     ("Sabitlenenlerle aynı klasörleri gösterir", "Shows the same folders as pinned items"),
     ("Düzen ve sıralamayı tüm klasörlerde eşitle", "Use the same layout and sorting in all folders"),
     ("Kapalıyken her klasör kendi görünümünü ve sıralamasını hatırlar.", "When off, each folder remembers its own view and sorting."),
