@@ -4590,6 +4590,7 @@ impl FolderView {
         let tip_folder_size = tip_path.as_ref().and_then(|path| self.known_folder_size(path, on_disk));
         let tip_git = self.git_state_of(ei);
         let item_tips = !crate::fluent_menu::is_open(cx) && !self.native_menu && !self.pointer_away && cx.global::<crate::settings::Settings>().item_hover_details;
+        let (fw_bg, fw_border) = focus_walk_colors(&p);
         let cell = base
             .id(("cell", vi))
             .group("cellgrp")
@@ -4602,8 +4603,10 @@ impl FolderView {
             .when(selected && !renaming_here, |d| d.bg(p.selection).border_1().border_color(p.selection_border))
             .when(selected && renaming_here, |d| d.bg(p.selection).border_1().border_color(transparent_black()))
             .when(!selected, |d| d.border_1().border_color(transparent_black()))
-            // the keyboard focus walked off the selection (Ctrl+arrows): the outline alone
-            .when(is_cursor && !selected && self.focus_walk, |d| d.border_1().border_color(p.selection_border))
+            // keyboard focus during a Ctrl+arrow walk: amber translucent fill + border when selected, amber outline when unselected
+            .when(is_cursor && self.focus_walk && !renaming_here, |d| {
+                d.when(selected, |d| d.bg(fw_bg)).border_1().border_color(fw_border)
+            })
             .when(!selected && part.is_none(), |d| d.hover(|s| s.bg(hover)))
             .when(!selected && part.is_some() && self.grid_hover.is_some_and(|(h, _)| h == vi), |d| d.bg(hover))
             .on_mouse_down(
@@ -7059,9 +7062,22 @@ impl FolderView {
                 // like a striped one)
                 .when(!selected && alternating && vi % 2 == 1, |d| d.bg(p.stripe()))
                 .when(!selected, |d| d.hover(|s| s.bg(if alternating { p.stripe_hover() } else { p.hover })))
-                // the focused one of several: an outline laid over the row, not a border of it, which moved the row's content and its
-                // pill a pixel (issue 276)
-                .when(is_cursor && ((selected && self.selected.len() > 1) || (self.focus_walk && !selected)), |d| {
+                // keyboard focus during a Ctrl+arrow walk: amber translucent fill + border when selected, amber outline when unselected
+                // (laid over the row with `absolute().inset_0()` so it never shifts the row's content or pill, issue 276)
+                .when(is_cursor && self.focus_walk, |d| {
+                    let (fw_bg, fw_border) = focus_walk_colors(&p);
+                    d.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(theme::RADIUS_SM)
+                            .when(selected, |d| d.bg(fw_bg))
+                            .border_1()
+                            .border_color(fw_border),
+                    )
+                })
+                // the focused one of several outside a focus walk: quiet accent outline
+                .when(is_cursor && !self.focus_walk && selected && self.selected.len() > 1, |d| {
                     d.child(div().absolute().inset_0().rounded(theme::RADIUS_SM).border_1().border_color(p.selection_border))
                 })
                 .on_mouse_down(
@@ -8599,6 +8615,16 @@ fn empty_state(p: &Palette, icon: L, title: String, sub: &'static str) -> impl I
         .when(!sub.is_empty(), |d| d.child(div().text_xs().text_color(p.text_tertiary).child(sub)))
 }
 
+/// Translucent amber fill and border for the keyboard focus during a Ctrl+arrow walk:
+/// contrasts clearly against both selected and unselected items in light and dark themes.
+fn focus_walk_colors(p: &Palette) -> (Hsla, Hsla) {
+    let mut fill: Hsla = gpui_kit::rgb(if p.dark { 0xFFB900 } else { 0xF59E0B }).into();
+    fill.a = if p.dark { 0.22 } else { 0.24 };
+    let mut border: Hsla = gpui_kit::rgb(if p.dark { 0xFFB900 } else { 0xD97706 }).into();
+    border.a = 0.90;
+    (fill, border)
+}
+
 /// Inline rename: how far the edit box reaches left of the name (its border plus padding), so
 /// the text inside starts exactly where the name was drawn.
 const RENAME_INSET: f32 = 5.;
@@ -8861,6 +8887,7 @@ impl Render for FolderView {
                     if !this.selected.remove(&ei) {
                         this.selected.insert(ei);
                     }
+                    this.focus_walk = true;
                     cx.notify();
                 }
             }))
