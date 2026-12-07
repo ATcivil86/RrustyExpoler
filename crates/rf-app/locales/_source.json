@@ -17205,5 +17205,17 @@
   "key": "Kısayolları burada oluştur",
   "tr": "Kısayolları burada oluştur",
   "en": "Create shortcuts here"
+ },
+ {
+  "id": "70a9cc48",
+  "key": "Açık camda simgelerin altında gölge",
+  "tr": "Açık camda simgelerin altında gölge",
+  "en": "Shadow under icons on light glass"
+ },
+ {
+  "id": "b3de6b13",
+  "key": "Dock'un camı açık renge döndüğünde beyaz ve açık gri simgeler görünür kalır.",
+  "tr": "Dock'un camı açık renge döndüğünde beyaz ve açık gri simgeler görünür kalır.",
+  "en": "White and light grey icons stay visible when the Dock's glass turns light."
  }
 ]

@@ -2841,4 +2841,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Küçük resimlerde uygulamanın simgesi", "The app's icon on thumbnails"),
     ("Izgarada küçük resmin köşesinde, dosyayı açan uygulamanın küçük simgesi", "In the grid, the small icon of the app that opens the file, in the corner of its thumbnail"),
     ("Yeni sekme  (Ctrl+T) · sağ tık: tüm sekmeler", "New tab  (Ctrl+T) · right-click: all tabs"),
+    ("Açık camda simgelerin altında gölge", "Shadow under icons on light glass"),
+    ("Dock'un camı açık renge döndüğünde beyaz ve açık gri simgeler görünür kalır.", "White and light grey icons stay visible when the Dock's glass turns light."),
 ];
+

@@ -19,6 +19,7 @@
 //! | `icons` | one bitmap with alpha at an exact size for a program, a packaged app, a shell place, a window | the resampling |
 //! | `iconpick` | which picture a dock icon starts from and the sizes it is kept at: the size needed (rest x peak x monitor scale x dock size), the kept sizes, the package logo file or the icon frame to take | all of it |
 //! | `iconload` | the loader: a package's own logo files, a program's icon frame by frame, the shell, a window's icon last; one resampled picture per kept size | the order, the group directory |
+//! | `icon_shadow` | the soft black layer drawn under an icon so a light icon shows on light glass: the icon's alpha moved down, blurred, at 35 % | all of it |
 //! | `resample` | Lanczos-3 on premultiplied colour and the colour bleed into transparent pixels | all of it |
 //! | `island` | turns a GPUI window into an island, places it, shows / hides it | the style bits |
 //! | `system` | primary monitor, the toolbar band, a hidden window that hears about display / DPI / theme / full-screen changes | the placement area |
@@ -88,6 +89,7 @@ pub mod grow;
 pub mod grow_panels;
 pub mod hit;
 pub mod hover;
+pub mod icon_shadow;
 pub mod iconload;
 pub mod iconpick;
 pub mod icons;
