@@ -1085,7 +1085,8 @@ pub struct Settings {
     pub recent_arrivals: bool,
     /// A folder's tab shows its whole path (smaller, cut at the end) instead of its name (issue 162).
     pub tab_shows_path: bool,
-    /// Explorer windows that other programs open are closed and their place opened here (issue 37). Off by default.
+    /// Explorer windows that other programs open are closed and their place opened here (issue 37). Off by default; a new install's
+    /// first start turns it on with the default file manager (`installer::first_start_defaults`).
     pub catch_explorer_windows: bool,
     /// A theme folder's name in `<settings folder>\themes` (colours and icons, issues 93 and 94); empty: none.
     pub theme_folder: String,

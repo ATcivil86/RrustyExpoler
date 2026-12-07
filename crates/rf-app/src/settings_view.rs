@@ -4736,7 +4736,6 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     ]);
     part_at(out.len(), Sub::Integration);
     out.extend(vec![
-        section(p, t!("Deneysel")),
         card(
             p,
             L::AppWindow,
