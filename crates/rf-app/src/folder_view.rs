@@ -4374,7 +4374,7 @@ impl FolderView {
                 }))
                 // a press anywhere else applies the new name, as in Explorer (issue 180)
                 .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| this.commit_rename_if_open(window, cx)))
-                .child(crate::text_menu::input(&inp).appearance(false).small().px_1().text_xs().text_center())
+                .child(crate::text_menu::input(&inp).appearance(false).small().px_1().text_xs().text_center().mt(px(-GRID_RENAME_LIFT)))
                 .into_any_element(),
             // a right-to-left name is split into its two lines here (issue 115: wrapped by GPUI, a long Persian name came out one
             // letter per line)
@@ -8523,6 +8523,8 @@ const RENAME_INSET: f32 = 5.;
 /// How far the rename field is lifted: the kit's text field draws its line 2 px lower than the row draws the same name, so the
 /// name jumped down when F2 opened the box (issue 1146). Measured in Details (rows of 22 to 52 px), List and Columns.
 const RENAME_TEXT_LIFT: f32 = 2.;
+/// The same for the Grid's name box (smaller text, centred): measured 1 px (issue 1146, 1.1.4 still moved it down there).
+const GRID_RENAME_LIFT: f32 = 1.;
 
 /// The empty strip between the rows of the details list and the list's right edge (the preview pane, the other pane, the window).
 ///
