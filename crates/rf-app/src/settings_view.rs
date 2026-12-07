@@ -5783,7 +5783,8 @@ fn index_drives_card(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
     let (drives, auto_soft, auto_hard, clouds) = drive_pick(cx);
     let auto: HashSet<String> = if s.index_hard_drives { auto_hard } else { auto_soft }.into_iter().collect();
     let mut rows = v_flex().py_1();
-    for d in drives {
+    // (an empty slot of a card reader is no drive to index: Windows lists it, and it has nothing in it)
+    for d in drives.into_iter().filter(|d| !d.no_media) {
         let letter = d.letter.to_ascii_uppercase().to_string();
         let on = s.index_drives.iter().any(|l| l.eq_ignore_ascii_case(&letter)) || (s.index_drives.is_empty() && auto.contains(&letter));
         let (auto_at_click, letter_at_click) = (auto.iter().cloned().collect::<Vec<String>>(), letter.clone());
