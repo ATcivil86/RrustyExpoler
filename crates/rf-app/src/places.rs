@@ -106,6 +106,10 @@ pub struct Recent {
     pub target: PathBuf,
     pub used_ms: i64,
     pub is_dir: bool,
+    /// The file's size, when it is a file and the metadata could be read (folders and dead paths keep `None`).
+    pub size: Option<u64>,
+    /// When the file was created, when Windows keeps that stamp (Home's Recent can filter by it).
+    pub created_ms: Option<i64>,
 }
 
 /// Adds `path` to the sidebar's Drives section, or takes it out when it is there (issue 408).
@@ -217,7 +221,14 @@ fn arrived_file(e: &std::fs::DirEntry, meta: &std::fs::Metadata, since: i64) -> 
         return None;
     }
     let at = ms_of(meta.created().or_else(|_| meta.modified()).ok()?);
-    (at >= since).then(|| Recent { name, target: e.path(), used_ms: at, is_dir: false })
+    (at >= since).then(|| Recent {
+        name,
+        target: e.path(),
+        used_ms: at,
+        is_dir: false,
+        size: Some(meta.len()),
+        created_ms: meta.created().ok().map(ms_of),
+    })
 }
 
 #[cfg(test)]
@@ -284,7 +295,14 @@ fn arrivals() -> Vec<Recent> {
         .filter(|(_, at)| *at >= since)
         .filter_map(|(p, at)| {
             let meta = std::fs::metadata(&p).ok()?;
-            Some(Recent { name: p.file_name()?.to_string_lossy().into_owned(), target: p, used_ms: at, is_dir: meta.is_dir() })
+            Some(Recent {
+                name: p.file_name()?.to_string_lossy().into_owned(),
+                target: p,
+                used_ms: at,
+                is_dir: meta.is_dir(),
+                size: (!meta.is_dir()).then(|| meta.len()),
+                created_ms: meta.created().ok().map(ms_of),
+            })
         })
         .collect()
 }
@@ -315,6 +333,8 @@ fn windows_recent(limit: usize) -> Vec<Recent> {
             target: info.target,
             used_ms: t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0),
             is_dir: meta.is_dir(),
+            size: (!meta.is_dir()).then(|| meta.len()),
+            created_ms: meta.created().ok().map(ms_of),
         });
         if out.len() >= limit {
             break;
@@ -325,7 +345,10 @@ fn windows_recent(limit: usize) -> Vec<Recent> {
 
 /// The two lists show the same files at the same times: nothing to draw again.
 fn same_recent(a: &[Recent], b: &[Recent]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.target == y.target && x.used_ms == y.used_ms && x.is_dir == y.is_dir)
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| x.target == y.target && x.used_ms == y.used_ms && x.is_dir == y.is_dir && x.size == y.size && x.created_ms == y.created_ms)
 }
 
 /// Whether two paths name the same folder, whatever the letters' case and a trailing separator. Pure.
@@ -758,7 +781,7 @@ mod recent_merge_tests {
     use std::path::PathBuf;
 
     fn r(p: &str, at: i64) -> Recent {
-        Recent { name: p.into(), target: PathBuf::from(p), used_ms: at, is_dir: false }
+        Recent { name: p.into(), target: PathBuf::from(p), used_ms: at, is_dir: false, size: None, created_ms: None }
     }
 
     /// Issue 421: downloads and copies join Windows' recent items: newest first, each place once, at most the limit.
