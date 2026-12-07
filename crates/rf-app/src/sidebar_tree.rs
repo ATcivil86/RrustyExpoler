@@ -612,6 +612,16 @@ impl SidebarTree {
         if m.shift {
             return;
         }
+        // Commander mode: Space opens or closes the branch under the cursor, drive rows too
+        if key == "space" && crate::commander::enabled() {
+            if !ev.is_held
+                && let Some(id) = self.model.cursor_row().and_then(|row| self.model.rows().get(row)).map(|row| row.id)
+            {
+                self.toggle(id, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         let k = match key {
             "up" => TreeKey::Up,
             "down" => TreeKey::Down,
@@ -1123,6 +1133,36 @@ impl Workspace {
         (self.sidebar_open && self.shows_tree(self.sidebar_rail)).then(|| self.side_tree.view.as_ref().map(|v| v.read(cx).focus.clone())).flatten()
     }
 
+    /// Commander mode (Ctrl+Tab): send focus to the folder tree without changing which file pane it controls.
+    pub(super) fn focus_tree_for_active_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.sidebar_rail {
+            return false;
+        }
+        if !cx.global::<crate::settings::Settings>().sidebar_tree {
+            crate::settings::update(cx, |settings| settings.sidebar_tree = true);
+        }
+        self.ensure_side_tree(window, cx);
+        let Some(focus) = self.tree_focus(cx) else { return false };
+        let path = self.active_tab().read(cx).location().path().map(Path::to_path_buf);
+        window.focus(&focus, cx);
+        if let Some(tree) = self.side_tree.view.clone() {
+            tree.update(cx, |tree, cx| {
+                if let Some(path) = path.as_deref() {
+                    let loads = tree.model.follow(Some(path), tree.now(), true);
+                    tree.start_loads(loads, cx);
+                    if let Some((row, _)) = tree.model.marked_row()
+                        && let Some(id) = tree.model.rows().get(row).map(|row| row.id)
+                    {
+                        tree.model.set_cursor(id);
+                    }
+                }
+                tree.keyboard_entered(cx);
+            });
+        }
+        cx.notify();
+        true
+    }
+
     /// The keyboard came to the tree with Tab: see `SidebarTree::keyboard_entered`.
     pub(super) fn tree_keyboard_entered(&mut self, cx: &mut Context<Self>) {
         if let Some(t) = self.side_tree.view.clone() {
@@ -1145,6 +1185,10 @@ impl Workspace {
             TreeEvent::Menu(path) => self.sidebar_menu(path.clone(), window, cx),
             // from the keyboard: not the physical Shift key's classic menu, and next to the row, not at the mouse
             TreeEvent::KeyMenu(path, at) => self.sidebar_menu_at(path.clone(), false, *at, window, cx),
+            // Commander mode: with two panes Tab goes on round the sidebar and both panes
+            TreeEvent::Leave if crate::commander::enabled() && self.picker().is_none() && self.tabs[self.active].right.is_some() => {
+                self.cycle_focus(true, window, cx);
+            }
             TreeEvent::Leave => {
                 self.focus_active(window, cx);
                 self.active_tab().clone().update(cx, |v, cx| v.keyboard_entered(cx));
