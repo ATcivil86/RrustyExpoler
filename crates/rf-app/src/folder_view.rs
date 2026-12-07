@@ -6179,17 +6179,25 @@ impl FolderView {
             }
         } else {
             let mut in_archive = Vec::new();
+            // plain files go to their programs together, as File Explorer hands a selection over (issue 1363: of several songs a
+            // player that keeps one copy running took one or two, each having been started on its own)
+            let mut plain = Vec::new();
             for i in sel {
                 if !self.entries[i as usize].is_dir() {
                     if let Some(p) = self.path_of(i) {
                         if crate::nav_touch::may_hold_archive(&p) && !p.exists() && crate::archive_view::split(&p).is_some() {
                             // extracted together, one Status Center entry
                             in_archive.push(p);
-                        } else {
+                        } else if rf_win::ftp::is_ftp(&p) {
                             open_in_background(p, cx);
+                        } else {
+                            plain.push(p);
                         }
                     }
                 }
+            }
+            if !plain.is_empty() {
+                std::thread::spawn(move || rf_win::openrules::open_many(plain));
             }
             crate::archive_view::open_items(cx, in_archive);
         }

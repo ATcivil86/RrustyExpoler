@@ -547,6 +547,29 @@ pub fn invoke_verb(owner: HWND, target: &ShellTarget, verb: &str, screen: (i32, 
     }
 }
 
+/// Runs the default command of `target`'s shell menu (what a double click on it does), for all its items at once: File Explorer
+/// hands a selection to the program this way, and a player that keeps one copy running gets every file of it (issue 1363). Call on
+/// the shell STA thread.
+pub fn invoke_default(owner: HWND, target: &ShellTarget) -> anyhow::Result<()> {
+    use windows::Win32::UI::Shell::CMF_DEFAULTONLY;
+    use windows::Win32::UI::WindowsAndMessaging::{GMDI_GOINTOPOPUPS, GetMenuDefaultItem};
+    let (cm, _) = context_menu_for(owner, target)?;
+    let dir = working_dir(target);
+    unsafe {
+        let hmenu = CreatePopupMenu()?;
+        let _ = cm.QueryContextMenu(hmenu, 0, 1, 0x7FFF, CMF_DEFAULTONLY);
+        let id = GetMenuDefaultItem(hmenu, 0, GMDI_GOINTOPOPUPS);
+        let r = if id == u32::MAX || id == 0 {
+            Err(anyhow::anyhow!("the shell menu has no default command"))
+        } else {
+            invoke_offset(owner, &cm, dir.as_deref(), id - 1, (0, 0)).map(|_| ())
+        };
+        let _ = DestroyMenu(hmenu);
+        crate::extpin::pin_loaded();
+        r
+    }
+}
+
 fn verb_of(cm: &IContextMenu, offset: usize) -> String {
     let mut buf = [0u16; 256];
     unsafe {
