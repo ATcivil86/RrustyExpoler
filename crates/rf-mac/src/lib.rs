@@ -244,6 +244,25 @@ impl Folder {
     }
 }
 
+/// The shared crates' own texts (archive errors, file operations…) in the interface's language
+/// (issue 1225): `texts` maps each Turkish text to its translation, from the app's
+/// core-texts.json. Once, at start; without it they stay in Turkish.
+#[uniffi::export]
+pub fn set_core_texts(texts: std::collections::HashMap<String, String>) {
+    let map: std::collections::HashMap<&'static str, &'static str> =
+        texts.into_iter().map(|(k, v)| (&*Box::leak(k.into_boxed_str()), &*Box::leak(v.into_boxed_str()))).collect();
+    if CORE_TEXTS.set(map).is_ok() {
+        rf_core::tr::set_translator(core_text);
+        rf_archive::tr::set_translator(core_text);
+    }
+}
+
+static CORE_TEXTS: std::sync::OnceLock<std::collections::HashMap<&'static str, &'static str>> = std::sync::OnceLock::new();
+
+fn core_text(text: &'static str) -> &'static str {
+    CORE_TEXTS.get().and_then(|m| m.get(text).copied()).unwrap_or(text)
+}
+
 /// Which words the number and date formats use: English ("bytes", "2 h ago", decimal point)
 /// or Turkish ("bayt", "2 saat önce", decimal comma). Same switch as on Windows.
 #[uniffi::export]
@@ -305,29 +324,41 @@ pub fn format_date(ms: i64) -> String {
 /// a fixed amount of memory. Blocks: off the main thread.
 #[uniffi::export]
 pub fn folder_size_with(path: String, on_disk: bool) -> u64 {
+    use std::collections::HashMap;
     use std::os::unix::fs::MetadataExt;
-    use std::sync::{Mutex, OnceLock};
-    // two sizes at a time, whoever asks: a size never takes every core
-    static SLOTS: OnceLock<(Mutex<usize>, std::sync::Condvar)> = OnceLock::new();
-    let (lock, cv) = SLOTS.get_or_init(|| (Mutex::new(0), std::sync::Condvar::new()));
-    {
-        let mut busy = cv.wait_while(lock.lock().unwrap_or_else(|e| e.into_inner()), |n| *n >= 2).unwrap_or_else(|e| e.into_inner());
-        *busy += 1;
-    }
-    struct Release<'a>(&'a (Mutex<usize>, std::sync::Condvar));
-    impl Drop for Release<'_> {
-        fn drop(&mut self) {
-            *self.0 .0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
-            self.0 .1.notify_one();
-        }
-    }
-    let _slot = Release(SLOTS.get().expect("slots"));
-
+    use std::sync::{Arc, Condvar, Mutex, OnceLock};
+    // which drive it is on, first: the limits below are per drive, so a walk stuck on one (a share
+    // that stopped answering) never holds up the sizes of another (issue 963)
     let root = Path::new(&path);
     let Ok(m) = fs::metadata(root) else { return 0 };
     let dev = m.dev();
-    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
-    let pool = POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().num_threads(2).thread_name(|i| format!("rf-size-{i}")).build().expect("size pool"));
+    // two sizes at a time on a drive, whoever asks: a size never takes every core
+    static SLOTS: OnceLock<(Mutex<HashMap<u64, usize>>, Condvar)> = OnceLock::new();
+    let slots = SLOTS.get_or_init(|| (Mutex::new(HashMap::new()), Condvar::new()));
+    {
+        let mut busy = slots.1.wait_while(slots.0.lock().unwrap_or_else(|e| e.into_inner()), |b| b.get(&dev).copied().unwrap_or(0) >= 2).unwrap_or_else(|e| e.into_inner());
+        *busy.entry(dev).or_insert(0) += 1;
+    }
+    struct Release(&'static (Mutex<HashMap<u64, usize>>, Condvar), u64);
+    impl Drop for Release {
+        fn drop(&mut self) {
+            if let Some(n) = self.0 .0.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&self.1) {
+                *n = n.saturating_sub(1);
+            }
+            self.0 .1.notify_all();
+        }
+    }
+    let _slot = Release(slots, dev);
+
+    // and two threads per drive for the folders under it
+    static POOLS: OnceLock<Mutex<HashMap<u64, Arc<rayon::ThreadPool>>>> = OnceLock::new();
+    let pool = POOLS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(dev)
+        .or_insert_with(|| Arc::new(rayon::ThreadPoolBuilder::new().num_threads(2).thread_name(|i| format!("rf-size-{i}")).build().expect("size pool")))
+        .clone();
     // the folder's own files here; its folders on the pool, each walked by size_walk
     let mut total = 0u64;
     let mut dirs = Vec::new();
@@ -514,6 +545,15 @@ fn flags(_: &fs::Metadata) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shared_crates_speak_the_interface_language() {
+        let t = "Klasör oluşturulamadı: {path}";
+        super::set_core_texts([(t.to_string(), "Could not create the folder: {path}".to_string())].into_iter().collect());
+        assert_eq!(rf_core::tr::tr(t), "Could not create the folder: {path}");
+        assert_eq!(rf_archive::tr::tr(t), "Could not create the folder: {path}");
+        assert_eq!(rf_core::tr::tr("başka bir metin"), "başka bir metin");
+    }
+
     use super::*;
 
     #[test]

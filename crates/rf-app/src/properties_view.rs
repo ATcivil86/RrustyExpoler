@@ -980,10 +980,24 @@ impl PropsView {
         .detach();
     }
 
+    /// Items inside an archive: Windows has no file to show (issue 1271), so its Properties link is not offered.
+    fn in_archive(&self) -> bool {
+        self.paths.iter().any(|p| crate::archive_view::split_inside(p).is_some())
+    }
+
     fn windows_properties(&self) {
-        let p = self.paths[0].clone();
-        rf_win::sta::run(move |_| {
-            let _ = rf_win::shell::properties(&p);
+        let paths = self.paths.clone();
+        rf_win::sta::run(move |hwnd| {
+            // Several items: Windows' one dialog for all of them, through their shared menu's Properties, as File Explorer opens it.
+            // WHY (issue 1137): the link opened only the first item's properties, so the Details tab's "(multiple values)" and
+            // "Remove properties and personal information" could not be used on a selection.
+            if paths.len() > 1 {
+                match rf_win::ctxmenu::invoke_verb(hwnd, &rf_win::ctxmenu::ShellTarget::Items(paths.clone()), "properties", (0, 0)) {
+                    Ok(()) => return,
+                    Err(e) => log::warn!("Windows properties of {} items: {e:#}; the first one's instead", paths.len()),
+                }
+            }
+            let _ = rf_win::shell::properties(&paths[0]);
         });
     }
 
@@ -1189,7 +1203,7 @@ impl PropsView {
         }
         out.push(
             link_button(p, "win-props", L::ExternalLink, t!("Windows özellikleri (önceki sürümler ve diğerleri)…"))
-                .on_click(cx.listener(|v, _, _, _| v.windows_properties()))
+                .when(self.in_archive(), |d| d.hidden()).on_click(cx.listener(|v, _, _, _| v.windows_properties()))
                 .into_any_element(),
         );
         out
@@ -1329,7 +1343,7 @@ impl PropsView {
         }
         out.push(
             link_button(p, "win-props", L::ExternalLink, t!("Windows özellikleri (araçlar, donanım, kota)…"))
-                .on_click(cx.listener(|v, _, _, _| v.windows_properties()))
+                .when(self.in_archive(), |d| d.hidden()).on_click(cx.listener(|v, _, _, _| v.windows_properties()))
                 .into_any_element(),
         );
         out
@@ -1661,7 +1675,7 @@ impl PropsView {
     }
 
     fn win_props_link(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        link_button(p, "win-props2", L::ExternalLink, t!("Windows özellikleri…")).on_click(cx.listener(|v, _, _, _| v.windows_properties())).into_any_element()
+        link_button(p, "win-props2", L::ExternalLink, t!("Windows özellikleri…")).when(self.in_archive(), |d| d.hidden()).on_click(cx.listener(|v, _, _, _| v.windows_properties())).into_any_element()
     }
 
     fn render_details(&self, p: &Palette) -> Vec<AnyElement> {
@@ -1872,6 +1886,12 @@ impl PropsView {
 /// Everything the window shows about one item, read on a background thread.
 fn load_one(p: &Path) -> Loaded {
     let mut l = Loaded::default();
+    // an item inside an archive has no file of its own: what the archive says about it (size, dates), nothing read from the disk
+    // (issue 1271: an error in a zip, an empty window in a 7z)
+    if let Some((archive, inner)) = crate::archive_view::split_inside(p) {
+        l.info = Some(archive_item_info(&archive, &inner));
+        return l;
+    }
     let info = rf_win::fileinfo::info(p).map_err(|e| e.to_string());
     let is_dir = info.as_ref().is_ok_and(|i| i.is_dir);
     let is_file = info.as_ref().is_ok_and(|i| !i.is_dir);
@@ -1917,6 +1937,24 @@ fn load_one(p: &Path) -> Loaded {
     }
     l.info = Some(info);
     l
+}
+
+/// The Properties of `inner` in `archive`, from the archive's own listing of the folder that holds it.
+fn archive_item_info(archive: &Path, inner: &Path) -> Result<Info, String> {
+    let parent = inner.parent().unwrap_or(Path::new(""));
+    let name = inner.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let entries = crate::archive_view::list_inside(archive, parent).map_err(|e| e.to_string())?;
+    let e = entries.into_iter().find(|e| *e.name == *name).ok_or_else(|| t!("Arşivde bulunamadı").to_string())?;
+    Ok(Info {
+        is_dir: e.is_dir(),
+        size: e.size,
+        size_on_disk: None,
+        created_ms: e.created_ms,
+        modified_ms: e.modified_ms,
+        accessed_ms: 0,
+        attrs: 0,
+        opens_with: None,
+    })
 }
 
 /// WinVerifyTrust's reason (English, from rf_win::signature) in the UI language.

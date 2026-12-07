@@ -459,6 +459,14 @@ fn open_window(pipe: File, req: Request, cx: &mut App) {
                         s.set_selected_range(0..stem, cx);
                     });
                 });
+            } else {
+                // Open / pick a folder: the list has the keyboard, as in Windows' own dialog: the arrows move in it, Enter opens a
+                // folder, and Enter on nothing is the OK button (issue 1237: with nothing focused, Enter went nowhere and "Select
+                // Folder" needed the mouse)
+                let view = ws.active_view();
+                cx.on_next_frame(window, move |_, window, cx| {
+                    view.read(cx).focus_handle(cx).focus(window, cx);
+                });
             }
             crate::preview_trace::mark("picker: workspace built");
             ws
@@ -681,9 +689,13 @@ pub(crate) fn answer_cancel(ws: &mut Workspace) {
     }
 }
 
-/// Files opened in the window (double click, Enter on the list).
+/// Files opened in the window (double click, Enter on the list). None: Enter on the list with nothing selected, which is the OK
+/// button (issue 1237).
 pub(crate) fn picked(ws: &mut Workspace, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Workspace>) {
     let Some(s) = ws.picker() else { return };
+    if paths.is_empty() {
+        return accept(ws, window, cx);
+    }
     match s.req.mode {
         Mode::Folder => {}
         Mode::Open => {
@@ -702,6 +714,18 @@ pub(crate) fn picked(ws: &mut Workspace, paths: Vec<PathBuf>, window: &mut Windo
 }
 
 /// OK button / Enter in the name box.
+/// Whether every part of `target` after its drive or share is a name Windows allows: none of `: * ? " < > |`, and not ending in a dot
+/// or a space (File Explorer's and Windows' own dialog's rule).
+fn valid_save_target(target: &Path) -> bool {
+    target.components().all(|c| match c {
+        std::path::Component::Normal(n) => {
+            let n = n.to_string_lossy();
+            !n.contains([':', '*', '?', '"', '<', '>', '|']) && !n.ends_with('.') && !n.ends_with(' ')
+        }
+        _ => true,
+    })
+}
+
 pub(crate) fn accept(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
     let Some(s) = ws.picker() else { return };
     let view = ws.active_view();
@@ -759,6 +783,11 @@ pub(crate) fn accept(ws: &mut Workspace, window: &mut Window, cx: &mut Context<W
             };
             if target.is_dir() {
                 return navigate(ws, target, window, cx);
+            }
+            // a name Windows does not allow: said here, the dialog stays open (issue 1315: "Paper title: subtitle.pdf" was handed to the
+            // browser, which saved nothing and said nothing; a colon even names an NTFS stream)
+            if !valid_save_target(&target) {
+                return tell(t!("Dosya adı şu karakterleri içeremez: \\ / : * ? \" < > | ve nokta ile bitemez."), window, cx);
             }
             if target.extension().is_none() {
                 let ext = save_ext(&s.patterns(), &s.req.default_ext);
@@ -958,7 +987,19 @@ pub(crate) fn footer(ws: &mut Workspace, s: &Rc<PickSession>, p: &Palette, windo
 #[cfg(test)]
 mod tests {
     // not `super::*`: gpui's `test` macro would shadow the built-in one
-    use super::{folder_choice, names_text, parse_names, renamed_for_type, resolve, save_ext};
+    use super::{folder_choice, names_text, parse_names, renamed_for_type, resolve, save_ext, valid_save_target};
+
+    /// Issue 1315: a name Windows does not allow ("Paper title: subtitle.pdf") is refused with a word in the dialog, as Windows' own
+    /// dialog does, instead of being handed to the app; the drive's colon of a full path is fine.
+    #[test]
+    fn a_save_name_with_a_character_windows_refuses_is_not_taken() {
+        use std::path::Path;
+        assert!(!valid_save_target(Path::new(r"C:\Users\me\Downloads\Paper title: subtitle.pdf")));
+        assert!(!valid_save_target(Path::new(r"C:\Users\me\Downloads\a?.pdf")));
+        assert!(!valid_save_target(Path::new(r"C:\Users\me\Downloads\rapor.")));
+        assert!(valid_save_target(Path::new(r"C:\Users\me\Downloads\Paper title - subtitle.pdf")));
+        assert!(valid_save_target(Path::new(r"\\server\share\a b.pdf")));
+    }
 
     /// Issue 424: the chosen file type decides the extension, as in Windows' own dialog.
     #[test]
