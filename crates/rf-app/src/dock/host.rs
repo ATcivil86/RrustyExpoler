@@ -1872,18 +1872,47 @@ fn autohide_step(cx: &mut App) -> bool {
     true
 }
 
+fn wake_glass_poll(cx: &mut App) {
+    cx.spawn(async move |cx| {
+        for _ in 0..40 {
+            cx.background_executor().timer(Duration::from_millis(30)).await;
+            let keep_going = cx.update(|cx| {
+                let Some(host) = cx.try_global::<Host>() else { return false };
+                let now = host.now_ms();
+                let mut changed = false;
+                let mut all_settled = true;
+                for p in host.docks.iter().flat_map(|d| &d.placed) {
+                    let mut g = p.glass.borrow_mut();
+                    changed |= g.tick(now);
+                    all_settled &= g.settled();
+                }
+                if changed {
+                    crate::shell::cover::refresh_dock_windows(cx);
+                }
+                !all_settled
+            });
+            if !keep_going {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
 /// The "solid background" switch changed (issue 113): every island's glass goes away or comes back, and the islands paint again.
+/// Updates each `IslandGlass` synchronously before refreshing so `frame_palette` never paints the stale opposite state.
 fn apply_opaque(cx: &mut App) {
     let Some(host) = cx.try_global::<Host>() else { return };
     let on = host.prefs.opaque;
     super::look::set_plain(on);
     let glasses: Vec<Rc<RefCell<IslandGlass>>> = host.docks.iter().flat_map(|d| d.placed.iter().map(|p| p.glass.clone())).collect();
-    on_message_loop(cx, move || {
-        for g in glasses {
-            g.borrow_mut().set_plain(on);
-        }
-    });
-    cx.refresh_windows();
+    for g in glasses {
+        g.borrow_mut().set_plain(on);
+    }
+    crate::shell::cover::refresh_dock_windows(cx);
+    if !on {
+        wake_glass_poll(cx);
+    }
 }
 
 fn hidden_for_fullscreen(told: bool, peek_until: Option<Instant>, now: Instant) -> bool {
