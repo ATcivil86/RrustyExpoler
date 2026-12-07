@@ -399,17 +399,21 @@ fn merge_with(pins: &[PinnedApp], groups: Vec<(String, Vec<Task>)>, foreground: 
     }
     let mut items = Vec::new();
     for (pin, hit) in pins.iter().zip(hits) {
-        let (key, windows, running_icon) = match hit {
+        let (key, windows, running_icon, again) = match hit {
             Some((k, t)) => {
                 let running_icon = if t.is_empty() { None } else { Some(running_app_with(&k, &t, foreground, &has_icon).icon) };
-                (k, t.iter().map(|t| t.hwnd).collect::<Vec<_>>(), running_icon)
+                let again = t.first().and_then(|w| w.relaunch.as_ref()).map(|r| r.program.clone());
+                (k, t.iter().map(|t| t.hwnd).collect::<Vec<_>>(), running_icon, again)
             }
-            None => (pin.aumid.clone().or_else(|| pin.exe.clone()).unwrap_or_else(|| pin.name.to_lowercase()), Vec::new(), None),
+            None => (pin.aumid.clone().or_else(|| pin.exe.clone()).unwrap_or_else(|| pin.name.to_lowercase()), Vec::new(), None, None),
         };
         // A pin's own icon still wins when it is a real icon (a shortcut's icon location, a program with resources). Only a file
         // without any icon of its own - the shell then hands out its generic document picture - yields to the running app's icon.
+        // So does the icon of the very program a window asks to be started again with, when the window asks for an icon of its own:
+        // Chrome's own pin over a profile's windows shows that profile's avatar (with Chrome's icon, which profile ran was not seen).
         let icon = match (&pin.icon, running_icon) {
             (IconSource::File(p), Some(better)) if !has_icon(p) => better,
+            (IconSource::File(p), Some(avatar @ IconSource::Resource { .. })) if again.as_deref().is_some_and(|r| same_program(r, p)) => avatar,
             _ => pin.icon.clone(),
         };
         items.push(DockItem::App(DockApp {
@@ -820,6 +824,9 @@ mod tests {
         const CHROME: &str = r"C:\Program Files\Google\Chrome\Application\chrome.exe";
         let mut t = task(hwnd, CHROME, Some(id));
         t.relaunch = crate::tasklist::relaunch_of(&format!(r#""{CHROME}" --profile-directory={dir}"#), Some(name.into()));
+        if let Some(r) = t.relaunch.as_mut() {
+            r.icon = Some((PathBuf::from(format!(r"C:\Chrome\{name}\Google Profile.ico")), 0));
+        }
         t
     }
 
@@ -867,6 +874,24 @@ mod tests {
             let held: Vec<_> = apps(&merge_with(std::slice::from_ref(&chrome_pin), groups, 0, |_| true)).iter().map(|a| (a.name.clone(), a.pinned, a.windows.clone())).collect();
             assert_eq!(held, [("Chrome".to_string(), true, vec![1]), ("Work - Chrome".to_string(), false, vec![2])]);
         }
+    }
+
+    #[test]
+    fn a_browser_pinned_as_itself_shows_the_avatar_of_the_profile_it_runs() {
+        // Measured: a Chrome window asks to be started again with its profile's avatar. Under Chrome's own pin it had Chrome's icon,
+        // and which profile ran could not be seen.
+        const CHROME: &str = r"C:\Program Files\Google\Chrome\Application\chrome.exe";
+        let default = profile_window(1, "Chrome", "Default", "Home - Chrome");
+        let work = profile_window(2, "Chrome.UserData.Profile1", r#""Profile 1""#, "Work - Chrome");
+        let avatar = |name: &str| IconSource::Resource { file: PathBuf::from(format!(r"C:\Chrome\{name}\Google Profile.ico")), index: 0 };
+        let chrome_pin = PinnedApp { icon: IconSource::File(CHROME.into()), ..profile_pin("Chrome", "") };
+        let icon = |pin: &PinnedApp, groups| apps(&merge_with(std::slice::from_ref(pin), groups, 0, |_| true))[0].icon.clone();
+        assert_eq!(icon(&chrome_pin, vec![group(vec![default.clone()])]), avatar("Home - Chrome"));
+        assert_eq!(icon(&chrome_pin, vec![group(vec![work.clone()])]), avatar("Work - Chrome"));
+        assert_eq!(icon(&chrome_pin, vec![]), IconSource::File(CHROME.into()), "not running: the browser's own icon");
+        // a pin given another icon keeps it
+        let blue = PinnedApp { icon: IconSource::File(r"C:\icons\blue.ico".into()), ..chrome_pin.clone() };
+        assert_eq!(icon(&blue, vec![group(vec![default])]), blue.icon);
     }
 
     #[test]
