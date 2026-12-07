@@ -1229,6 +1229,9 @@ pub struct Settings {
     pub ide_path: String,
     /// "Open in Terminal" starts this program (a path or a name such as `cmd.exe`); empty: Windows Terminal, else PowerShell (issue 224).
     pub terminal_path: String,
+    /// The Windows Terminal profile "Open in Terminal" opens (its GUID, or its name for one without), when `terminal_path` is
+    /// Windows Terminal; empty: Windows Terminal's own default profile.
+    pub terminal_profile: String,
     /// The program "Edit" (F4) opens files with: empty is Notepad (Discord, 2026-11-23: "select an alternative editor (e.g. Sublime
     /// Text, Notepad++, VS Code)").
     pub text_editor_path: String,
@@ -1715,6 +1718,7 @@ impl Default for Settings {
             ide_button: IdePref::GitRepos,
             ide_path: String::new(),
             terminal_path: String::new(),
+            terminal_profile: String::new(),
             text_editor_path: String::new(),
             git_path: String::new(),
             git_integration: true,
@@ -2224,7 +2228,7 @@ impl Settings {
         crate::aliases::set(self.folder_aliases.clone());
         crate::quick_search::set_include_hidden(self.show_hidden);
         rf_win::openrules::set(self.open_rules.clone());
-        rf_win::shell::set_terminal(&self.terminal_path);
+        rf_win::shell::set_terminal(&self.terminal_path, &self.terminal_profile);
         rf_win::git_program::set(&self.git_path);
         rf_win::drives::set_hidden(rf_win::drives::mask_of_letters(&self.hidden_drives));
         // (a text that is no colour is no colour: Windows' accent)
