@@ -169,6 +169,16 @@ fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
     a.to_string_lossy().trim_start_matches(r"\\?\").eq_ignore_ascii_case(b.to_string_lossy().trim_start_matches(r"\\?\"))
 }
 
+/// Whether `dir` is inside a cargo build tree: the DLL runs from `target\<profile>` or
+/// `target\<triple>\<profile>` (tests from `target\<profile>\deps`). A cargo target root has
+/// Cargo's `.rustc_info.json`; an installed copy under a folder merely called `target` does
+/// not. Only a build tree starts its own picker instance.
+fn is_cargo_build_dir(dir: &std::path::Path) -> bool {
+    dir.ancestors()
+        .find(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("target")))
+        .is_some_and(|target| target.join(".rustc_info.json").is_file())
+}
+
 /// Asks rustyfiles. `None`: it couldn't be reached or broke off (the caller shows Windows'
 /// own dialog instead). While the picker is open, `on_event` is called for each action it
 /// reports; `before_request` runs once the picker is reachable (the app's opening events; it
@@ -185,6 +195,7 @@ pub fn pick(
     // the DLL (a dev build). The explicit sidecar wins: a test binary in `target\...\deps` sits
     // beside cargo's hard link of the real `rustyfiles.exe`.
     let dir = own_dir()?;
+    let build_tree = is_cargo_build_dir(&dir);
     let exe = std::fs::read_to_string(dir.join("rustyfiles-exe.txt"))
         .ok()
         .map(|s| {
@@ -222,7 +233,7 @@ pub fn pick(
         // A DLL registered straight from a build tree (`target\release`): the picker must be this
         // build, not the installed one a fresh launch would forward to (and the pipe's other end
         // would not be this exe). An installed DLL and app always come as one version.
-        if dir.components().any(|c| c.as_os_str().eq_ignore_ascii_case("target")) {
+        if build_tree {
             command.env("RUSTYFILES_MULTI_INSTANCE", "1");
         }
         if let Err(e) = command.spawn() {
@@ -263,7 +274,7 @@ pub fn pick(
         }
         let mut out = Vec::new();
         crate::proto::write_msg(&mut out, req).ok()?;
-        if dir.components().any(|c| c.as_os_str().eq_ignore_ascii_case("target")) {
+        if build_tree {
             crate::log("pick: request written");
         }
         if !io(pipe.0, event.0, &mut out, true) {
@@ -294,5 +305,29 @@ pub fn pick(
             crate::log(&format!("pick: answer of {} bytes", body.len()));
             return serde_json::from_value::<Response>(value).ok();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_cargo_build_dir;
+
+    #[test]
+    fn only_a_cargo_target_root_counts_as_a_build_tree() {
+        let root = std::env::temp_dir().join(format!("rf-ipc-target-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let target = root.join("target");
+        let deps = target.join("debug").join("deps");
+        std::fs::create_dir_all(&deps).unwrap();
+        assert!(!is_cargo_build_dir(&deps), "no Cargo metadata yet");
+        std::fs::write(target.join(".rustc_info.json"), b"{}").unwrap();
+        assert!(is_cargo_build_dir(&deps), "target\\debug\\deps is a build tree");
+        let triple = target.join("x86_64-pc-windows-msvc").join("debug");
+        std::fs::create_dir_all(&triple).unwrap();
+        assert!(is_cargo_build_dir(&triple), "target\\<triple>\\debug is a build tree");
+        let installed = root.join("Apps").join("target").join("app");
+        std::fs::create_dir_all(&installed).unwrap();
+        assert!(!is_cargo_build_dir(&installed), "an installed folder named target is not a build tree");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
