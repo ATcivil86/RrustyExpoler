@@ -203,13 +203,26 @@ pub enum Pending {
     Failed,
 }
 
-/// The menu's width: narrower with compact menus, whose text is smaller.
+/// The menu's width: narrower with compact menus, whose text is smaller. Like the rows it follows Settings › Appearance › "Text size".
 fn menu_w() -> f32 {
-    if crate::settings::compact_menus() { 280. } else { 300. }
+    sized(if crate::settings::compact_menus() { 280. } else { 300. })
 }
 /// The quick bar's height: lower with compact menus.
 fn quick_h() -> f32 {
-    if crate::settings::compact_menus() { 37. } else { 45. }
+    sized(if crate::settings::compact_menus() { 37. } else { 45. })
+}
+/// A measure given at the usual text size, at the one chosen in Settings › Appearance › "Text size", in whole pixels.
+fn sized(v: f32) -> f32 {
+    (v * crate::settings::text_scale()).round()
+}
+/// A menu's icon: 16 px at the usual text size, growing and shrinking with the text it stands beside. (The leading column of ticks
+/// and side buttons keeps its 22 px, and its icons theirs: the rows' icons line up across it.)
+fn icon_size() -> Pixels {
+    px(sized(16.))
+}
+/// The text of compact menus: Windows' 12 px at the usual text size.
+fn compact_text() -> Pixels {
+    px(12. * crate::settings::text_scale())
 }
 const EDGE: f32 = 8.;
 const HOVER_DELAY: Duration = Duration::from_millis(220);
@@ -743,6 +756,8 @@ impl LevelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        // Settings › Appearance › "Text size": a window of its own does not get the main window's base size, which its texts are given in
+        window.set_rem_size(px(crate::settings::text_rem()));
         let subs = vec![
             cx.observe(&menu, |_, _, cx| cx.notify()),
             // clicking anywhere outside the menu's windows closes it
@@ -1200,8 +1215,8 @@ impl MenuView {
                 div()
                     .id(("mq", i))
                     .when(explorer_toolbar, |d| d.flex_1())
-                    .when(!explorer_toolbar, |d| d.w(px(36.)))
-                    .h(px(if crate::settings::compact_menus() { 28. } else { 32. }))
+                    .when(!explorer_toolbar, |d| d.w(px(sized(36.))))
+                    .h(px(sized(if crate::settings::compact_menus() { 28. } else { 32. })))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1214,15 +1229,15 @@ impl MenuView {
                             .on_click(cx.listener(move |_, _, window, cx| run_in_main(run.clone(), window, cx)))
                     })
                     .child(if self.original_icons {
-                        Icon::new(q.icon).size(px(16.)).into_any_element()
+                        Icon::new(q.icon).size(icon_size()).into_any_element()
                     } else if self.windows_icons {
                         lucide_menu_icon(icon, true, false, tint)
                     } else {
-                        Icon::new(q.icon).size(px(16.)).into_any_element()
+                        Icon::new(q.icon).size(icon_size()).into_any_element()
                     }),
             );
             if explorer_toolbar && i + 1 < self.quick.len() {
-                row = row.child(div().w(px(1.)).h(px(30.)).bg(p.divider));
+                row = row.child(div().w(px(1.)).h(px(sized(30.))).bg(p.divider));
             }
         }
         v_flex().child(row).child(div().h(px(1.)).mx(px(-liquid::metrics(self.liquid).pad_x)).bg(p.divider)).into_any_element()
@@ -1342,9 +1357,9 @@ impl MenuView {
                         .rounded(px(if self.liquid { m.hl_h / 2.0 } else { 4.0 }))
                         .hover(|d| d.bg(p.hover))
                         .active(|d| d.bg(p.pressed))
-                        .map(|d| if crate::settings::compact_menus() { d.text_size(px(12.)) } else { d.text_sm() })
+                        .map(|d| if crate::settings::compact_menus() { d.text_size(compact_text()) } else { d.text_sm() })
                         .text_color(p.text)
-                        .child(div().w(px(16.)).flex_shrink_0().flex().items_center().justify_center().child(lucide_menu_icon(h.icon, self.windows_icons, self.original_icons, None)))
+                        .child(div().w(icon_size()).flex_shrink_0().flex().items_center().justify_center().child(lucide_menu_icon(h.icon, self.windows_icons, self.original_icons, None)))
                         .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(h.label.clone()))
                         .on_click(cx.listener(move |_, _, window, cx| run_in_main(run.clone(), window, cx)))
                 };
@@ -1366,8 +1381,10 @@ impl MenuView {
                     // this spacer, the 4 px gap and the half's 8 px come before it. The spacer was 16 px also for the ordinary menus, so
                     // both halves of "Rotate left / right" stood 8 px left of the other icons: issue 1161, after #796.)
                     // (compact menus keep no side column: their side buttons stand at the row's end)
+                    // (the paddings and gaps are given in rem, which follows Settings › Appearance › "Text size": the ordinary rows' come
+                    // to half a rem more than these, 8 px at the usual 16)
                     .when((side_col && !crate::settings::compact_menus()) || column, |d| {
-                        d.child(div().w(px(if crate::settings::compact_menus() { liquid::TICK_COL - 6. } else { liquid::TICK_COL + 2. })).flex_shrink_0())
+                        d.child(div().w(px(if crate::settings::compact_menus() { liquid::TICK_COL - 6. } else { liquid::TICK_COL - 6. + crate::settings::text_rem() / 2. })).flex_shrink_0())
                     })
                     .child(l)
                     .child(div().w(px(1.)).h(px(16.)).flex_shrink_0().bg(p.divider))
@@ -1531,16 +1548,16 @@ fn row_content(
         MenuIcon::Tinted(l, c) => lucide_menu_icon(l, explorer_context, original_icons, Some(c)),
         MenuIcon::Image(img) => div()
             .when(!enabled, |d| d.opacity(0.45))
-            .child(gpui_kit::img(img).size(px(16.)))
+            .child(gpui_kit::img(img).size(icon_size()))
             .into_any_element(),
         MenuIcon::Mask(mask) => {
             let color = if enabled { p.text } else { p.text_tertiary };
             match shell_mask_image(&mask, color, cx) {
-                Some(img) => div().child(gpui_kit::img(img).size(px(16.))).into_any_element(),
+                Some(img) => div().child(gpui_kit::img(img).size(icon_size())).into_any_element(),
                 None => div().into_any_element(),
             }
         }
-        MenuIcon::Dot(c) => div().size(px(10.)).rounded_full().bg(c).into_any_element(),
+        MenuIcon::Dot(c) => div().size(px(sized(10.))).rounded_full().bg(c).into_any_element(),
     };
     // Compact menus: Windows' 12 px text, the label 36 px from the edge. A row's side button stands at its end, before the shortcut,
     // instead of in the leading column, which is then there only for the ticks of a level that has them.
@@ -1549,7 +1566,7 @@ fn row_content(
     let lead = lead_side.is_some() || tick != liquid::TickSlot::None;
     h_flex()
         .h_full()
-        .map(|d| if compact { d.px_2().gap_2().text_size(px(12.)) } else { d.px_3().gap_3().text_sm() })
+        .map(|d| if compact { d.px_2().gap_2().text_size(compact_text()) } else { d.px_3().gap_3().text_sm() })
         .items_center()
         .text_color(if enabled { p.text } else { p.text_tertiary })
         // one leading column for both the side buttons and the ticks, at the leading edge (a column for each took
@@ -1559,33 +1576,33 @@ fn row_content(
                 .then(|| Icon::new(L::Check).size(px(14.)).text_color(if enabled { p.text } else { p.text_tertiary }).into_any_element());
             d.child(div().w(px(liquid::TICK_COL)).ml(px(-6.)).flex_shrink_0().flex().items_center().justify_center().children(lead_side.flatten().or(ticked)))
         })
-        .child(div().w(px(16.)).flex_shrink_0().flex().items_center().justify_center().child(icon_el))
+        .child(div().w(icon_size()).flex_shrink_0().flex().items_center().justify_center().child(icon_el))
         .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
         .children(end_side.map(|b| div().flex_shrink_0().flex().items_center().justify_center().child(b)))
         .children(hint.map(|h| div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(h)))
-        .when(sub, |d| d.child(Icon::new(L::ChevronRight).size(px(12.)).text_color(p.text_secondary)))
+        .when(sub, |d| d.child(Icon::new(L::ChevronRight).size(px(sized(12.))).text_color(p.text_secondary)))
         .into_any_element()
 }
 
 /// A tooltip in a menu: with compact menus its text is the menu's 12 px, not the tooltips' usual 14.
 fn menu_tooltip(tip: impl Into<SharedString>, window: &mut Window, cx: &mut App) -> AnyView {
     let tooltip = gpui_kit::component::tooltip::Tooltip::new(tip.into());
-    if crate::settings::compact_menus() { tooltip.text_size(px(12.)).build(window, cx) } else { tooltip.build(window, cx) }
+    if crate::settings::compact_menus() { tooltip.text_size(compact_text()).build(window, cx) } else { tooltip.build(window, cx) }
 }
 
 fn lucide_menu_icon(icon: L, explorer_context: bool, original_icons: bool, tint: Option<Hsla>) -> AnyElement {
     #[cfg(target_os = "windows")]
     if explorer_context && !original_icons {
         if let Some(glyph) = crate::icons::windows_theme_icon_glyph(icon) {
-            return crate::icons::windows_theme_glyph(glyph, px(16.));
+            return crate::icons::windows_theme_glyph(glyph, icon_size());
         }
     }
 
     if original_icons {
-        return Icon::new(icon).size(px(16.)).into_any_element();
+        return Icon::new(icon).size(icon_size()).into_any_element();
     }
 
-    let icon = Icon::new(icon).size(px(16.));
+    let icon = Icon::new(icon).size(icon_size());
     match tint {
         Some(color) => icon.text_color(color).into_any_element(),
         None => icon.into_any_element(),
