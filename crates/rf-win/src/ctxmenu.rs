@@ -663,7 +663,7 @@ pub fn invoke_verb(owner: HWND, target: &ShellTarget, verb: &str, screen: (i32, 
 pub fn invoke_default(owner: HWND, target: &ShellTarget) -> anyhow::Result<()> {
     use windows::Win32::UI::Shell::CMF_DEFAULTONLY;
     use windows::Win32::UI::WindowsAndMessaging::{GMDI_GOINTOPOPUPS, GetMenuDefaultItem};
-    let (cm, _) = context_menu_for(owner, target)?;
+    let (cm, _, _site) = context_menu_for(owner, target)?;
     let dir = working_dir(target);
     unsafe {
         let hmenu = CreatePopupMenu()?;
