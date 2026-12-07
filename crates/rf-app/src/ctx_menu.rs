@@ -232,7 +232,11 @@ impl FolderView {
                 match filled {
                     Ok(subs) => {
                         for (k, children) in subs {
-                            let items = Pending::Ready(Rc::new(to_items(&me, session, &tidy(children), cx)));
+                            let items = if Some(k) == open_with_later {
+                                Pending::Ready(Rc::new(open_with_items(&me, session, children, cx)))
+                            } else {
+                                Pending::Ready(Rc::new(to_items(&me, session, &tidy(children), cx)))
+                            };
                             if Some(k) == open_with_later {
                                 let open_with = with_own_programs(&me, own_later.take().unwrap_or_default(), items);
                                 m.update(cx, |m, cx| m.set_pending("openwith", open_with, cx));
@@ -2037,6 +2041,20 @@ mod send_to_tests {
     }
 }
 
+/// The rows of "Open with": the shell's, but "Choose another app" (the `openas` verb) is ours, the chooser shown directly as a double
+/// click on a type nothing opens shows it: the verb goes through the type's registry keys, which a security suite (360 Total Security)
+/// rewrites, and its window then came up blank (issue 1147).
+fn open_with_items(me: &Me, session: u64, children: Vec<ShellItem>, cx: &mut App) -> Vec<Item> {
+    let v = tidy(children);
+    let at = v.iter().position(|c| c.verb.eq_ignore_ascii_case("openas"));
+    let Some(at) = at else { return to_items(me, session, &v, cx) };
+    let label = v[at].label.clone();
+    let rest: Vec<ShellItem> = v.into_iter().enumerate().filter(|(i, _)| *i != at).map(|(_, c)| c).collect();
+    let mut items = to_items(me, session, &rest, cx);
+    items.insert(at.min(items.len()), Item::action(label, icon(L::LayoutGrid), act(me, |v, _, _| v.open_with())));
+    items
+}
+
 fn split_shell_items(me: &Me, session: u64, shell: Vec<ShellItem>, background: bool, send_to_names: &[String], cx: &mut App) -> (Pending, Pending, Pending) {
     let is_hidden = |it: &ShellItem| !it.verb.is_empty() && HIDDEN_VERBS.contains(&it.verb.to_ascii_lowercase().as_str());
     let has_child_verb = |it: &ShellItem, verb: &str| it.children.iter().any(|c| c.verb.eq_ignore_ascii_case(verb));
@@ -2065,7 +2083,7 @@ fn split_shell_items(me: &Me, session: u64, shell: Vec<ShellItem>, background: b
     let more = to_items(me, session, &tidy(more_src), cx);
 
     let open_with = match open_with {
-        Some(v) => Pending::Ready(Rc::new(to_items(me, session, &tidy(v), cx))),
+        Some(v) => Pending::Ready(Rc::new(open_with_items(me, session, v, cx))),
         None => Pending::Ready(Rc::new(vec![Item::action(t!("Başka bir uygulama seç"), icon(L::LayoutGrid), act(me, |v, _, _| v.open_with()))])),
     };
     let new = match new.filter(|_| background) {
