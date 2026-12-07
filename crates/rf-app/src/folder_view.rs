@@ -321,6 +321,16 @@ enum Row {
     Item(usize),
 }
 
+/// A name's group under Group by › Name: its first letter as a capital. "i" is "İ" only in Turkish, where "ı" is "I" (issue 1372:
+/// "india.vhdx" went under "İ" in every language). Pure.
+fn name_initial(c: char, turkish: bool) -> String {
+    match (c, turkish) {
+        ('i', true) => "İ".into(),
+        ('ı', true) => "I".into(),
+        _ => c.to_uppercase().collect(),
+    }
+}
+
 fn group_key(g: GroupBy, e: &Entry, now: chrono::DateTime<chrono::Local>) -> (u32, String) {
     match g {
         GroupBy::None | GroupBy::Tag | GroupBy::Folder | GroupBy::Property => (0, String::new()),
@@ -346,8 +356,7 @@ fn group_key(g: GroupBy, e: &Entry, now: chrono::DateTime<chrono::Local>) -> (u3
         GroupBy::Name => {
             let c = e.name.chars().next().unwrap_or('#');
             if c.is_alphabetic() {
-                let up: String = if c == 'i' { "İ".into() } else { c.to_uppercase().collect() };
-                (1, up)
+                (1, name_initial(c, crate::i18n::is_tr()))
             } else {
                 (0, "#".into())
             }
@@ -511,6 +520,22 @@ fn in_col_order(order: &[ColKey], mut cells: Vec<(ColKey, AnyElement)>) -> Vec<A
         }
     }
     out
+}
+
+#[cfg(test)]
+mod name_group_tests {
+    use super::name_initial;
+
+    /// Issue 1372: grouped by name, "india.vhdx" went under "İ" in every language. The dotted capital is Turkish only; the dotless
+    /// "ı" is a Turkish letter whose capital is "I".
+    #[test]
+    fn the_dotted_capital_i_is_turkish_only() {
+        assert_eq!(name_initial('i', false), "I");
+        assert_eq!(name_initial('I', false), "I");
+        assert_eq!(name_initial('i', true), "İ");
+        assert_eq!(name_initial('ı', true), "I");
+        assert_eq!(name_initial('ñ', false), "Ñ");
+    }
 }
 
 #[cfg(test)]
