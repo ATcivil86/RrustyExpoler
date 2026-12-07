@@ -2841,4 +2841,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Küçük resimlerde uygulamanın simgesi", "The app's icon on thumbnails"),
     ("Izgarada küçük resmin köşesinde, dosyayı açan uygulamanın küçük simgesi", "In the grid, the small icon of the app that opens the file, in the corner of its thumbnail"),
     ("Yeni sekme  (Ctrl+T) · sağ tık: tüm sekmeler", "New tab  (Ctrl+T) · right-click: all tabs"),
+    ("Yan ada boyutu", "Side islands size"),
+    ("Sol ve sağ adaların boyutunu Dock'tan bağımsız olarak ayarlayın.", "Adjust the left and right islands' size independently from the Dock."),
+    ("Dock ile aynı", "Same as Dock"),
 ];

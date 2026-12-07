@@ -1297,6 +1297,10 @@ pub struct Settings {
     /// The left and the right island are as tall as the middle one (off: they are lower, as they always were). While the dock is thin
     /// under a maximised window all three are the thin height either way.
     pub dock_side_tall: bool,
+    /// When on (default), the left and right islands follow `dock_size`; when off, they use `dock_side_size` independently.
+    pub dock_side_same: bool,
+    /// Independent scale for the left and right islands in percent (75..=150; used when `dock_side_same` is false).
+    pub dock_side_size: u8,
     /// The dock hides at the bottom of the screen and comes up when the pointer reaches the edge (off; issue 112). It reserves no
     /// band then: windows use the whole screen.
     pub dock_autohide: bool,
@@ -1740,6 +1744,8 @@ impl Default for Settings {
             dock_status_order: Vec::new(),
             dock_status_hidden: Vec::new(),
             dock_side_tall: false,
+            dock_side_same: true,
+            dock_side_size: 100,
             dock_autohide: false,
             dock_autohide_windows: false,
             dock_autohide_delay: 9,

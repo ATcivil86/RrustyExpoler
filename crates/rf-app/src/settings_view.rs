@@ -387,12 +387,13 @@ fn build_page(page: Page, p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyEle
         Page::Appearance => appearance(p, s, cx),
         Page::Dock => {
             let size = crate::dock::size_slider::control(p, s, cx);
+            let side = crate::dock::side_card::card(p, s, cx);
             // a part of the dock that could not start tells the page so (a look in the background; not while the search builds pages)
             if !collecting() {
                 crate::dock::parts_status::poll(cx);
             }
             // (the weather-from-position card is part of the page, directly under the weather city's row: `dock_page::page`)
-            crate::dock_page::page(p, s, Some(size))
+            crate::dock_page::page(p, s, Some(size), Some(side))
         }
         Page::Desktop => crate::desktop_page::page(p, s),
         Page::Layout => layout(p, s, cx),
@@ -2345,6 +2346,43 @@ pub(crate) fn slider_for(spec: SliderSpec, p: &Palette, value: u8, focus: FocusH
         }
     })
     .into_any_element()
+}
+
+/// A non-interactive visual-only slider (same track & thumb as [`slider_for`], dimmed and frozen so it cannot be dragged or focused).
+pub(crate) fn slider_frozen(p: &Palette, value: u8, max: u8) -> AnyElement {
+    let frac = if max == 0 { 0.0 } else { (value.min(max) as f32) / (max as f32) };
+    div()
+        .relative()
+        .w(px(SLIDER_W))
+        .h(px(24.))
+        .flex_shrink_0()
+        .opacity(0.42)
+        .child(
+            div()
+                .absolute()
+                .left(px(THUMB / 2.0))
+                .right(px(THUMB / 2.0))
+                .top(px(10.))
+                .h(px(4.))
+                .rounded_full()
+                .bg(p.pressed)
+                .child(div().h_full().rounded_full().bg(p.text_secondary).w(relative(frac))),
+        )
+        .child(
+            div().absolute().top(px(3.)).left_0().right(px(THUMB)).h(px(THUMB)).child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(relative(frac))
+                    .size(px(THUMB))
+                    .rounded_full()
+                    .bg(p.card_bg)
+                    .border_1()
+                    .border_color(p.border)
+                    .child(div().m(px(4.)).size(px(8.)).rounded_full().bg(p.text_secondary)),
+            ),
+        )
+        .into_any_element()
 }
 
 /// Whether the slider `id` is the one being dragged right now (for the lens thumb). A flag left by a drag that ended without its mouse-up
@@ -5721,7 +5759,7 @@ mod search_tests {
     fn noted_on_the_dock_page(s: &Settings, p: &Palette) -> Vec<Found> {
         COLLECT.with(|c| *c.borrow_mut() = Some(Vec::new()));
         COLLECT_AT.with(|a| a.set((Sub::DockGeneral, None)));
-        let _ = crate::dock_page::page(p, s, None);
+        let _ = crate::dock_page::page(p, s, None, None);
         COLLECT.with(|c| c.borrow_mut().take()).unwrap_or_default()
     }
 
