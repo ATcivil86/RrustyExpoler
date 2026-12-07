@@ -361,7 +361,7 @@ fn running_app_with(group: &str, tasks: &[Task], foreground: isize, has_icon: im
 /// The middle island's items: the pinned apps in their given order (each with its windows when it is running), then the running apps
 /// that are not pinned in the order of `groups` (the order the windows first appeared in), then a separator, then the Recycle Bin
 /// and the Downloads folder. A group is taken by one pin only: the pin that names it exactly ([`pin_names`]) first, else the first pin
-/// that matches it by its program.
+/// that matches it by its program (a pin takes such groups in the order of their ids).
 pub fn merge(pins: &[PinnedApp], groups: Vec<(String, Vec<Task>)>, foreground: isize) -> Vec<DockItem> {
     let mut items = merge_with(pins, groups, foreground, super::iconload::has_own_icon_cached);
     use_start_menu_icons(&mut items, super::linkicon::start_menu_icon);
@@ -387,9 +387,14 @@ fn merge_with(pins: &[PinnedApp], groups: Vec<(String, Vec<Task>)>, foreground: 
         .iter()
         .map(|pin| groups.iter().position(|g| g.as_ref().is_some_and(|(k, t)| pin_names(pin, k, t))).and_then(|i| groups[i].take()))
         .collect();
+    // By its program a pin takes the first matching group in the order of their ids, not in the island's order of the running apps:
+    // that order is the user's (a running icon is dragged), and Chrome's own pin took the other profile's windows when one was
+    // dragged past it. Of a browser's groups the first is its own id (`chrome` before `chrome.userdata.profile1`), the one Windows
+    // gives the browser's own shortcut.
     for (pin, hit) in pins.iter().zip(hits.iter_mut()) {
         if hit.is_none() {
-            *hit = groups.iter().position(|g| g.as_ref().is_some_and(|(k, t)| pin_matches(pin, k, t))).and_then(|i| groups[i].take());
+            let first = groups.iter().enumerate().filter_map(|(i, g)| g.as_ref().filter(|(k, t)| pin_matches(pin, k, t)).map(|(k, _)| (k, i))).min();
+            *hit = first.map(|(_, i)| i).and_then(|i| groups[i].take());
         }
     }
     let mut items = Vec::new();
@@ -848,6 +853,20 @@ mod tests {
         assert_eq!(windows(&merge_with(&[home_pin.clone(), chrome_pin.clone()], vec![group(vec![work.clone()])], 0, |_| true)), named(&[("Home - Chrome", vec![]), ("Chrome", vec![2])]));
         // only the pinned profile runs: its pin shows it, whatever comes first
         assert_eq!(windows(&merge_with(&[chrome_pin, home_pin], vec![group(vec![default])], 0, |_| true)), named(&[("Chrome", vec![]), ("Home - Chrome", vec![1])]));
+    }
+
+    #[test]
+    fn a_browser_pinned_as_itself_keeps_the_same_profile_whatever_the_order_of_the_running_apps() {
+        // Chrome pinned as itself, two profiles running, neither pinned. The island's order of the running apps is the user's: an
+        // icon dragged past another rewrites it. Taken in that order, the pin took the other profile when one was dragged, and the
+        // two profiles swapped icons and avatars.
+        let default = profile_window(1, "Chrome", "Default", "Home - Chrome");
+        let work = profile_window(2, "Chrome.UserData.Profile1", r#""Profile 1""#, "Work - Chrome");
+        let chrome_pin = profile_pin("Chrome", "");
+        for groups in [vec![group(vec![work.clone()]), group(vec![default.clone()])], vec![group(vec![default.clone()]), group(vec![work.clone()])]] {
+            let held: Vec<_> = apps(&merge_with(std::slice::from_ref(&chrome_pin), groups, 0, |_| true)).iter().map(|a| (a.name.clone(), a.pinned, a.windows.clone())).collect();
+            assert_eq!(held, [("Chrome".to_string(), true, vec![1]), ("Work - Chrome".to_string(), false, vec![2])]);
+        }
     }
 
     #[test]
