@@ -1127,6 +1127,9 @@ pub struct Settings {
     pub tabs_fit_names: bool,
     /// The List layout fills each column from top to bottom and scrolls sideways, as Explorer's List does (issue 170).
     pub list_columns_first: bool,
+    /// How wide each item of the List (filled row by row) is: a stop of the Size slider, `folder_view::LIST_WIDTHS` and then "as wide
+    /// as the longest name". 1, the width the List always had, unless the slider was moved (issue 797).
+    pub list_item_width: u8,
     /// Ctrl+wheel steps through the layouts (Details, List, Cards, Grid, Columns) and Ctrl+Shift+wheel through the sizes of the one
     /// shown (issue 333). Off: Ctrl+wheel zooms as in Explorer, from the details list into the grid and through its sizes.
     pub ctrl_wheel_layouts: bool,
@@ -1708,6 +1711,7 @@ impl Default for Settings {
             select_on_hover: false,
             tabs_fit_names: false,
             list_columns_first: false,
+            list_item_width: 1,
             ctrl_wheel_layouts: false,
             recent_arrivals: true,
             tab_shows_path: false,

@@ -823,6 +823,11 @@ pub struct FolderView {
     list_cols: Vec<(f32, f32)>,
     /// The column widths measured from the names, and what they were measured for (see `list_column_widths`).
     list_widths: Option<(u64, Vec<f32>)>,
+    /// The List's Size stop (Settings' `list_item_width`, read when the List is drawn) and the width of its items that follows from it.
+    list_size: u8,
+    list_tile_w: f32,
+    /// The longest name's width in the List, and what it was measured for (see `list_fit_width`).
+    list_fit: Option<(u64, f32)>,
     /// Index into GRID_SIZES.
     grid_size: u8,
     /// Index into ROW_SIZES (Details row height), the "Size" slider in Details.
@@ -1173,6 +1178,9 @@ impl FolderView {
             part_tick: false,
             list_cols: Vec::new(),
             list_widths: None,
+            list_size: 1,
+            list_tile_w: LIST_WIDTHS[1],
+            list_fit: None,
             grid_size: DEFAULT_GRID_SIZE,
             row_size: DEFAULT_ROW_SIZE,
             col_drag: None,
@@ -3881,7 +3889,7 @@ impl FolderView {
         match self.grid_style {
             GridStyle::Tiles => px(GRID_SIZES[self.grid_size as usize].0),
             GridStyle::Cards => px(300.),
-            GridStyle::List => px(240.),
+            GridStyle::List => px(self.list_tile_w),
         }
     }
     fn grid_row_h(&self) -> Pixels {
@@ -3933,6 +3941,8 @@ impl FolderView {
         match (self.view_mode, self.grid_style) {
             (ViewMode::Details, _) => Some(self.row_size),
             (ViewMode::Grid, GridStyle::Tiles) => Some(self.grid_size),
+            // (the List filled column by column sizes each column by its names already: no slider there)
+            (ViewMode::Grid, GridStyle::List) if self.list_rows == 0 => Some(self.list_size),
             _ => None,
         }
     }
@@ -3963,7 +3973,11 @@ impl FolderView {
     /// One size of the layout shown bigger (`delta` > 0) or smaller, where it has sizes.
     fn step_size(&mut self, delta: i32, cx: &mut Context<Self>) {
         let Some(now) = self.layout_size() else { return };
-        let max = if self.view_mode == ViewMode::Details { ROW_SIZES.len() } else { GRID_SIZES.len() } as i32 - 1;
+        let max = match (self.view_mode, self.grid_style) {
+            (ViewMode::Details, _) => ROW_SIZES.len(),
+            (_, GridStyle::List) => LIST_WIDTHS.len() + 1,
+            _ => GRID_SIZES.len(),
+        } as i32 - 1;
         let next = (now as i32 + delta).clamp(0, max) as u8;
         if next != now {
             self.set_layout_size(next, cx);
@@ -3974,6 +3988,14 @@ impl FolderView {
         match (self.view_mode, self.grid_style) {
             (ViewMode::Details, _) => self.row_size = n.min(ROW_SIZES.len() as u8 - 1),
             (ViewMode::Grid, GridStyle::Tiles) => self.grid_size = n.min(GRID_SIZES.len() as u8 - 1),
+            (ViewMode::Grid, GridStyle::List) => {
+                // (one width for every folder, as the List had: kept in Settings, not with the folder's layout)
+                let n = n.min(LIST_WIDTHS.len() as u8);
+                self.list_size = n;
+                crate::settings::update(cx, |s| s.list_item_width = n);
+                cx.notify();
+                return;
+            }
             _ => return,
         }
         self.remember_layout(cx);
@@ -4161,6 +4183,47 @@ impl FolderView {
         }
         self.list_widths = Some((key, widths.clone()));
         widths
+    }
+
+    /// The width of every item of the List filled row by row, from the Size slider (issue 797: "names are truncated after only a few
+    /// characters"): one of [`LIST_WIDTHS`], or at the last stop the longest name's, as wide as the view allows.
+    fn list_cell_width(&mut self, room: f32, show_ext: bool, window: &mut Window) -> f32 {
+        match LIST_WIDTHS.get(self.list_size as usize) {
+            Some(&w) => w,
+            None => self.list_fit_width(show_ext, window).min(room.max(LIST_COL_MIN)),
+        }
+    }
+
+    /// The longest name of the folder as the List draws it, with the icon and the padding around it. Kept until the folder, the
+    /// names or the text size change; a folder of more than `LIST_MEASURE_MOST` items gets the widest column of the List instead,
+    /// as `list_column_widths` does.
+    fn list_fit_width(&mut self, show_ext: bool, window: &mut Window) -> f32 {
+        if self.visible.len() > LIST_MEASURE_MOST {
+            return LIST_COL_MAX;
+        }
+        let font_px = crate::settings::list_text_px(window);
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (self.entries_gen, show_ext, f32::from(font_px).to_bits(), &self.visible).hash(&mut h);
+            self.renamed.as_ref().map(|(a, b)| (a.to_string(), b.to_string())).hash(&mut h);
+            h.finish()
+        };
+        if let Some((k, w)) = self.list_fit
+            && k == key
+        {
+            return w;
+        }
+        let style = window.text_style();
+        let mut most = 0f32;
+        for &ei in &self.visible {
+            let name = self.row_label(&self.entries[ei as usize], show_ext, self.renamed.as_ref());
+            let w = window.text_system().layout_line(&name, font_px, &[style.to_run(name.len())], None).width;
+            most = most.max(f32::from(w));
+        }
+        let w = (most + LIST_CELL_CHROME).max(LIST_COL_MIN);
+        self.list_fit = Some((key, w));
+        w
     }
 
     /// The column of the List filled column by column under content x `x` (the nearest one).
@@ -7327,6 +7390,12 @@ impl FolderView {
             self.render_column_list(list_rows_before, window, cx)
         } else if self.view_mode == ViewMode::Grid {
             let avail = self.content_width - px(12.);
+            if self.grid_style == GridStyle::List {
+                let s = cx.global::<crate::settings::Settings>();
+                let (size, show_ext) = (s.list_item_width.min(LIST_WIDTHS.len() as u8), s.show_extensions);
+                self.list_size = size;
+                self.list_tile_w = self.list_cell_width(f32::from(avail), show_ext, window);
+            }
             let cols = ((avail / (self.grid_tile_w() + GRID_GAP)).floor() as usize).max(1);
             self.grid_cols = cols;
             let rows = if self.grid_grouped() { self.grid_units_now().0.len() } else { count.div_ceil(cols) };
@@ -8614,6 +8683,9 @@ const LIST_COL_MIN: f32 = 140.;
 const LIST_COL_MAX: f32 = 460.;
 const LIST_CELL_CHROME: f32 = 8. + 20. + 8. + 8. + 12.;
 const LIST_MEASURE_MOST: usize = 4000;
+/// The List's item widths at the Size slider's stops (the second, 240, is the width it always had); the stop after the last is "as
+/// wide as the longest name" (issue 797).
+const LIST_WIDTHS: [f32; 4] = [180., 240., 320., 420.];
 /// Grid sizes (Ctrl+= / Ctrl+-): tile width, row height, thumbnail pixels. A row is high enough for the picture and two whole lines
 /// of the name (see `tile_name_room`).
 pub(crate) const GRID_SIZES: [(f32, f32, u32); 8] = [(76., 102., 64), (92., 114., 80), (124., 150., 128), (172., 204., 192), (236., 276., 272), (412., 456., 512), (604., 648., 768), (796., 848., 1024)];
