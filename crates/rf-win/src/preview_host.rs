@@ -713,6 +713,13 @@ fn client_rect(rect: RECT) -> RECT {
     RECT { left: 0, top: 0, right: (rect.right - rect.left).max(1), bottom: (rect.bottom - rect.top).max(1) }
 }
 
+/// Shows `hwnd` far off the screen, unowned and without activating it, at `w` x `h` (see `load`).
+fn show_off_screen(hwnd: HWND, w: i32, h: i32) {
+    unsafe {
+        let _ = SetWindowPos(hwnd, None, -32000, -32000, w.max(1), h.max(1), SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+    }
+}
+
 /// Sizes and moves `hwnd` while it remains hidden and unowned.
 fn position_hidden(hwnd: HWND, rect: RECT) {
     let w = (rect.right - rect.left).max(1);
@@ -818,7 +825,13 @@ fn load(hwnd: HWND, path: &Path, rect: RECT, colors: &Colors) -> Option<IPreview
         }
         let r = client_rect(rect);
         ph.SetWindow(hwnd, &r).ok()?;
-        ph.DoPreview().ok()?;
+        if ph.DoPreview().is_err() {
+            // Excel's handler refuses a hidden host (0x80070006 on Windows 10, issue 1308: an empty pane where File Explorer shows
+            // the sheet). Once more with the host shown off the screen, still unowned and not activated, so the rule of the hidden
+            // host (issue 471) holds for every handler that takes it; `attach_and_position` then brings it over the pane.
+            show_off_screen(hwnd, r.right, r.bottom);
+            ph.DoPreview().ok()?;
+        }
         Some(ph)
     }
 }
