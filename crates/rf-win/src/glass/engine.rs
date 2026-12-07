@@ -37,7 +37,7 @@ use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError};
-use windows::Win32::Foundation::{HWND, LUID, POINT, RECT};
+use windows::Win32::Foundation::{HANDLE, HWND, LUID, POINT, RECT};
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Graphics::DirectComposition::{DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual};
 use windows::Win32::Graphics::Dwm::{
@@ -49,6 +49,9 @@ use windows::Win32::Graphics::Dxgi::{
     DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice, IDXGIDevice3, IDXGIFactory2, IDXGISwapChain1,
 };
 use windows::Win32::Graphics::Gdi::{ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+use windows::Win32::System::StationsAndDesktops::{
+    CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, GetUserObjectInformationW, OpenInputDesktop, UOI_NAME,
+};
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -117,6 +120,34 @@ const STATS_EVERY: Duration = Duration::from_secs(5);
 const DEVICE_CHECK_EVERY: Duration = Duration::from_secs(1);
 /// How often a running session backend looks again at the permission it was started on (reading it is a cheap, silent query).
 const ACCESS_CHECK_EVERY: Duration = Duration::from_secs(10);
+/// How often the input desktop is looked at while a capture waits for the user's ordinary one.
+const INPUT_DESKTOP_CHECK_EVERY: Duration = Duration::from_millis(250);
+
+/// Whether a desktop's name is the user's ordinary input desktop. The lock screen and a secure desktop (UAC) are named "Winlogon":
+/// a capture opened from our desktop while those are the input desktop belongs to the wrong desktop and never delivers a frame, and
+/// a glass window that never gets a frame stays `Starting` for ever (it neither falls back nor retries: the island keeps its own fill).
+/// The pure part, tested below.
+fn desktop_name_ready(name: &str) -> bool {
+    name.trim_matches('\0').eq_ignore_ascii_case("Default")
+}
+
+/// Whether the input desktop is the user's ordinary one now. Opening it also fails while a secure desktop is in front; that is a
+/// "not yet", not an error.
+fn input_desktop_ready() -> bool {
+    // SAFETY: a read-only handle to the input desktop, closed here; the name is copied into a buffer of 64 wide characters.
+    unsafe {
+        let Ok(desk) = OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS) else { return false };
+        let mut name = [0u16; 64];
+        let mut needed = 0u32;
+        let read = GetUserObjectInformationW(HANDLE(desk.0), UOI_NAME, Some(name.as_mut_ptr() as *mut _), (name.len() * 2) as u32, Some(&mut needed));
+        let _ = CloseDesktop(desk);
+        if read.is_err() {
+            return false;
+        }
+        let units = (needed as usize / 2).min(name.len());
+        desktop_name_ready(&String::from_utf16_lossy(&name[..units]))
+    }
+}
 
 /// The wait of a turn on a quiet desktop. Only Desktop Duplication needs the shorter one while a lens is held (see `LENS_WAIT_MS`).
 /// How long the loop sleeps when no glass is worked for. Covered glass may come into view at any moment and nothing tells (the z order
@@ -1002,6 +1033,11 @@ struct Engine {
     /// Set while Desktop Duplication is in use because a session could not be had (not because the system said no): the engine tries a
     /// session again on this schedule (`retry.rs`) and goes back to sessions, and so back to visible windows, when one opens.
     session_retry: Option<SessionRetry>,
+    /// Whether the input desktop was the user's ordinary one ("Default") at the last look, and when. Cached: the check opens the
+    /// desktop, and the loop may come back every few milliseconds while it waits.
+    input_desktop: Option<(Instant, bool)>,
+    /// A wait for the user's desktop has been logged and has not ended yet (the log line is written once per wait, not per turn).
+    input_desktop_waiting: bool,
 }
 
 /// The multithreaded WinRT apartment of the engine thread: entered before any WinRT object is touched, left when the thread ends (also
@@ -1077,6 +1113,8 @@ impl Engine {
             session_worked: false,
             throttle: None,
             session_retry: None,
+            input_desktop: None,
+            input_desktop_waiting: false,
         }
     }
 
@@ -1572,6 +1610,26 @@ impl Engine {
         }
     }
 
+    /// Whether a capture may be opened now: the input desktop must be the user's ordinary one (see [`input_desktop_ready`]). Cached
+    /// for a moment, because the loop comes back every few milliseconds while it waits.
+    fn desktop_ready(&mut self, now: Instant) -> bool {
+        if let Some((at, ready)) = self.input_desktop
+            && now.duration_since(at) < INPUT_DESKTOP_CHECK_EVERY
+        {
+            return ready;
+        }
+        let ready = input_desktop_ready();
+        if ready && self.input_desktop_waiting {
+            log::info!("glass: the user's desktop is in front again; the screen capture starts");
+            self.input_desktop_waiting = false;
+        } else if !ready && !self.input_desktop_waiting {
+            log::info!("glass: the input desktop is not the user's yet (a lock screen or a secure desktop is in front); the screen capture waits");
+            self.input_desktop_waiting = true;
+        }
+        self.input_desktop = Some((now, ready));
+        ready
+    }
+
     /// One capture per monitor that has an ACTIVE window (shown and not covered); none for the others. A capture whose glass is no
     /// longer seen is kept for `SESSION_GRACE` (and not used), then closed, and opened again when a glass needs it. The first one made
     /// also decides the backend.
@@ -1591,6 +1649,12 @@ impl Engine {
             self.mons.remove(&k);
         }
         let now = Instant::now();
+        // A capture opened while the lock screen (or a secure desktop) is the input desktop is made from the wrong desktop and never
+        // delivers a frame; the windows then stay `Starting` and paint their own fill for good. Wait for the user's desktop first:
+        // the loop turns again (and comes back here) while a visible window wants a capture.
+        if want.iter().any(|hmon| !self.mons.contains_key(hmon)) && !self.desktop_ready(now) {
+            return;
+        }
         for hmon in want {
             if self.mons.contains_key(&hmon) || !self.reopen.due(hmon, now) {
                 continue;
@@ -2020,6 +2084,16 @@ impl Engine {
 mod tests {
     use super::super::LookParams;
     use super::*;
+
+    #[test]
+    fn only_the_users_ordinary_input_desktop_may_be_captured() {
+        assert!(desktop_name_ready("Default"));
+        assert!(desktop_name_ready("default"));
+        assert!(desktop_name_ready("Default\0"));
+        assert!(!desktop_name_ready("Winlogon"), "the lock screen and a secure desktop");
+        assert!(!desktop_name_ready("Secure Desktop"));
+        assert!(!desktop_name_ready(""));
+    }
 
     #[test]
     fn a_menu_of_ours_in_front_leaves_the_window_it_came_from_in_front() {
