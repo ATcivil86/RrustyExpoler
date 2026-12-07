@@ -659,6 +659,18 @@ impl FolderView {
                             }
                         });
                     }
+                    // a bare name with no folder (VMware's copy out of a virtual machine puts only "file.txt" on the clipboard and
+                    // makes the file when the shell's own paste asks for it, issue 1029: our copy failed with "file not found"):
+                    // Windows' own paste, which File Explorer uses
+                    Some((paths, _)) if paths.iter().any(|p| !p.is_absolute()) => {
+                        log::info!("paste: the clipboard names {} item(s) without a folder; Windows' own paste takes it", paths.len());
+                        let target = rf_win::ctxmenu::ShellTarget::Background(dir.clone());
+                        rf_win::sta::run(move |owner| {
+                            if let Err(e) = rf_win::ctxmenu::invoke_verb(owner, &target, "paste", (0, 0)) {
+                                log::warn!("paste of items without a folder: {e:#}");
+                            }
+                        });
+                    }
                     Some((paths, kind)) => crate::status_center::transfer_then(cx, kind, paths, dir, select),
                     None => crate::status_center::paste_virtual(cx, dir, select),
                 }
