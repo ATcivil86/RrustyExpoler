@@ -5833,6 +5833,8 @@ fn index_drives_card(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
                     .child(Icon::new(L::Cloud).size(px(14.)).text_color(p.text_secondary))
                     .child(
                         v_flex()
+                            .flex_1()
+                            .min_w_0()
                             .child(div().text_sm().child(t!("Bulut klasörleri")))
                             .child(div().text_xs().text_color(p.text_secondary).child(t!("OneDrive ve benzeri bulut klasörleri buradan seçilir: seçilen klasörün kendi dizini tutulur, seçilmeyen disk taranırken atlanır."))),
                     ),
@@ -5868,13 +5870,12 @@ fn index_drives_card(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
             );
         }
     }
-    card(
-        p,
-        L::Network,
-        t!("Dizine alınacak sürücüler"),
-        Some(t!("Ağ sürücüleri (SMB paylaşımları) buradan seçilirse dizine alınır: değişiklikler izlenir ve dizin arada bir yeniden taranır. Bulut klasörleri (OneDrive ve benzeri) de buradan seçilir. Hiçbir sürücü seçilmemişse yerel diskler otomatik dizine alınır.")),
-        rows.into_any_element(),
-    )
+    // the list stands under the card's words, not in the place of its control: a control keeps its own width, and the long line of
+    // the cloud folders made the list wider than the card, with the switches cut off at its right end
+    shell(p)
+        .child(card_body(p, L::Network, t!("Dizine alınacak sürücüler").into(), Some(t!("Ağ sürücüleri (SMB paylaşımları) buradan seçilirse dizine alınır: değişiklikler izlenir ve dizin arada bir yeniden taranır. Bulut klasörleri (OneDrive ve benzeri) de buradan seçilir. Hiçbir sürücü seçilmemişse yerel diskler otomatik dizine alınır.")).map(Into::into), None))
+        .child(rows)
+        .into_any_element()
 }
 
 /// "Local drives' file names are kept in an index … · C:\ 2.1 million entries, 84 MB · E:\ indexing…"
