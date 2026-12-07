@@ -886,6 +886,7 @@ pub fn network_icon(g: NetworkGlyph) -> L {
         NetworkGlyph::WiFi(2) => L::WifiHigh,
         NetworkGlyph::WiFi(_) => L::Wifi,
         NetworkGlyph::Other => L::Network,
+        NetworkGlyph::NoInternet => L::GlobeOff,
     }
 }
 
@@ -1588,6 +1589,7 @@ mod tests {
     fn every_symbol_follows_its_state() {
         assert_eq!(network_icon(NetworkGlyph::Off), L::WifiOff);
         assert_eq!(network_icon(NetworkGlyph::Ethernet), L::EthernetPort);
+        assert_eq!(network_icon(NetworkGlyph::NoInternet), L::GlobeOff, "issue 1325: Windows' globe for no internet");
         let steps: Vec<L> = (0..=3).map(|s| network_icon(NetworkGlyph::WiFi(s))).collect();
         assert_eq!(steps, vec![L::WifiZero, L::WifiLow, L::WifiHigh, L::Wifi]);
         assert_eq!(volume_icon(VolumeGlyph::Muted), L::VolumeX);
