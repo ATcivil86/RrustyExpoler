@@ -154,6 +154,8 @@ pub enum NetworkGlyph {
     WiFi(u8),
     /// Connected through something else.
     Other,
+    /// Connected, but the connection reaches the local network only (issue 1325).
+    NoInternet,
 }
 
 pub fn glyph(s: &NetworkSnapshot) -> NetworkGlyph {
@@ -162,6 +164,7 @@ pub fn glyph(s: &NetworkSnapshot) -> NetworkGlyph {
     }
     match &s.link {
         Link::Disconnected => NetworkGlyph::Off,
+        _ if s.reach == Reach::Local => NetworkGlyph::NoInternet,
         Link::Ethernet => NetworkGlyph::Ethernet,
         Link::WiFi { bars, .. } => NetworkGlyph::WiFi(wifi_steps(*bars)),
         Link::Cellular | Link::Other => NetworkGlyph::Other,
@@ -468,6 +471,12 @@ mod tests {
         assert_eq!(glyph(&snap(Link::WiFi { name: "x".into(), bars: 0 })), NetworkGlyph::WiFi(0));
         assert_eq!(glyph(&snap(Link::Cellular)), NetworkGlyph::Other);
         assert_eq!(glyph(&snap(Link::Other)), NetworkGlyph::Other);
+        // issue 1325: connected, but Windows says the connection reaches the local network only: the symbol says so, as Windows'
+        // own does (the network panel already wrote "No internet", the island's symbol did not change)
+        let local = |link| NetworkSnapshot { reach: Reach::Local, ..snap(link) };
+        assert_eq!(glyph(&local(Link::WiFi { name: "x".into(), bars: 5 })), NetworkGlyph::NoInternet);
+        assert_eq!(glyph(&local(Link::Ethernet)), NetworkGlyph::NoInternet);
+        assert_eq!(glyph(&local(Link::Disconnected)), NetworkGlyph::Off);
     }
 
     #[test]

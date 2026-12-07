@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "«%@» нельзя переместить в Корзину: на его томе её нет.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld объектов нельзя переместить в Корзину: на их томе её нет.",
+"Do you want to delete them immediately? This can’t be undone.": "Удалить их сразу? Это действие нельзя отменить.",
+"Delete Immediately": "Удалить сразу",
 "Package Folder Extensions": "Расширения папок-пакетов",
 "Add Package Extension": "Добавить расширение пакета",
 "Edit Package Extension": "Изменить расширение пакета",

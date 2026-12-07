@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "ไม่สามารถย้าย “%@” ไปยังถังขยะได้ เพราะวอลุ่มของรายการนี้ไม่มีถังขยะ",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "ไม่สามารถย้าย %lld รายการไปยังถังขยะได้ เพราะวอลุ่มของรายการเหล่านี้ไม่มีถังขยะ",
+"Do you want to delete them immediately? This can’t be undone.": "ต้องการลบทันทีหรือไม่ การทำงานนี้เลิกทำไม่ได้",
+"Delete Immediately": "ลบทันที",
 "Package Folder Extensions": "นามสกุลของโฟลเดอร์แพ็คเกจ",
 "Add Package Extension": "เพิ่มนามสกุลแพ็คเกจ",
 "Edit Package Extension": "แก้ไขนามสกุลแพ็คเกจ",

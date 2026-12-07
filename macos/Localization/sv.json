@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "”%@” kan inte flyttas till papperskorgen eftersom dess volym inte har någon.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld objekt kan inte flyttas till papperskorgen eftersom deras volym inte har någon.",
+"Do you want to delete them immediately? This can’t be undone.": "Vill du radera dem direkt? Det går inte att ångra.",
+"Delete Immediately": "Radera direkt",
 "Package Folder Extensions": "Filändelser för paketmappar",
 "Add Package Extension": "Lägg till paketfiländelse",
 "Edit Package Extension": "Redigera paketfiländelse",

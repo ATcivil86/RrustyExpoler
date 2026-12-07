@@ -196,6 +196,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         return [(tabs[active], leftList)] + (tabs[active].right.map { [($0, rightList)] } ?? [])
     }
     private var watcher: DirectoryWatcher?
+    private var otherWatcher: DirectoryWatcher? { didSet { if otherWatcher == nil { otherWatcherURL = nil } } }
+    private var otherWatcherURL: URL?
 
     private var sidebarWidth: CGFloat = {
         let w = UserDefaults.standard.double(forKey: "sidebarWidth")
@@ -679,6 +681,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             watch()
             updateChrome()
             l.focus()
+        } else if t.url != otherWatcherURL {
+            // the other pane went elsewhere: its watch follows it
+            watch()
         }
     }
 
@@ -690,6 +695,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         tabs.insert(t, at: active + 1)
         active += 1
         navBar.omnibar.end()
+        leaveDualLayout()
         load(t)
         refreshTabs()
         if AppSettings.newTabAddress { DispatchQueue.main.async { [weak self] in self?.navBar.omnibar.begin(.path) } }
@@ -715,8 +721,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         active += 1
         navBar.omnibar.end()
+        leaveDualLayout()
         load(t)
         refreshTabs()
+    }
+
+    /// A new tab came in front of a split one: the window is laid out for it at once (issue 969:
+    /// Settings opened from a split tab kept the other pane on screen until something else laid
+    /// the window out, some seconds later).
+    private func leaveDualLayout() {
+        if !dual { rightActive = false }
+        leftList.card.isActivePane = false
+        rightList.card.isActivePane = false
+        root.needsLayout = true
     }
 
     /// This window for `RustyFiles --state` (StateAPI): its tabs, each one's folder and selection.
@@ -1268,6 +1285,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     private func watch() {
         watcher = tab.isPage || !tab.url.isFileURL ? nil : DirectoryWatcher(url: tab.url) { [weak self] in self?.reload() }
+        // the other pane of a dual pane is watched too: a file moved out of it (dragged to this
+        // pane, say) leaves its list at once, not only after a refresh (issue 1357)
+        let other = dual ? (rightActive ? tabs[active] : tabs[active].right) : nil
+        if let other, !other.isPage, other.url.isFileURL, other.url != tab.url {
+            otherWatcherURL = other.url
+            otherWatcher = DirectoryWatcher(url: other.url) { [weak self, weak other] in
+                guard let self, let other, let l = self.listFor(other) else { return }
+                if l.url == other.url { other.selection = l.selectedNames }
+                self.load(other, keepScroll: true)
+            }
+        } else {
+            otherWatcher = nil
+        }
     }
 
     private static func describe(_ error: Error, at url: URL) -> (text: String, needsAccess: Bool) {

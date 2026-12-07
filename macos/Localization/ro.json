@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "„%@” nu poate fi mutat în Coș deoarece volumul său nu are unul.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld articole nu pot fi mutate în Coș deoarece volumul lor nu are unul.",
+"Do you want to delete them immediately? This can’t be undone.": "Doriți să le ștergeți imediat? Acțiunea nu poate fi anulată.",
+"Delete Immediately": "Șterge imediat",
 "Package Folder Extensions": "Extensii pentru dosare-pachet",
 "Add Package Extension": "Adăugați o extensie de pachet",
 "Edit Package Extension": "Editați extensia de pachet",

@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "Không thể chuyển “%@” vào Thùng rác vì ổ đĩa của nó không có Thùng rác.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "Không thể chuyển %lld mục vào Thùng rác vì ổ đĩa của chúng không có Thùng rác.",
+"Do you want to delete them immediately? This can’t be undone.": "Bạn có muốn xóa ngay không? Không thể hoàn tác.",
+"Delete Immediately": "Xóa ngay",
 "Package Folder Extensions": "Phần mở rộng của thư mục gói",
 "Add Package Extension": "Thêm phần mở rộng gói",
 "Edit Package Extension": "Sửa phần mở rộng gói",

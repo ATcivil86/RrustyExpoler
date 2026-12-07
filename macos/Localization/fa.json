@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "«%@» را نمی‌توان به سطل زباله برد، چون حجم آن سطل زباله ندارد.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld مورد را نمی‌توان به سطل زباله برد، چون حجم آن‌ها سطل زباله ندارد.",
+"Do you want to delete them immediately? This can’t be undone.": "می‌خواهید آن‌ها را فوراً حذف کنید؟ این کار برگشت‌پذیر نیست.",
+"Delete Immediately": "حذف فوری",
 "Package Folder Extensions": "پسوندهای پوشه‌های بسته",
 "Add Package Extension": "افزودن پسوند بسته",
 "Edit Package Extension": "ویرایش پسوند بسته",

@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "“%@” nevar pārvietot uz atkritni, jo tā sējumam tādas nav.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld vienumus nevar pārvietot uz atkritni, jo to sējumam tādas nav.",
+"Do you want to delete them immediately? This can’t be undone.": "Vai vēlaties tos dzēst nekavējoties? To nevar atsaukt.",
+"Delete Immediately": "Dzēst nekavējoties",
 "Package Folder Extensions": "Pakotņu mapju paplašinājumi",
 "Add Package Extension": "Pievienot pakotnes paplašinājumu",
 "Edit Package Extension": "Rediģēt pakotnes paplašinājumu",

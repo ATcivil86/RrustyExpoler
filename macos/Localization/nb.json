@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "«%@» kan ikke flyttes til papirkurven fordi volumet ikke har en.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld objekter kan ikke flyttes til papirkurven fordi volumet deres ikke har en.",
+"Do you want to delete them immediately? This can’t be undone.": "Vil du slette dem med en gang? Dette kan ikke angres.",
+"Delete Immediately": "Slett med en gang",
 "Package Folder Extensions": "Filtyper for pakkemapper",
 "Add Package Extension": "Legg til pakkefiltype",
 "Edit Package Extension": "Rediger pakkefiltype",

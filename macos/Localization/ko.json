@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "‘%@’의 볼륨에 휴지통이 없어 휴지통으로 이동할 수 없습니다.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld개 항목의 볼륨에 휴지통이 없어 휴지통으로 이동할 수 없습니다.",
+"Do you want to delete them immediately? This can’t be undone.": "즉시 삭제하시겠습니까? 이 작업은 실행 취소할 수 없습니다.",
+"Delete Immediately": "즉시 삭제",
 "Package Folder Extensions": "패키지 폴더 확장자",
 "Add Package Extension": "패키지 확장자 추가",
 "Edit Package Extension": "패키지 확장자 편집",

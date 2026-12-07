@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "“%@” tidak dapat dipindahkan ke Tong Sampah karena volumenya tidak memilikinya.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld item tidak dapat dipindahkan ke Tong Sampah karena volumenya tidak memilikinya.",
+"Do you want to delete them immediately? This can’t be undone.": "Hapus segera? Tindakan ini tidak dapat dibatalkan.",
+"Delete Immediately": "Hapus Segera",
 "Package Folder Extensions": "Ekstensi folder paket",
 "Add Package Extension": "Tambah ekstensi paket",
 "Edit Package Extension": "Edit ekstensi paket",

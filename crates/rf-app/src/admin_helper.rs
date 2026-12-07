@@ -19,6 +19,10 @@ pub const OFFERED: bool = true;
 /// Whether the helper's task is there for this user.
 pub static ON: AtomicBool = AtomicBool::new(false);
 
+/// Disk usage walked a hard disk whose file table the helper would have read, the switch being off: the tips' strip offers the
+/// switch once (`suggest::Tip::Admin`).
+pub static WOULD_HELP: AtomicBool = AtomicBool::new(false);
+
 /// What the last turn of the switch came to, shown under it until the app is closed.
 static NOTE: Mutex<Option<SharedString>> = Mutex::new(None);
 
@@ -107,6 +111,10 @@ const MAX_RECORD: u32 = 100_000_000;
 pub fn fast_tree(root: &std::path::Path, cancel: &AtomicBool, progress: &rf_win::diskusage::Progress) -> Option<rf_win::diskusage::DiskTree> {
     use rf_win::mft::{Name, Record, Table};
     if !ON.load(Ordering::Relaxed) {
+        // (on the scan's thread: the same question the walk would have asked the helper first)
+        if rf_win::diskusage::mft_volume(root).is_some() {
+            WOULD_HELP.store(true, Ordering::Relaxed);
+        }
         return None;
     }
     let letter = rf_win::diskusage::mft_volume(root)?;
@@ -141,6 +149,46 @@ pub fn fast_tree(root: &std::path::Path, cancel: &AtomicBool, progress: &rf_win:
     let tree = rf_win::diskusage::DiskTree::from_mft(root, &table, cancel, progress);
     log::info!("disk usage: {letter}: from the file table, {} entries, helper {read:?}, tree {:?}", table.links.len(), started.elapsed());
     tree
+}
+
+/// Saves an all-users `.lnk` shortcut through the administrator helper when the switch is on.
+/// Asked only when `ON` is true; returns a user-facing error message when declined, off, or failed.
+pub fn save_shortcut(path: &std::path::Path, d: &rf_win::shortcut::Details) -> Result<(), String> {
+    if !ON.load(Ordering::Relaxed) {
+        return Err(t!("Bu kısayolu değiştirmek yönetici izni ister").to_string());
+    }
+    let req = rf_elevate::Request::Shortcut(rf_elevate::ShortcutSave {
+        path: path.to_string_lossy().into_owned(),
+        details: rf_elevate::ShortcutDetails {
+            target: d.target.clone(),
+            args: d.args.clone(),
+            working_dir: d.working_dir.clone(),
+            comment: d.comment.clone(),
+            show: d.show,
+            hotkey: d.hotkey,
+            icon: d.icon.clone(),
+            icon_index: d.icon_index,
+            run_as_admin: d.run_as_admin,
+        },
+    });
+    match rf_elevate::win::call(&req) {
+        Ok(ans) if ans == "ok" => {
+            rf_win::shell::notify_updated(path);
+            Ok(())
+        }
+        Ok(ans) if ans.starts_with("err ") => {
+            log::warn!("admin helper: shortcut save failed: {ans}");
+            Err(t!("Bu kısayolu değiştirmek yönetici izni ister").to_string())
+        }
+        Ok(other) => {
+            log::warn!("admin helper: shortcut save unexpected answer: {other}");
+            Err(t!("Bu kısayolu değiştirmek yönetici izni ister").to_string())
+        }
+        Err(e) => {
+            log::warn!("admin helper: shortcut save call failed: {e:?}");
+            Err(t!("Bu kısayolu değiştirmek yönetici izni ister").to_string())
+        }
+    }
 }
 
 /// Turns the switch: `on` is what the user asked for.

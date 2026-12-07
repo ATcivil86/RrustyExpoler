@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "“%@” não pode ser movido para o Lixo porque seu volume não tem um.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld itens não podem ser movidos para o Lixo porque seu volume não tem um.",
+"Do you want to delete them immediately? This can’t be undone.": "Deseja apagá-los imediatamente? Não é possível desfazer.",
+"Delete Immediately": "Apagar Imediatamente",
 "Package Folder Extensions": "Extensões de pastas de pacote",
 "Add Package Extension": "Adicionar extensão de pacote",
 "Edit Package Extension": "Editar extensão de pacote",

@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "„%@“ nelze přesunout do koše, protože jeho svazek žádný nemá.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld položek nelze přesunout do koše, protože jejich svazek žádný nemá.",
+"Do you want to delete them immediately? This can’t be undone.": "Chcete je okamžitě smazat? Tuto akci nelze vrátit.",
+"Delete Immediately": "Smazat okamžitě",
 "Package Folder Extensions": "Přípony složek-balíčků",
 "Add Package Extension": "Přidat příponu balíčku",
 "Edit Package Extension": "Upravit příponu balíčku",

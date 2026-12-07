@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "Nie można przenieść „%@” do kosza, ponieważ jego wolumin go nie ma.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "Nie można przenieść %lld elementów do kosza, ponieważ ich wolumin go nie ma.",
+"Do you want to delete them immediately? This can’t be undone.": "Czy usunąć je od razu? Tej operacji nie można cofnąć.",
+"Delete Immediately": "Usuń od razu",
 "Package Folder Extensions": "Rozszerzenia folderów-pakietów",
 "Add Package Extension": "Dodaj rozszerzenie pakietu",
 "Edit Package Extension": "Edytuj rozszerzenie pakietu",

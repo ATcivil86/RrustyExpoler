@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "“%@” को ट्रैश में नहीं ले जाया जा सकता क्योंकि उसके वॉल्यूम में ट्रैश नहीं है।",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld आइटम को ट्रैश में नहीं ले जाया जा सकता क्योंकि उनके वॉल्यूम में ट्रैश नहीं है।",
+"Do you want to delete them immediately? This can’t be undone.": "क्या आप उन्हें तुरंत हटाना चाहते हैं? इसे पूर्ववत नहीं किया जा सकता।",
+"Delete Immediately": "तुरंत हटाएँ",
 "Package Folder Extensions": "पैकेज फ़ोल्डर एक्सटेंशन",
 "Add Package Extension": "पैकेज एक्सटेंशन जोड़ें",
 "Edit Package Extension": "पैकेज एक्सटेंशन संपादित करें",

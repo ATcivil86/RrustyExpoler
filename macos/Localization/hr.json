@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "„%@” ne može se premjestiti u smeće jer njegov volumen nema smeće.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld stavki ne može se premjestiti u smeće jer njihov volumen nema smeće.",
+"Do you want to delete them immediately? This can’t be undone.": "Želite li ih odmah izbrisati? To se ne može poništiti.",
+"Delete Immediately": "Izbriši odmah",
 "Package Folder Extensions": "Nastavci mapa-paketa",
 "Add Package Extension": "Dodaj nastavak paketa",
 "Edit Package Extension": "Uredi nastavak paketa",

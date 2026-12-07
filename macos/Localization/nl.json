@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "‘%@’ kan niet naar de prullenmand worden verplaatst omdat het volume er geen heeft.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld onderdelen kunnen niet naar de prullenmand worden verplaatst omdat hun volume er geen heeft.",
+"Do you want to delete them immediately? This can’t be undone.": "Wil je ze direct verwijderen? Dit kan niet ongedaan worden gemaakt.",
+"Delete Immediately": "Verwijder direct",
 "Package Folder Extensions": "Extensies voor pakketmappen",
 "Add Package Extension": "Pakketextensie toevoegen",
 "Edit Package Extension": "Pakketextensie bewerken",

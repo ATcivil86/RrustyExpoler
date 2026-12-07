@@ -1,4 +1,8 @@
 {
+"“%@” can’t be moved to the Trash because its volume doesn’t have one.": "„%@“ ვერ გადავა სანაგვეში, რადგან მის ტომს სანაგვე არ აქვს.",
+"%lld items can’t be moved to the Trash because their volume doesn’t have one.": "%lld ელემენტი ვერ გადავა სანაგვეში, რადგან მათ ტომს სანაგვე არ აქვს.",
+"Do you want to delete them immediately? This can’t be undone.": "გსურთ მათი დაუყოვნებლივ წაშლა? ეს ვერ გაუქმდება.",
+"Delete Immediately": "დაუყოვნებლივ წაშლა",
 "Package Folder Extensions": "პაკეტ-საქაღალდეების გაფართოებები",
 "Add Package Extension": "პაკეტის გაფართოების დამატება",
 "Edit Package Extension": "პაკეტის გაფართოების რედაქტირება",
