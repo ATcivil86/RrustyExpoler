@@ -800,6 +800,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
             for column in millerLeft + [millerNext] { column.documentView?.needsDisplay = true }
         case "hoverDetails", "alternatingRows", "autoFolderSizes", "folderSizesAtDriveTop", "folderSizesOnNetwork":
             if folder != nil { reloadItems() }
+            placeListLens(animated: false)
         case "tileNameLines", "videoBadge":
             tileSizeChanged()
         case "toolbarCommands":
@@ -978,7 +979,9 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     /// Puts the lens under the one selected row, or hides it.
     private func placeListLens(animated: Bool) {
         let rows = viewMode == .details ? table.selectedRowIndexes : []
-        let lensRow = rows.count == 1 && AppSettings.isGlass ? rows.first! : -1
+        // with alternating row colours the clear lens is lost among the stripes: the row draws its
+        // own selection (fill and pill) instead, as it does off glass (issue 1526)
+        let lensRow = rows.count == 1 && AppSettings.isGlass && !AppSettings.alternatingRows ? rows.first! : -1
         table.enumerateAvailableRowViews { view, row in (view as? FileRowView)?.onLens = row == lensRow }
         guard lensRow >= 0, lensRow < table.numberOfRows else {
             listLens.isHidden = true
@@ -2226,7 +2229,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         v.striped = AppSettings.alternatingRows && row % 2 == 1
         v.detailTip = AppSettings.hoverDetails && !foldedRows.contains(row) ? { [weak self] in self?.hoverDetails(row: row) } : nil
         // the glass lens is a Details-view look; in Columns it hid the selected row of a column just opened
-        v.onLens = viewMode == .details && AppSettings.isGlass && tableView.selectedRowIndexes.count == 1 && tableView.selectedRowIndexes.first == row
+        v.onLens = viewMode == .details && AppSettings.isGlass && !AppSettings.alternatingRows && tableView.selectedRowIndexes.count == 1 && tableView.selectedRowIndexes.first == row
         return v
     }
 

@@ -391,7 +391,10 @@ final class FileRowView: NSTableRowView, NSViewToolTipOwner {
         let box = NSRect(x: 6, y: bounds.minY + inset, width: bounds.width - 6 - (6 + geometry.gutter), height: bounds.height - inset)
         if isSelected && onLens { return }
         if isSelected {
-            Draw.roundedRect(box, radius: Metrics.radiusSmall, fill: p.selection)
+            // among alternating row colours the plain selection fill is about as faint as a
+            // stripe: there it takes a tint of the accent, so the row stands out (issue 1526)
+            let fill = AppSettings.alternatingRows ? p.accent.withAlphaComponent(p.dark ? 0.26 : 0.16) : p.selection
+            Draw.roundedRect(box, radius: Metrics.radiusSmall, fill: fill)
             if isCursor {
                 p.selectionBorder.setStroke()
                 let path = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: Metrics.radiusSmall, yRadius: Metrics.radiusSmall)
