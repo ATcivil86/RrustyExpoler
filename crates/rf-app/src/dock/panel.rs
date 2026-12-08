@@ -790,6 +790,15 @@ fn watch_once(serial: u64, cx: &mut App) -> bool {
     let fg = rf_win::dock::foreground_root();
     let front = fg == hwnd;
     let down = geo::any_button_down();
+    // A program that minimizes the panel's window (an assistant that puts every window away first) does not put the panel away:
+    // the window is asked to come back (`stayup.rs`, like the islands and the desktop cover) and the watch goes on. When the
+    // comeback budget is spent the window stays down, and the loss counts as any other (issue 1020).
+    if geo::is_minimized(hwnd) && rf_win::stayup::bring_back(hwnd) {
+        let p = cx.global_mut::<PanelHost>();
+        p.been_front |= front;
+        p.mouse_was_down = down;
+        return true;
+    }
     // Keep the panel up while its own text-box right-click menu (text_menu.rs) has the foreground.
     if crate::fluent_menu::is_open_for(slot_window, cx) {
         let p = cx.global_mut::<PanelHost>();
