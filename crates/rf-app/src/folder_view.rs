@@ -6140,6 +6140,11 @@ impl FolderView {
     /// how far the pointer is above or below the spot of the click, until the next click or a key (Discord, 2026-12-01: "Apps should
     /// enable locked auto-scrolling"). Held and moved, it ends when the wheel is let go. A wheel click on a folder still opens it in a
     /// new tab (it stops the press before it gets here). Not in the Columns view (it scrolls sideways) or the pages of their own.
+    ///
+    /// Each step is taken once a frame, off the frame that just ran, not on a timer of its own: a 16 ms timer and a screen's 16.67 ms
+    /// frames beat against each other, so one frame showed two steps and the next none, and a folder full of pictures (whose frames
+    /// take longer) pushed the timer behind - the list jumped instead of running (2026-12-07: the wheel click's scroll was not
+    /// smooth).
     fn begin_autoscroll(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if self.autoscroll.take().is_some() {
             cx.notify();
@@ -6155,17 +6160,20 @@ impl FolderView {
             return;
         }
         cx.stop_propagation();
-        self.autoscroll = Some(AutoScroll { anchor: at, handle, began: Instant::now() });
+        self.autoscroll = Some(AutoScroll { anchor: at, handle, began: Instant::now(), last: Instant::now() });
         cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_millis(16)).await;
-                if !this.update_in(cx, |v, window, cx| v.autoscroll_tick(window, cx)).unwrap_or(false) {
-                    break;
-                }
+        self.autoscroll_next_frame(window, cx);
+    }
+
+    /// One step of the auto-scroll a frame, scheduled from the frame that just ran: the list then moves at the screen's pace, and a
+    /// slow frame is a bigger step of the same speed, not a jump (see [`Self::begin_autoscroll`]). Registering the next callback also
+    /// asks for the next frame, so the scroll keeps going while the pointer rests inside the spot's circle and nothing else moves.
+    fn autoscroll_next_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.on_next_frame(window, |this, window, cx| {
+            if this.autoscroll_tick(window, cx) {
+                this.autoscroll_next_frame(window, cx);
             }
-        })
-        .detach();
+        });
     }
 
     /// A drag over the list, `speed` pixels a frame from [`drag_edge_speed`] (0: away from the edges). Near an edge the list scrolls
@@ -6216,8 +6224,11 @@ impl FolderView {
 
     /// One frame of the auto-scroll: false when it has ended.
     fn autoscroll_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(a) = &self.autoscroll else { return false };
-        let step = autoscroll_step(f32::from(window.mouse_position().y - a.anchor.y));
+        let Some(a) = self.autoscroll.as_mut() else { return false };
+        let now = Instant::now();
+        let dt = now.saturating_duration_since(a.last);
+        a.last = now;
+        let step = autoscroll_frame_step(f32::from(window.mouse_position().y - a.anchor.y), dt);
         if step != 0. {
             let (off, max) = (a.handle.offset(), a.handle.max_offset());
             let y = (f32::from(off.y) - step).clamp(-f32::from(max.y), 0.);
@@ -9246,10 +9257,10 @@ struct AutoScroll {
     anchor: Point<Pixels>,
     handle: ScrollHandle,
     began: Instant,
+    /// The frame the last step was taken off, for the length of this one.
+    last: Instant,
 }
 
-/// How far the list moves in one frame (16 ms) for the pointer `dy` pixels below the spot of the wheel click (above: negative). Still
-/// within a small circle around it, then faster the farther the pointer goes, with a ceiling.
 /// How fast a drag scrolls the list, in pixels a frame: 0 away from the edges, faster the nearer the pointer is to the top
 /// (negative: up) or the bottom edge (positive). `y` is the pointer's distance from the list's top, `height` the list's height. Pure.
 pub(crate) fn drag_edge_speed(y: f32, height: f32) -> f32 {
@@ -9265,10 +9276,27 @@ pub(crate) fn drag_edge_speed(y: f32, height: f32) -> f32 {
     }
 }
 
-pub(crate) fn autoscroll_step(dy: f32) -> f32 {
-    const STILL: f32 = 12.;
-    let d = dy.abs() - STILL;
-    if d <= 0. { 0. } else { dy.signum() * (d * 0.06 + d * d * 0.0004).min(120.) }
+/// How fast the list runs for the pointer `dy` pixels below the spot of the wheel click, in pixels a second (above the spot:
+/// negative). The curve is Chrome's, so that a wheel click moves the list the way it moves a page in a browser: still within a
+/// circle around the spot, then faster the farther the pointer goes, with no ceiling of its own - the far edge of a tall window
+/// flies. At half Chrome's speed, which on a grid of pictures flew past the one the pointer asked for (2026-12-08: "too fast").
+/// Pure.
+pub(crate) fn autoscroll_speed(dy: f32) -> f32 {
+    // Chrome's own figures (third_party/blink/renderer/core/page/autoscroll_controller.cc): kNoMiddleClickAutoscrollRadius 15,
+    // kExponent 2.2, and a velocity of 0.000008 a millisecond, which its fling scrolls 5000 times a second - 0.04 pixels a second
+    // for a pixel raised to 2.2. This is that, halved.
+    const STILL: f32 = 15.;
+    const EXPONENT: f32 = 2.2;
+    const PER_PIXEL: f32 = 0.02;
+    let d = dy.abs();
+    if d <= STILL { 0. } else { dy.signum() * d.powf(EXPONENT) * PER_PIXEL }
+}
+
+/// How far the list moves in a frame that took `dt`: [`autoscroll_speed`] is pixels a second, so a screen at another refresh rate,
+/// or a frame that came late, keeps the same speed on screen instead of moving further each step. `dt` is bounded because a frame
+/// that took long (a gallery still reading its pictures) is one step of that speed, not a jump across the list.
+pub(crate) fn autoscroll_frame_step(dy: f32, dt: Duration) -> f32 {
+    autoscroll_speed(dy) * dt.as_secs_f32().clamp(0.001, 0.05)
 }
 
 /// Over the view while the auto-scroll runs: the mark at the spot of the wheel click, and a layer that takes the next press (any
@@ -10234,13 +10262,27 @@ mod recent_time_width_tests {
 mod autoscroll_tests {
     #[test]
     fn the_list_stands_still_near_the_spot_and_runs_faster_farther_away() {
-        assert_eq!(super::autoscroll_step(0.), 0.);
-        assert_eq!(super::autoscroll_step(10.), 0.);
-        assert_eq!(super::autoscroll_step(-10.), 0.);
-        let (near, far) = (super::autoscroll_step(40.), super::autoscroll_step(200.));
+        assert_eq!(super::autoscroll_speed(0.), 0.);
+        assert_eq!(super::autoscroll_speed(10.), 0.);
+        assert_eq!(super::autoscroll_speed(-10.), 0.);
+        assert_eq!(super::autoscroll_speed(15.), 0., "the edge of the circle");
+        let (near, far) = (super::autoscroll_speed(40.), super::autoscroll_speed(200.));
         assert!(near > 0. && far > near, "{near} {far}");
-        assert_eq!(super::autoscroll_step(-200.), -far, "above: the same speed upwards");
-        assert!(super::autoscroll_step(5000.) <= 120.);
+        assert_eq!(super::autoscroll_speed(-200.), -far, "above: the same speed upwards");
+        // no ceiling: the window's edge has to fly, as it does in a browser
+        assert!(super::autoscroll_speed(5000.) > super::autoscroll_speed(500.) * 10.);
+    }
+
+    /// 2026-12-07: the wheel click's scroll was not smooth - it stepped on a timer instead of a frame. A frame's step is the same
+    /// number of pixels a second at any refresh rate, and a late frame is still one step of that speed, not a jump.
+    #[test]
+    fn the_auto_scroll_keeps_its_speed_whatever_the_frame_rate() {
+        use std::time::Duration;
+        let speed = |dt: Duration| super::autoscroll_frame_step(200., dt) / dt.as_secs_f32();
+        let (at_60, at_144) = (speed(Duration::from_secs_f32(1. / 60.)), speed(Duration::from_secs_f32(1. / 144.)));
+        assert!((at_60 - at_144).abs() < 1., "{at_60} {at_144} pixels a second");
+        // a frame that took half a second waits no longer than a 50 ms one
+        assert_eq!(super::autoscroll_frame_step(200., Duration::from_millis(50)), super::autoscroll_frame_step(200., Duration::from_millis(500)));
     }
 
     /// Discord, 2026-12-04: a drag near the list's top or bottom edge scrolls it, faster nearer the edge; the middle stays still.
