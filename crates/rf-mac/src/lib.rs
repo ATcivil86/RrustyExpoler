@@ -116,12 +116,14 @@ pub struct Folder {
     order: RwLock<Vec<u32>>,
     /// For a gathered listing (tag results): the folder each entry is in; empty otherwise.
     homes: Vec<PathBuf>,
+    /// The folders' sizes worked out so far, by name: sorting by size uses them (issue 1348).
+    dir_sizes: RwLock<std::collections::HashMap<String, u64>>,
 }
 
 impl Folder {
     /// A listing made from entries that are not on the disk (a folder inside an archive).
     pub(crate) fn from_entries(path: PathBuf, entries: Vec<Entry>) -> Folder {
-        Folder { path, entries, order: RwLock::new(Vec::new()), homes: Vec::new() }
+        Folder { path, entries, order: RwLock::new(Vec::new()), homes: Vec::new(), dir_sizes: Default::default() }
     }
 }
 
@@ -134,7 +136,7 @@ impl Folder {
     ) -> Result<Arc<Self>, FsError> {
         let path = PathBuf::from(path);
         let entries = list(&path)?;
-        let folder = Folder { path, entries, order: RwLock::new(Vec::new()), homes: Vec::new() };
+        let folder = Folder { path, entries, order: RwLock::new(Vec::new()), homes: Vec::new(), dir_sizes: Default::default() };
         folder.arrange(column, ascending, folders_first, show_hidden, String::new(), None, true);
         Ok(Arc::new(folder))
     }
@@ -155,7 +157,7 @@ impl Folder {
             })
             .collect();
         let (homes, entries): (Vec<PathBuf>, Vec<Entry>) = found.into_iter().unzip();
-        let folder = Folder { path: PathBuf::from(label), entries, order: RwLock::new(Vec::new()), homes };
+        let folder = Folder { path: PathBuf::from(label), entries, order: RwLock::new(Vec::new()), homes, dir_sizes: Default::default() };
         folder.arrange(column, ascending, folders_first, show_hidden, String::new(), None, true);
         Arc::new(folder)
     }
@@ -202,6 +204,12 @@ impl Folder {
         self.order.read().unwrap().iter().position(|&i| *self.entries[i as usize].name == *name).map(|r| r as u32)
     }
 
+    /// The sizes worked out for folders here (name → bytes), for sorting by size; the next
+    /// `arrange` uses them.
+    pub fn set_dir_sizes(&self, sizes: std::collections::HashMap<String, u64>) {
+        *self.dir_sizes.write().unwrap() = sizes;
+    }
+
     /// Re-sorts and re-filters in memory; the disk is not read again. `filter` keeps the items
     /// whose name contains it, ignoring case (Turkish-aware: "I" matches "ı"); "" keeps all.
     /// `then_column` (a grouped list): the items `column` cannot tell apart (one group's) are
@@ -233,8 +241,25 @@ impl Folder {
                     && (query.is_empty() || query.matches(e.shown()))
             })
             .collect();
+        // by size, a folder counts with the size worked out for it; one not counted yet goes
+        // last, whichever way the column is sorted (issue 1348: folders stayed in name order)
+        let sizes = self.dir_sizes.read().unwrap().clone();
+        let by_size = matches!(column, SortColumn::Size) && !sizes.is_empty();
+        let size_of = |e: &Entry| if e.is_dir() { sizes.get(&*e.name).copied() } else { Some(e.size) };
         idx.par_sort_unstable_by(|&a, &b| {
             let (ea, eb) = (&self.entries[a as usize], &self.entries[b as usize]);
+            if by_size && (ea.is_dir() || eb.is_dir()) {
+                if folders_first && ea.is_dir() != eb.is_dir() {
+                    return if ea.is_dir() { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
+                }
+                let o = match (size_of(ea), size_of(eb)) {
+                    (Some(x), Some(y)) => if ascending { x.cmp(&y) } else { y.cmp(&x) },
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => std::cmp::Ordering::Equal,
+                };
+                return o.then_with(|| ea.name.to_lowercase().cmp(&eb.name.to_lowercase()));
+            }
             match &then {
                 Some(t) => spec.compare_key(ea, eb).then_with(|| t.compare(ea, eb)),
                 None => spec.compare(ea, eb),
@@ -574,6 +599,13 @@ mod tests {
         assert_eq!(f.item(0).unwrap().name, "dir2", "folders first");
         f.arrange(SortColumn::Size, false, false, true, String::new(), None, true);
         assert_eq!(f.item(0).unwrap().name, "b.txt");
+        // folders by the sizes worked out for them (issue 1348): dir2 counted big, dir10 not counted (last)
+        f.set_dir_sizes([("dir2".to_string(), 1_000_000u64)].into_iter().collect());
+        f.arrange(SortColumn::Size, false, false, true, String::new(), None, true);
+        assert_eq!(f.item(0).unwrap().name, "dir2");
+        assert_eq!(f.item(f.count() - 1).unwrap().name, "dir10");
+        f.set_dir_sizes(Default::default());
+        f.arrange(SortColumn::Size, false, false, true, String::new(), None, true);
         assert_eq!(f.item(0).unwrap().size, 5);
         assert!(f.row_of(".secret".into()).is_some());
         assert_eq!(folder_size(d.display().to_string()), 5);
