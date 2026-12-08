@@ -884,6 +884,12 @@ impl SidebarTree {
         let eject_hover = p.pressed;
         h_flex()
             .id(("tree-row", id as usize))
+            // (a folder the screen reader reads by its name, its level and whether its branch is open)
+            .role(Role::TreeItem)
+            .aria_label(info.label.to_string())
+            .aria_level(usize::from(row.depth) + 1)
+            .aria_selected(selected)
+            .when(can_expand, |d| d.aria_expanded(expanded))
             .h(px(ROW_H))
             .w_full()
             .pl(px(pad))
@@ -1082,6 +1088,8 @@ impl Render for SidebarTree {
         .h(px(1.));
         div()
             .id("folder-tree")
+            .role(Role::Tree)
+            .aria_label(t!("Klasörler"))
             .relative()
             .w_full()
             .h(px(n as f32 * ROW_H))
@@ -1197,6 +1205,7 @@ impl Workspace {
         let folded = self.tree_folded(cx);
         let heading = self.sidebar_fold(
             div().px_2().pt_3().pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.text_tertiary).child(t!("Klasörler")),
+            t!("Klasörler"),
             "folders",
             folded,
             rail,

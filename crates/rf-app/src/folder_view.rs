@@ -420,6 +420,18 @@ pub enum FolderEvent {
     StartSearch(String),
 }
 
+/// What a screen reader says after an item's name: what it is, its size and when it changed ("JPEG image, 2.1 MB, 3/12/2026").
+/// `dir_size` is a folder's measured size, when there is one; a folder with none says nothing of size.
+fn a11y_item_description(e: &rf_core::Entry, dir_size: Option<&str>) -> String {
+    let size = if e.is_dir() { dir_size.map(str::to_string) } else { Some(format::size(e.size)) };
+    join_description(&[Some(icons::type_label(e)), size, Some(format::datetime(e.modified_ms))])
+}
+
+/// The parts that are there and not empty, joined with commas.
+fn join_description(parts: &[Option<String>]) -> String {
+    parts.iter().flatten().filter(|s| !s.is_empty()).map(String::as_str).collect::<Vec<_>>().join(", ")
+}
+
 /// Details columns shown right now (see `FolderView::visible_cols`).
 #[derive(Clone, Copy)]
 struct Cols {
@@ -1746,6 +1758,12 @@ impl FolderView {
             out.push(
                 h_flex()
                     .id(("crow", vi))
+                    // as a Details row (see `render_rows`)
+                    .role(Role::ListBoxOption)
+                    .aria_label(crate::rtl::display_text(&self.row_label(e, show_ext, self.renamed.as_ref())))
+                    .aria_description(a11y_item_description(e, None))
+                    .aria_selected(selected)
+                    .when(self.cursor == Some(vi), |d| d.aria_active_descendant())
                     .w_full()
                     .h(px(28.))
                     .px_2()
@@ -4996,7 +5014,8 @@ impl FolderView {
                 }),
         }
         };
-        Some(self.finish_cell(base, vi, ei, part, g, corner_check, renaming_here, cx))
+        let a11y = (name_text.to_string(), a11y_item_description(e, card_dir_size.as_deref()));
+        Some(self.finish_cell(base, vi, ei, part, g, corner_check, renaming_here, a11y, cx))
     }
 
     /// One picture of the Photos layout: its thumbnail over the whole cell (`g.tile_w` by `g.row_h - 4`, which the layout made the
@@ -5067,18 +5086,30 @@ impl FolderView {
                         .child(crate::text_menu::input(&inp).appearance(false).small().px_1().text_xs()),
                 )
             });
-        self.finish_cell(base, vi, ei, part, g, corner_check, renaming_here, cx).flex_shrink_0()
+        // (a picture reads as any other item: its name, then what it is, its size and date)
+        let a11y = {
+            let e = &self.entries[ei as usize];
+            let show_ext = cx.global::<crate::settings::Settings>().show_extensions;
+            (crate::rtl::display_text(&self.row_label(e, show_ext, self.renamed.as_ref())), a11y_item_description(e, None))
+        };
+        self.finish_cell(base, vi, ei, part, g, corner_check, renaming_here, a11y, cx).flex_shrink_0()
     }
 
     /// What every tile of the grid shares once its inside is made (`base`): its box, selection look, mouse and drag handling.
     #[allow(clippy::too_many_arguments)]
-    fn finish_cell(&self, base: Div, vi: usize, ei: u32, part: Option<usize>, g: &GridCellCtx, corner_check: Option<Stateful<Div>>, renaming_here: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn finish_cell(&self, base: Div, vi: usize, ei: u32, part: Option<usize>, g: &GridCellCtx, corner_check: Option<Stateful<Div>>, renaming_here: bool, a11y: (String, String), cx: &mut Context<Self>) -> Stateful<Div> {
         let GridCellCtx { hover_select, p, tile_w, row_h, hover, .. } = *g;
         let e = &self.entries[ei as usize];
         let selected = self.selected.contains(&ei);
         let is_cursor = self.cursor == Some(vi);
         let cell = base
             .id(("cell", vi))
+            // the same reading as a Details row (see `render_rows`): the name, then what the file is, its size and date
+            .role(Role::ListBoxOption)
+            .aria_label(a11y.0)
+            .aria_description(a11y.1)
+            .aria_selected(selected)
+            .when(is_cursor, |d| d.aria_active_descendant())
             .group("cellgrp")
             .w(tile_w)
             .h(row_h - px(4.))
@@ -7597,7 +7628,7 @@ impl FolderView {
                         .text_ellipsis()
                         .when(dim, |d| d.opacity(0.6))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
-                        .child(name);
+                        .child(name.clone());
                     if arriving.iter().any(|n| n.eq_ignore_ascii_case(&e.name)) {
                         // still being written into: an arrow that breathes beside the name, until the transfer is over
                         h_flex()
@@ -7621,6 +7652,15 @@ impl FolderView {
             };
             let row = h_flex()
                 .id(("row", vi))
+                // For a screen reader the list is a ListBox and a row a ListBoxOption (UI Automation: List and ListItem, with the
+                // selection pattern, as Explorer's own list): the name is the row's label, what it is, its size and date follow as
+                // its description, and the row with the keyboard focus is the active descendant, so an arrow key is announced.
+                // (A DataGrid would read every cell of the row on every move; the columns are only a layout of the same item.)
+                .role(Role::ListBoxOption)
+                .aria_label(name.clone())
+                .aria_description(a11y_item_description(e, dir_size.as_deref()))
+                .aria_selected(selected)
+                .when(is_cursor, |d| d.aria_active_descendant())
                 .group("rowgrp")
                 .h(row_h)
                 // With a Name column of a set width (the Explorer look, or a width the user dragged) the row ends where its columns
@@ -7907,6 +7947,9 @@ impl FolderView {
             .child(
                 div()
                     .id("rows-bg")
+                    // the list a screen reader finds the rows in (Details, Grid and List; the rows say why it is a ListBox)
+                    .role(Role::ListBox)
+                    .aria_label(t!("Dosya listesi"))
                     .flex_1()
                     .flex()
                     .flex_col()
@@ -10768,5 +10811,20 @@ mod drive_title_tests {
         assert!(same_root(Path::new(r"D:\"), Path::new("d:")));
         assert!(!same_root(Path::new(r"D:\"), Path::new(r"D:\Backup")));
         assert!(!same_root(Path::new(r"D:\"), Path::new(r"E:\")));
+    }
+}
+
+#[cfg(test)]
+mod a11y_description_tests {
+    use super::join_description;
+
+    #[test]
+    fn leaves_out_what_is_missing_or_empty() {
+        let d = join_description(&[Some("JPEG image".into()), Some("2 MB".into()), Some(String::new())]);
+        assert_eq!(d, "JPEG image, 2 MB");
+        // a folder whose size is not measured says nothing of size
+        let d = join_description(&[Some("File folder".into()), None, Some("1/2/2026".into())]);
+        assert_eq!(d, "File folder, 1/2/2026");
+        assert_eq!(join_description(&[None, Some(String::new())]), "");
     }
 }
