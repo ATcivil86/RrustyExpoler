@@ -29,6 +29,10 @@ pub fn enable(exe: &str, classes_root: &str) -> anyhow::Result<()> {
     set_command(&base, r"Folder\shell\open\command", &cmd)?;
     set_command(&base, r"Folder\shell\explore\command", &cmd)?;
     set_command(&base, &format!(r"{WIN_E_CLSID}\shell\opennewwindow\command"), &format!("\"{exe}\""))?;
+    // the folder verbs go through COM, so a program whose sandbox refuses to start our exe still
+    // opens the folder (WPS Office, 2026-12-08); the command above still names the exe, but
+    // Windows does not fall back to it when the class is missing (heal writes the class in again)
+    crate::open_delegate::register(exe, classes_root)?;
     remove_archive_verbs(classes_root);
     register_app(exe, classes_root)
 }
@@ -201,6 +205,9 @@ pub fn take_over_folders(exe: &str, classes_root: &str) -> anyhow::Result<()> {
     }
     shell.set_string("", "open")?;
     set_command(&base, r"Directory\shell\open\command", &format!("\"{exe}\" \"%1\""))?;
+    if crate::open_delegate::is_registered(classes_root) {
+        crate::open_delegate::set_verb_delegate(classes_root, r"Directory\shell\open\command")?;
+    }
     Ok(())
 }
 
@@ -234,6 +241,7 @@ pub fn disable(classes_root: &str) -> anyhow::Result<()> {
         let _ = base.remove_tree(sub);
     }
     give_back_folders(classes_root);
+    crate::open_delegate::unregister(classes_root);
     remove_archive_verbs(classes_root);
     unregister_app(classes_root);
     Ok(())
@@ -271,7 +279,17 @@ pub fn heal(current: &str, classes_root: &str) -> bool {
     }
     match registered_exe(classes_root) {
         Some(old) if !old.exists() => enable(current, classes_root).is_ok(),
-        Some(_) => false,
+        Some(old) => {
+            // a registration from before the folder verbs went through COM (or one whose class
+            // points elsewhere) is written again; a copy other than this one is left alone
+            let server_ok = crate::open_delegate::registered_server(classes_root)
+                .is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(&old.to_string_lossy()));
+            if !old.to_string_lossy().eq_ignore_ascii_case(current) || (crate::open_delegate::is_registered(classes_root) && server_ok) {
+                false
+            } else {
+                enable(current, classes_root).is_ok()
+            }
+        }
         None if verb_command(classes_root, r"Folder\shell\explore").is_some_and(|c| c.to_lowercase().contains("rustyfiles")) => {
             enable(current, classes_root).is_ok()
         }
@@ -350,6 +368,17 @@ mod tests {
         assert!(is_enabled(&root));
         let k = CURRENT_USER.open(format!(r"{root}\{WIN_E_CLSID}\shell\opennewwindow\command")).unwrap();
         assert_eq!(k.get_string("").unwrap(), "\"C:\\x\\rustyfiles.exe\"");
+        // the folder verbs go through COM, so a program whose sandbox refuses our exe still opens the folder
+        assert!(crate::open_delegate::is_registered(&root));
+        assert_eq!(
+            verb_command(&root, r"Folder\shell\open"),
+            Some("\"C:\\x\\rustyfiles.exe\" \"%1\"".to_string()),
+            "the command still names the exe"
+        );
+        assert_eq!(
+            CURRENT_USER.open(format!(r"{root}\Folder\shell\open\command")).unwrap().get_string("DelegateExecute").unwrap(),
+            crate::open_delegate::CLSID_STR
+        );
         // Windows' own archive handlers stay Explorer's
         assert!(!ARCHIVE_VERBS.iter().any(|v| ours(&root, v)));
         assert!(app_registered(r"C:\x\rustyfiles.exe", &root));
@@ -364,10 +393,19 @@ mod tests {
         // the open verb lost while the explore verb is ours: written again whole (issue 97)
         let _ = base.remove_tree(r"Folder\shell\open\command");
         assert!(!is_enabled(&root));
-        assert!(heal(&std::env::current_exe().unwrap().display().to_string(), &root));
+        let me = std::env::current_exe().unwrap().display().to_string();
+        assert!(heal(&me, &root));
         assert!(is_enabled(&root));
+        assert!(crate::open_delegate::is_registered(&root), "the delegate comes with the registration");
+        // a registration from before the folder verbs went through COM: the delegate is written in at start
+        let _ = base.options().write().open(r"Folder\shell\open\command").unwrap().remove_value("DelegateExecute");
+        assert!(!crate::open_delegate::is_registered(&root));
+        assert!(heal(&me, &root));
+        assert!(crate::open_delegate::is_registered(&root));
         disable(&root).unwrap();
         assert!(!is_enabled(&root));
+        assert!(!crate::open_delegate::is_registered(&root));
+        assert!(CURRENT_USER.open(format!(r"{root}\CLSID\{}", crate::open_delegate::CLSID_STR)).is_err(), "the class is gone");
         assert!(!ARCHIVE_VERBS.iter().any(|v| ours(&root, v)));
         assert!(!app_registered(r"C:\x\rustyfiles.exe", &root));
         assert!(CURRENT_USER.open(format!(r"{root}\{PROGID}")).is_err());

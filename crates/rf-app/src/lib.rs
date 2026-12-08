@@ -682,7 +682,24 @@ pub(crate) fn start_mark(step: &str) {
     }
 }
 
+/// Logs go to stderr and to rustyfiles.log in the settings folder; override the level with
+/// RUST_LOG. The hybrid renderer (gpui_windows) logs its GPU/CPU switches at info level.
+fn init_logging() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,gpui_windows=info,rustyfiles::start=info"))
+        .target(env_logger::Target::Pipe(Box::new(logfile::Tee::new())))
+        .format_timestamp_millis()
+        .init();
+}
+
 pub fn main() {
+    // `--open-delegate`: the class a folder verb's DelegateExecute starts (see rf_win::open_delegate). It is started by the
+    // COM launcher, not by the program that asked for the folder, so a program whose sandbox refuses to start our exe
+    // (WPS Office's ksandbox, 2026-12-08) still gets its folder opened here. First of all: the launcher waits for the class,
+    // and this process has none of the app's own start-up (no update wait, no Velopack hooks, no window).
+    if std::env::args().nth(1).as_deref() == Some(rf_win::open_delegate::SERVER_ARG) {
+        init_logging();
+        std::process::exit(rf_win::open_delegate::serve(workspace::SELECT_HERE_PREFIX));
+    }
     start_mark("main");
     wait_for_the_old_one();
     // Not in the installation folder: the updater renames it, and Windows refuses while it is a working directory of this process
@@ -719,12 +736,7 @@ pub fn main() {
     rf_win::shell::suppress_critical_error_dialogs();
     // before any shell icon/thumbnail work: see keep_gdiplus_alive (loader-lock deadlock)
     rf_win::thumbs::keep_gdiplus_alive();
-    // Logs go to stderr and to rustyfiles.log in the settings folder; override the level with
-    // RUST_LOG. The hybrid renderer (gpui_windows) logs its GPU/CPU switches at info level.
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,gpui_windows=info,rustyfiles::start=info"))
-        .target(env_logger::Target::Pipe(Box::new(logfile::Tee::new())))
-        .format_timestamp_millis()
-        .init();
+    init_logging();
     start_mark("logging");
     // a copy of this exe showing the update window while the installed one is replaced
     if std::env::args().nth(1).as_deref() == Some(update_splash::ARG) {
