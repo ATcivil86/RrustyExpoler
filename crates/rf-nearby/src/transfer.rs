@@ -372,11 +372,11 @@ async fn receive(
     let ticker = progress_ticker(inner.clone(), tid, done.clone(), total);
     let files = items.iter().filter(|i| i.is_file()).count();
     let stages = Arc::new(stages);
+    let sizes: Arc<Vec<u64>> = Arc::new(items.iter().map(|i| i.size).collect());
     let mut tasks = Vec::new();
     for _ in 0..files {
         let mut stream = conn.accept_uni().await?;
-        let (stages, done) = (stages.clone(), done.clone());
-        let sizes: Vec<u64> = items.iter().map(|i| i.size).collect();
+        let (stages, sizes, done) = (stages.clone(), sizes.clone(), done.clone());
         tasks.push(tokio::spawn(async move {
             let header: FileHeader = proto::read_frame(&mut stream).await?;
             let index = header.index as usize;
@@ -435,10 +435,11 @@ async fn receive(
     let mut got_hashes = std::collections::HashMap::new();
     for t in tasks {
         let (index, hash) = t.await??;
-        got_hashes.insert(index, hash);
+        anyhow::ensure!(got_hashes.insert(index, hash).is_none(), "duplicate file index {index}");
     }
     ticker.store(true, Ordering::Relaxed);
     let Done { hashes } = proto::read_frame(ctl_recv).await?;
+    anyhow::ensure!(hashes.len() == items.len(), "hash count mismatch");
     // every file is checked; a damaged one is thrown away, so the next attempt sends it again instead of going on from its end
     let mut failure = None;
     for (index, item) in items.iter().enumerate() {
@@ -450,8 +451,11 @@ async fn receive(
         if !item.is_file() {
             continue;
         }
-        let want = hashes.get(index).cloned().unwrap_or_default();
-        let got = got_hashes.get(&index).cloned().unwrap_or_default();
+        let want = &hashes[index];
+        let Some(got) = got_hashes.get(&index) else {
+            failure = Some(format!("{} missing", item.path));
+            continue;
+        };
         if got != want {
             let _ = tokio::fs::remove_file(stage).await;
             failure = Some(format!("{} arrived damaged", item.path));
