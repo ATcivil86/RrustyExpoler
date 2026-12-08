@@ -99,6 +99,9 @@ pub fn unregister(classes_root: &str) {
 struct Shared {
     main_tid: AtomicU32,
     last_execute: Mutex<Option<Instant>>,
+    /// The message that selects a file in the folder that was just opened (the app's
+    /// `workspace::SELECT_HERE_PREFIX`; rf-win does not depend on rf-app).
+    select_prefix: &'static str,
 }
 
 impl Shared {
@@ -187,29 +190,50 @@ impl Delegate {
     }
 }
 
+/// What became of the folder: the running instance took it, or this process started one.
+enum Opened {
+    Forwarded,
+    Started,
+}
+
 /// The folder goes to the running instance through the single-instance pipe, as a second launch
 /// does (that is the common case: the app is open); with none running, this process starts one and
 /// ends. The forward is the cheap path on purpose: every folder opened through the shell comes
 /// here now, not only the ones from a program with a sandbox.
-fn launch(path: &str) -> bool {
+fn open_folder(path: &str) -> Opened {
     match crate::handover::acquire(path) {
-        crate::single_instance::Role::Forwarded => true,
+        crate::single_instance::Role::Forwarded => Opened::Forwarded,
         crate::single_instance::Role::Primary(guard) => {
             // (the mutex is let go first: the new process is to become the first instance itself)
             drop(guard);
-            let Ok(exe) = std::env::current_exe() else { return false };
+            let Ok(exe) = std::env::current_exe() else { return Opened::Started };
             match std::process::Command::new(exe).arg(path).spawn() {
                 Ok(child) => {
                     log::info!(target: "rustyfiles::open_delegate", "open delegate: started {} for {path}", child.id());
-                    true
                 }
                 Err(e) => {
                     log::warn!(target: "rustyfiles::open_delegate", "open delegate: could not start rustyfiles for {path}: {e}");
-                    false
                 }
             }
+            Opened::Started
         }
     }
+}
+
+/// How long the shell is given to name the file it wants selected in the folder it just had opened.
+const SELECT_WAIT: Duration = Duration::from_secs(4);
+
+/// "Show in folder" (`SHOpenFolderAndSelectItems`, a browser's or a chat program's): the shell
+/// opens the folder through this verb and then asks the shell window registered for that folder to
+/// select the item (see `crate::shell_window`). The process started for the verb is that window,
+/// as the second process of the command line was before this class. With no running instance the
+/// started app registers its own, and answers there.
+fn start_select_wait(path: &str) -> Option<std::thread::JoinHandle<Option<PathBuf>>> {
+    let folder = PathBuf::from(path);
+    if !crate::default_fm::is_enabled(crate::default_fm::CLASSES) || !folder.is_dir() {
+        return None;
+    }
+    Some(std::thread::spawn(move || crate::shell_window::wait_for_select(&folder, SELECT_WAIT)))
 }
 
 impl IObjectWithSelection_Impl for Delegate_Impl {
@@ -255,7 +279,22 @@ impl IExecuteCommand_Impl for Delegate_Impl {
     fn Execute(&self) -> Result<()> {
         match self.chosen_path() {
             Some(path) => {
-                launch(&path);
+                if let Opened::Forwarded = open_folder(&path)
+                    && let Some(wait) = start_select_wait(&path)
+                {
+                    // The shell asks this window for the file to select after Execute returns, so
+                    // the process has to stay until that is answered (or the wait is over); only
+                    // then is the end scheduled.
+                    let shared = self.shared.clone();
+                    let prefix = shared.select_prefix;
+                    std::thread::spawn(move || {
+                        if let Ok(Some(file)) = wait.join() {
+                            let _ = crate::handover::send_followup(&format!("{prefix}{}", file.display()));
+                        }
+                        shared.schedule_quit();
+                    });
+                    return Ok(());
+                }
             }
             None => log::warn!(target: "rustyfiles::open_delegate", "open delegate: a request came with no folder"),
         }
@@ -291,13 +330,13 @@ impl IClassFactory_Impl for Factory_Impl {
 /// Serves the class until a request has been answered (the process is started by the COM
 /// launcher, see the module comment). The exit code is for the process: 0 when the class was
 /// served, 1 when COM could not be set up.
-pub fn serve() -> i32 {
+pub fn serve(select_prefix: &'static str) -> i32 {
     unsafe {
         if CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_err() {
             log::warn!(target: "rustyfiles::open_delegate", "open delegate: COM could not be initialized");
             return 1;
         }
-        let shared = Arc::new(Shared { main_tid: AtomicU32::new(GetCurrentThreadId()), last_execute: Mutex::new(None) });
+        let shared = Arc::new(Shared { main_tid: AtomicU32::new(GetCurrentThreadId()), last_execute: Mutex::new(None), select_prefix });
         shared.watch_for_no_request();
         let factory: IClassFactory = Factory { shared }.into();
         let cookie = match CoRegisterClassObject(&CLSID, &factory, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE) {

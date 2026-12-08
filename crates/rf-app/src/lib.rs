@@ -698,7 +698,7 @@ pub fn main() {
     // and this process has none of the app's own start-up (no update wait, no Velopack hooks, no window).
     if std::env::args().nth(1).as_deref() == Some(rf_win::open_delegate::SERVER_ARG) {
         init_logging();
-        std::process::exit(rf_win::open_delegate::serve());
+        std::process::exit(rf_win::open_delegate::serve(workspace::SELECT_HERE_PREFIX));
     }
     start_mark("main");
     wait_for_the_old_one();
