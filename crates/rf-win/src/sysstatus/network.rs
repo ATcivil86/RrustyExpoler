@@ -87,7 +87,7 @@ pub enum DnsOwner {
 }
 
 /// The public name servers people set by hand, by their operators. The addresses added on 2026-12-08 were each read on the operator's
-/// own page (Cloudflare, Google, Quad9, AdGuard, Yandex, Control D, CleanBrowsing, DNS.SB, DNS4EU, Quad101, AliDNS, DNSPod, Comodo);
+/// own page (Cloudflare, Google, Quad9, AdGuard, Yandex, Control D, CleanBrowsing, DNS.SB, DNS4EU, Quad101, AliDNS, DNSPod, Comodo, CIRA);
 /// Mullvad's public DNS ended on 2026-11-02 and is not here. Internet providers' own servers are mostly handed out by the modem and not
 /// published, so they are not listed (Türk Telekom's, NextDNS's and OpenDNS's IPv6 were here before and stay).
 pub fn known_resolver(ip: &std::net::IpAddr) -> Option<&'static str> {
@@ -109,6 +109,7 @@ pub fn known_resolver(ip: &std::net::IpAddr) -> Option<&'static str> {
             [223, 5, 5, 5] | [223, 6, 6, 6] => Some("AliDNS"),
             [119, 29, 29, 29] => Some("DNSPod"),
             [8, 26, 56, 26] | [8, 20, 247, 20] => Some("Comodo"),
+            [149, 112, 121 | 122, 10 | 20 | 30] => Some("CIRA Canadian Shield"),
             [195, 175, 39, 39 | 40 | 49 | 50] => Some("Türk Telekom"),
             _ => None,
         },
@@ -125,6 +126,7 @@ pub fn known_resolver(ip: &std::net::IpAddr) -> Option<&'static str> {
             [0x2a13, 0x1001, 0, 0, 0x86, 0x54, 0x11, 0x1 | 0x201 | 0x12 | 0x212 | 0x13 | 0x213 | 0x11 | 0x211 | 0x100 | 0x200] => Some("DNS4EU"),
             [0x2001, 0xde4, 0, 0, 0, 0, 0, 0x101 | 0x102] => Some("Quad101"),
             [0x2400, 0x3200, 0 | 0xbaba, 0, 0, 0, 0, 1] => Some("AliDNS"),
+            [0x2620, 0x10a, 0x80bb | 0x80bc, 0, 0, 0, 0, 0x10 | 0x20 | 0x30] => Some("CIRA Canadian Shield"),
             _ => None,
         },
     }
@@ -444,6 +446,8 @@ mod tests {
         assert_eq!(name("2400:3200:baba::1"), Some("AliDNS"));
         assert_eq!(name("119.29.29.29"), Some("DNSPod"));
         assert_eq!(name("8.20.247.20"), Some("Comodo"));
+        assert_eq!(name("149.112.122.30"), Some("CIRA Canadian Shield"));
+        assert_eq!(name("2620:10a:80bc::20"), Some("CIRA Canadian Shield"));
         assert_eq!(name("192.168.1.1"), None);
         assert_eq!(name("2a10:50c0::ad3:ff"), None);
     }
