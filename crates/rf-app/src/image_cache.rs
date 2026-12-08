@@ -102,6 +102,33 @@ fn file_picture_key(pane: bool, dir: &Path, name: &str, modified_ms: &impl Hash,
 /// Changes when the icons of customised folders are to be asked for again (`refresh_folder_icons`).
 static FOLDER_ICON_GEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// The generic pictures (a file type's icon, a folder's, a shell item's: every key outside the thumbnails' LRU) made in any window,
+/// for the first frame of the next one. Each window keeps a cache of its own, so a new window drew its rows with our placeholder
+/// icons and swapped in Windows' a moment later: the window kept changing for ~30 ms after the list was there (a start handed to the
+/// running app: 95 ms against an empty folder's 55, where Arke took 82; the speed test of 2026-12-08). These are few and small.
+static SHARED_ICONS: Mutex<Option<HashMap<u64, Arc<RenderImage>>>> = Mutex::new(None);
+const SHARED_ICONS_LIMIT: usize = 4096;
+
+fn shared_icon(key: u64) -> Option<Arc<RenderImage>> {
+    SHARED_ICONS.lock().ok()?.as_ref()?.get(&key).cloned()
+}
+
+fn share_icon(key: u64, img: &Arc<RenderImage>) {
+    if let Ok(mut g) = SHARED_ICONS.lock() {
+        let map = g.get_or_insert_with(HashMap::new);
+        if map.len() >= SHARED_ICONS_LIMIT {
+            map.clear();
+        }
+        map.insert(key, img.clone());
+    }
+}
+
+fn forget_shared_icons() {
+    if let Ok(mut g) = SHARED_ICONS.lock() {
+        *g = None;
+    }
+}
+
 type FolderCheckKey = (PathBuf, i64, u32, u32);
 static FOLDER_CHECK_DONE: OnceLock<Mutex<HashMap<FolderCheckKey, bool>>> = OnceLock::new();
 static FOLDER_CHECK_BUSY: OnceLock<Mutex<HashSet<FolderCheckKey>>> = OnceLock::new();
@@ -215,6 +242,9 @@ impl ImageCache {
                                         c.thumb_cost = c.thumb_cost - cost(u.1) + cost(bytes);
                                         u.1 = bytes;
                                         c.thumb_ready += 1;
+                                    } else {
+                                        // a generic picture: the next window starts with it (`SHARED_ICONS`)
+                                        share_icon(r.key, &img);
                                     }
                                     Slot::Ready(img)
                                 }
@@ -270,6 +300,8 @@ impl ImageCache {
     /// dropped, pixel bytes of the tracked ones). Memory only: no file is touched, and Windows' own
     /// thumbnail cache is not asked about.
     pub fn clear_all(&mut self, cx: &mut Context<Self>) -> (usize, usize) {
+        // (the other windows' generic pictures too: asked again, as this window's are)
+        forget_shared_icons();
         let mut images = 0usize;
         let mut dropped_keys = Vec::new();
         let evicted = &mut self.evicted;
@@ -317,6 +349,10 @@ impl ImageCache {
         match self.map.get(&key) {
             Some(Slot::Ready(img)) => Some(img.clone()),
             Some(Slot::Pending) | Some(Slot::Failed) => None,
+            None if !is_thumb && let Some(img) = shared_icon(key) => {
+                self.map.insert(key, Slot::Ready(img.clone()));
+                Some(img)
+            }
             None => {
                 self.map.insert(key, Slot::Pending);
                 self.pool.request(make());

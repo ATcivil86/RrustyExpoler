@@ -2103,6 +2103,14 @@ fn compute_effective_dark() -> bool {
 }
 
 /// The OS appearance changed while the app was open. Only `System` follows it; a fixed choice stays.
+/// Whether the system's light / dark is other than the last one a window reported (the first report counts as a change). Every
+/// window hears the switch, and a window also hears it when it is made: without this a new window cleared every icon cache, the
+/// shared generic icons included, so its first frame drew placeholder icons (the speed test of 2026-12-08).
+pub fn system_dark_changed(dark: bool) -> bool {
+    static LAST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    LAST.swap(if dark { 2 } else { 1 }, Ordering::Relaxed) != if dark { 2 } else { 1 }
+}
+
 pub fn system_appearance_changed(dark: bool) {
     if theme_override() == ThemePref::System {
         set_effective_dark(dark);

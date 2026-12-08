@@ -1151,11 +1151,14 @@ impl Workspace {
         // (`set_dark`) are decided in `render`, so a window left alone would keep the old theme until the next click.
         cx.observe_window_appearance(window, |_: &mut Self, window, cx| {
             let dark = matches!(window.appearance(), WindowAppearance::Dark | WindowAppearance::VibrantDark);
-            crate::settings::system_appearance_changed(dark);
-            crate::settings::follow_system_appearance(cx);
-            crate::icon_theme::clear_caches();
-            crate::image_cache::clear_for_pack_change(cx);
-            crate::settings::prewarm_icon_pack(cx);
+            // (once per real switch: the other windows, and a window just made, only draw again)
+            if crate::settings::system_dark_changed(dark) {
+                crate::settings::system_appearance_changed(dark);
+                crate::settings::follow_system_appearance(cx);
+                crate::icon_theme::clear_caches();
+                crate::image_cache::clear_for_pack_change(cx);
+                crate::settings::prewarm_icon_pack(cx);
+            }
             window.refresh();
             cx.notify();
         })
