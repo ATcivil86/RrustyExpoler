@@ -562,6 +562,7 @@ beta on the same core, and Linux comes after it. Bug reports and pull requests a
 rustyfiles is free and stays free. These people support its work on [GitHub Sponsors](https://github.com/sponsors/gelenmedya) and [Buy Me a Coffee](https://buymeacoffee.com/ozerguzel). Thank you!
 
 - [mul0095](https://github.com/mul0095)
+- [nqt-mnm](https://github.com/nqt-mnm)
 
 ## Thanks
 

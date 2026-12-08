@@ -491,6 +491,7 @@ rustyfiles 还很年轻，其作者每天都用它来代替资源管理器。mac
 rustyfiles 免费，并将一直免费。以下用户通过 [GitHub Sponsors](https://github.com/sponsors/gelenmedya) 和 [Buy Me a Coffee](https://buymeacoffee.com/ozerguzel) 支持它的开发。谢谢！
 
 - [mul0095](https://github.com/mul0095)
+- [nqt-mnm](https://github.com/nqt-mnm)
 
 ## 致谢
 

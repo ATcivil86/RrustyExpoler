@@ -529,6 +529,7 @@ rustyfiles молод, а его автор пользуется им кажды
 rustyfiles бесплатен и останется бесплатным. Эти люди поддерживают его разработку через [GitHub Sponsors](https://github.com/sponsors/gelenmedya) и [Buy Me a Coffee](https://buymeacoffee.com/ozerguzel). Спасибо!
 
 - [mul0095](https://github.com/mul0095)
+- [nqt-mnm](https://github.com/nqt-mnm)
 
 ## Благодарности
 

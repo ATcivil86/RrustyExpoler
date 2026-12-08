@@ -457,6 +457,7 @@ rustyfiles est jeune, et son auteur l'utilise chaque jour à la place de l'Explo
 rustyfiles est gratuit et le restera. Ces personnes soutiennent son développement sur [GitHub Sponsors](https://github.com/sponsors/gelenmedya) et [Buy Me a Coffee](https://buymeacoffee.com/ozerguzel). Merci !
 
 - [mul0095](https://github.com/mul0095)
+- [nqt-mnm](https://github.com/nqt-mnm)
 
 ## Remerciements
 

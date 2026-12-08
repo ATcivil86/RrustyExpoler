@@ -532,6 +532,7 @@ beta sürümü; Linux ondan sonra gelir. Hata raporları ve pull request'ler mem
 rustyfiles ücretsiz ve ücretsiz kalacak. Bu kişiler gelişimini [GitHub Sponsors](https://github.com/sponsors/gelenmedya) ve [Buy Me a Coffee](https://buymeacoffee.com/ozerguzel) üzerinden destekliyor. Teşekkürler!
 
 - [mul0095](https://github.com/mul0095)
+- [nqt-mnm](https://github.com/nqt-mnm)
 
 ## Teşekkürler
 
