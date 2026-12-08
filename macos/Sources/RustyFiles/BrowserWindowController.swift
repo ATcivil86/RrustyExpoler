@@ -195,9 +195,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         guard tabs.indices.contains(active) else { return [] }
         return [(tabs[active], leftList)] + (tabs[active].right.map { [($0, rightList)] } ?? [])
     }
-    private var watcher: DirectoryWatcher?
-    private var otherWatcher: DirectoryWatcher? { didSet { if otherWatcher == nil { otherWatcherURL = nil } } }
-    private var otherWatcherURL: URL?
+    /// The folders shown in this window's panes, each watched once, by its address: a watch
+    /// outlives a change of focus between the panes, so a change it saw a moment before is not
+    /// dropped with it (issue 1357).
+    private var watchers: [URL: DirectoryWatcher] = [:]
 
     private var sidebarWidth: CGFloat = {
         let w = UserDefaults.standard.double(forKey: "sidebarWidth")
@@ -681,7 +682,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             watch()
             updateChrome()
             l.focus()
-        } else if t.url != otherWatcherURL {
+        } else {
             // the other pane went elsewhere: its watch follows it
             watch()
         }
@@ -1242,7 +1243,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     func eject(_ volume: URL) {
         guard SidebarView.beginEject(volume) else { return }
         // The directory watcher holds an open descriptor that can prevent ejecting.
-        watcher = nil
+        watchers.removeAll()
         Task.detached(priority: .userInitiated) {
             let result = Result { try NSWorkspace.shared.unmountAndEjectDevice(at: volume) }
             await MainActor.run { [weak self] in
@@ -1288,20 +1289,26 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         load(tab, keepScroll: names?.isEmpty ?? true)
     }
 
+    /// Watches the folders the panes show (both of a dual pane): the ones already watched keep
+    /// their watch, so a change seen just before the focus moved (a file dragged from one pane
+    /// into the other) still reaches its pane; folders no longer shown are let go.
     private func watch() {
-        watcher = tab.isPage || !tab.url.isFileURL ? nil : DirectoryWatcher(url: tab.url) { [weak self] in self?.reload() }
-        // the other pane of a dual pane is watched too: a file moved out of it (dragged to this
-        // pane, say) leaves its list at once, not only after a refresh (issue 1357)
-        let other = dual ? (rightActive ? tabs[active] : tabs[active].right) : nil
-        if let other, !other.isPage, other.url.isFileURL, other.url != tab.url {
-            otherWatcherURL = other.url
-            otherWatcher = DirectoryWatcher(url: other.url) { [weak self, weak other] in
-                guard let self, let other, let l = self.listFor(other) else { return }
-                if l.url == other.url { other.selection = l.selectedNames }
-                self.load(other, keepScroll: true)
+        let shown = Set(panes.map(\.0).filter { !$0.isPage && $0.url.isFileURL }.map(\.url))
+        for u in watchers.keys where !shown.contains(u) { watchers[u] = nil }
+        for u in shown where watchers[u] == nil {
+            watchers[u] = DirectoryWatcher(url: u) { [weak self] in self?.folderChanged(u) }
+        }
+    }
+
+    /// A watched folder changed: every pane showing it lists it again in place.
+    private func folderChanged(_ u: URL) {
+        for (t, l) in panes where t.url == u && !t.isPage {
+            if t === tab {
+                reload()
+            } else {
+                if l.url == t.url { t.selection = l.selectedNames }
+                load(t, keepScroll: true)
             }
-        } else {
-            otherWatcher = nil
         }
     }
 
