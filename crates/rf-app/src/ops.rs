@@ -1313,7 +1313,7 @@ impl FolderView {
                     if let Some(first) = tag_items.first() {
                         let dir = first.parent().map(|p| p.to_path_buf()).unwrap_or_default();
                         let stem = if tag_items.len() == 1 {
-                            first.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Arşiv".into())
+                            first.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| t!("Arşiv").into())
                         } else {
                             rf_core::history::display_name(&dir)
                         };
@@ -1802,7 +1802,7 @@ mod tests {
 pub(crate) fn make_shortcuts(paths: &[std::path::PathBuf], dir: &std::path::Path) {
     let mut made = Vec::new();
     for p in paths {
-        let stem = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Kısayol".into());
+        let stem = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| t!("Kısayol").into());
         let mut link = dir.join(format!("{stem}.lnk"));
         let mut n = 2;
         while link.exists() {

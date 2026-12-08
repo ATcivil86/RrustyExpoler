@@ -1244,7 +1244,7 @@ fn archive_stem(items: &[PathBuf]) -> Option<(PathBuf, String)> {
         } else {
             first.file_stem().map(|s| s.to_string_lossy().into_owned())
         }
-        .unwrap_or_else(|| "Arşiv".into())
+        .unwrap_or_else(|| t!("Arşiv").into())
     } else {
         rf_core::history::display_name(&dir)
     };

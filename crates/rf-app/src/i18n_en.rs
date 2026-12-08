@@ -142,6 +142,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Dosya", "File"),
     ("Uygulama", "Application"),
     ("Kısayol", "Shortcut"),
+    ("Arşiv", "Archive"),
+    ("Dal değiştirilemedi: yerel değişiklikler çakışıyor. Değişiklikleri saklayın ya da atın.", "Could not switch branches: local changes conflict. Stash or discard them first."),
     ("Metin Belgesi", "Text Document"),
     ("PDF Belgesi", "PDF Document"),
     ("Sıkıştırılmış (zip) klasör", "Compressed (zipped) folder"),
