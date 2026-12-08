@@ -1101,6 +1101,8 @@ pub struct FolderView {
     /// The last place asked about by `folder_sizes_here`, and whether it is on the network.
     net_place: std::cell::RefCell<Option<(PathBuf, bool)>>,
     recycle: Option<Entity<crate::recycle_view::RecycleView>>,
+    /// Keeps the tab drawing while the bin changes (the command bar over the bin reads its selection and its listing: `bin_view`).
+    _bin_sub: Option<Subscription>,
     /// The disk usage page of this tab (kept while the tab stays on that folder).
     disk_usage: Option<Entity<crate::disk_usage::DiskUsageView>>,
     /// HyperDownload's page, while this view shows it.
@@ -1393,6 +1395,7 @@ impl FolderView {
             marquee_scrolling: false,
             typeahead: (String::new(), Instant::now()),
             recycle: None,
+            _bin_sub: None,
             disk_usage: None,
             downloads: None,
             git: None,
@@ -1500,6 +1503,7 @@ impl FolderView {
         self.remember_scroll();
         if to == Location::RecycleBin {
             self.recycle = None; // fresh listing each visit
+            self._bin_sub = None;
         }
         // an archive browsed here: Windows' default app for archives can be rustyfiles too (a tip, once; suggest.rs)
         if let Location::Path(path) = &to {
@@ -1896,6 +1900,20 @@ impl FolderView {
             strip = strip.child(static_column("col-next".into(), nd, list, None, Some(handle), p, entity));
         }
         strip.into_any_element()
+    }
+
+    /// The bin page of this tab, made now if this tab has not shown it yet: the page draws through it, and the command bar over the page
+    /// reads it (a bar can be asked for before this tab has ever drawn the page). The tab draws again whenever the bin changes, so the
+    /// bar's buttons and its count stay true.
+    pub(crate) fn bin_view(&mut self, cx: &mut Context<Self>) -> Entity<crate::recycle_view::RecycleView> {
+        if let Some(rv) = &self.recycle {
+            return rv.clone();
+        }
+        let images = self.images.clone();
+        let rv = cx.new(|cx| crate::recycle_view::RecycleView::new(images, cx));
+        self._bin_sub = Some(cx.observe(&rv, |_, _, cx| cx.notify()));
+        self.recycle = Some(rv.clone());
+        rv
     }
 
     /// Delete / Shift+Delete while the Recycle Bin page is shown (the folder list has the keyboard, e.g. after the address bar):
@@ -9454,15 +9472,7 @@ impl Render for FolderView {
                 div().size_full().child(dv).into_any_element()
             }
             Location::RecycleBin => {
-                let rv = match &self.recycle {
-                    Some(rv) => rv.clone(),
-                    None => {
-                        let images = self.images.clone();
-                        let rv = cx.new(|cx| crate::recycle_view::RecycleView::new(images, cx));
-                        self.recycle = Some(rv.clone());
-                        rv
-                    }
-                };
+                let rv = self.bin_view(cx);
                 div().size_full().child(rv).into_any_element()
             }
             _ => self.render_details(&p, window, cx),

@@ -4567,8 +4567,13 @@ impl Workspace {
         if !windows_theme || p.dark || self.glass_shown || theme::light_explorer_uses_material() { p.divider } else { gpui_kit::rgb(0xDDE2E6).into() }
     }
 
-    fn render_commandbar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_commandbar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         use crate::fluent_menu::{Item, Menu, MenuIcon};
+
+        // the bin's list has commands of its own and no folder ones: its bar stands in place of the page's header
+        if matches!(self.active_tab().read(cx).location(), Location::RecycleBin) {
+            return self.render_bin_commandbar(p, window, cx);
+        }
 
         let tab = self.active_tab().read(cx);
         let in_folder = tab.location().path().is_some();
@@ -5003,6 +5008,123 @@ impl Workspace {
                 els
             })
             // (Settings, when it is a button of its own, stands in the address row: issue 399)
+            .into_any_element()
+    }
+
+    /// The command bar over the Recycle Bin page: what the bin does (restore, delete for good, empty it), how much it holds, the last
+    /// command's answer, its search box and its settings. The page keeps no header of its own while this is up, so the bin's list starts
+    /// where a folder's does and the page stops jumping when a tab goes between the two.
+    fn render_bin_commandbar(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let windows_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+        // (Settings > Appearance > Toolbar buttons: the pictures' size)
+        let icon_px = px(crate::toolbar_layout::icon_px(cx.global::<crate::settings::Settings>().toolbar_icon_size));
+        let windows_icons = windows_theme || cx.global::<crate::settings::Settings>().toolbar_windows_icons;
+        let accent_icons = cx.global::<crate::settings::Settings>().toolbar_accent_icons;
+        let toolbar_icon = |icon: L| {
+            #[cfg(target_os = "windows")]
+            if windows_icons {
+                if let Some(glyph) = crate::icons::windows_theme_icon_glyph(icon) {
+                    return crate::icons::windows_theme_glyph(glyph, icon_px);
+                }
+            }
+            Icon::new(icon).size(icon_px).into_any_element()
+        };
+        // (the bin's buttons always carry their word, as the page's own header had them: three of these names mean nothing as a picture
+        // alone, and Settings would not say which settings it opens)
+        let cmd = |id: &'static str, icon: L, tip: &'static str, enabled: bool| {
+            // (the word is the tooltip's, without its key: "Kes  (Ctrl+X)" is "Kes")
+            let word = crate::i18n::t_tip(tip).split("  ").next().unwrap_or_default().to_string();
+            div()
+                .id(id)
+                // (the bin's buttons are read out like the folder bar's, whose words a screen reader names the same way)
+                .role(Role::Button)
+                .aria_label(accessible_name(&crate::i18n::t_tip(tip)))
+                .h(px(theme::command_button_px()))
+                .px_2()
+                .gap_1p5()
+                .text_sm()
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .rounded(theme::RADIUS_SM)
+                .text_color(if enabled { p.text } else { p.text_tertiary })
+                .tooltip(move |w, cx| crate::preview::clear_of_preview(gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t_tip(tip)).build(w, cx), cx))
+                .when(enabled, |d| d.hover(|s| s.bg(p.hover)).active(|s| s.bg(p.pressed)))
+                .child(div().flex().when(accent_icons && enabled, |d| d.text_color(p.accent)).child(toolbar_icon(icon)))
+                .child(div().whitespace_nowrap().child(word))
+        };
+
+        // the page is built on demand (this bar can be asked for before the tab has ever drawn the bin)
+        let tab = self.active_tab().clone();
+        let bin = tab.update(cx, |v, cx| v.bin_view(cx));
+        let st = bin.read(cx).bar();
+        // (the box lives in the page: it is made once and drawn here, so the search survives the bar and the page taking turns)
+        let search = bin.update(cx, |v, cx| v.search_box(window, cx));
+        let can_act = st.has_sel && !st.busy;
+        let can_empty = !st.empty && !st.busy;
+        let count = if st.shown == st.count {
+            format!("{} · {}", crate::i18n::items(st.count), rf_core::format::size(st.total))
+        } else {
+            format!("{} / {} · {}", st.shown, crate::i18n::items(st.count), rf_core::format::size(st.total))
+        };
+        let bar_border = self.bar_border(p, windows_theme);
+        // under the bookmarks bar its line is the bar's top edge (two lines made the top a pixel thicker)
+        let bookmarks_above = self.picker.is_none() && cx.global::<crate::settings::Settings>().bookmarks_bar;
+
+        h_flex()
+            .h(px(theme::command_bar_h(windows_theme)))
+            .when(windows_theme, |d| d.bg(p.toolbar_bg))
+            .when(windows_theme, |d| d.px_1())
+            .when(!windows_theme, |d| d.px_2())
+            .gap_0p5()
+            .items_center()
+            .when(windows_theme && !bookmarks_above, |d| d.border_t_1())
+            .border_b_1()
+            .border_color(bar_border)
+            .child(
+                cmd("rb-restore", L::Undo2, "Geri yükle", can_act)
+                    .when(can_act, |b| b.on_click(cx.listener(|this, _, _, cx| {
+                        this.active_tab().clone().update(cx, |v, cx| v.bin_view(cx)).update(cx, |v, cx| v.restore_selected(cx));
+                    }))),
+            )
+            .child(
+                cmd("rb-delete", L::TrashOff, "Kalıcı olarak sil", can_act)
+                    .when(can_act, |b| b.on_click(cx.listener(|this, _, window, cx| {
+                        this.active_tab().clone().update(cx, |v, cx| v.bin_view(cx)).update(cx, |v, cx| v.delete_selected(window, cx));
+                    }))),
+            )
+            .child(
+                // (a greyed button takes no click: an empty bin asked whether to empty it, issue 409)
+                cmd("rb-empty", L::Trash, "Kutuyu boşalt", can_empty)
+                    .when(can_empty, |b| b.on_click(cx.listener(|this, _, _, cx| {
+                        this.active_tab().clone().update(cx, |v, cx| v.bin_view(cx)).update(cx, |v, cx| v.empty_bin(cx));
+                    }))),
+            )
+            .child(div().w(px(1.)).h(px(20.)).mx_1().flex_shrink_0().bg(p.divider))
+            .child(div().text_xs().min_w_0().truncate().text_color(p.text_secondary).child(count))
+            .children(st.status.as_ref().map(|(s, problem)| {
+                div().text_xs().min_w_0().ml_2().truncate().text_color(if *problem { p.danger } else { p.text_secondary }).child(s.clone())
+            }))
+            .child(div().flex_1())
+            .child(
+                h_flex()
+                    .w(px(220.))
+                    .h(px(30.))
+                    .px_2()
+                    .gap_1()
+                    .items_center()
+                    .rounded(theme::RADIUS_SM)
+                    .bg(p.hover)
+                    .child(Icon::new(L::Search).size(px(14.)).text_color(p.text_secondary))
+                    .child(crate::text_menu::input(&search).appearance(false).cleanable(true)),
+            )
+            .child(
+                cmd("rb-settings", L::Settings, "Geri Dönüşüm Kutusu ayarları", true)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.active_tab().clone().update(cx, |v, cx| v.bin_view(cx)).update(cx, |v, cx| v.open_settings(window, cx));
+                    })),
+            )
+            .into_any_element()
     }
 
     fn render_breadcrumb(&mut self, loc: &Location, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -7516,12 +7638,13 @@ impl Render for Workspace {
         };
         let toolbar = self.render_toolbar(&p, cx);
         let bookmarks_bar = self.render_bookmarks_bar(&p, window, cx);
-        // the command bar acts on folder contents: not on Home, Settings, the Recycle Bin…
+        // the command bar acts on the tab's list: not in Settings, nor on Home's shelves…
         // (the Windows look keeps it on Home too, greyed out as Explorer's is: it went away and the page jumped up, issue 229)
+        // (over the Recycle Bin it carries the bin's own commands: the page had a bar of its own and still jumped, as 229 did)
         let explorer_look = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
-        let show_commandbar = matches!(self.active_tab().read(cx).location(), Location::Path(_) | Location::Search { .. } | Location::Library { .. } | Location::Tag(_) | Location::Shell { .. })
+        let show_commandbar = matches!(self.active_tab().read(cx).location(), Location::Path(_) | Location::Search { .. } | Location::Library { .. } | Location::Tag(_) | Location::Shell { .. } | Location::RecycleBin)
             || ((explorer_look || cx.global::<crate::settings::Settings>().commandbar_on_home) && matches!(self.active_tab().read(cx).location(), Location::Home));
-        let commandbar = (show_commandbar && show_toolbar).then(|| self.render_commandbar(&p, cx).into_any_element());
+        let commandbar = (show_commandbar && show_toolbar).then(|| self.render_commandbar(&p, window, cx).into_any_element());
         // (Settings › "The command bar over the list only" keeps it over the list in the Windows look too, clear of the sidebar)
         let over_list = cx.global::<crate::settings::Settings>().commandbar_over_list;
         let (top_commandbar, content_commandbar) = if windows_theme && !over_list { (commandbar, None) } else { (None, commandbar) };
