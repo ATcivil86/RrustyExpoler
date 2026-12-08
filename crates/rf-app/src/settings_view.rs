@@ -233,6 +233,10 @@ fn desc_view(p: &Palette, title: &str, desc: SharedString) -> AnyElement {
         .gap_1()
         .cursor_pointer()
         .on_click(move |ev, window, cx| {
+            // The press started a text selection, which the window's selection layer ends on this same mouse-up; stopping the event
+            // here kept it from getting there, so the selection went on following the pointer with no button held (issue 1518). It is
+            // ended first.
+            gpui_kit::base::TextSelection::end(window, cx);
             // (the row around it may have a click of its own, an expander's header: this one is the description's: review)
             cx.stop_propagation();
             // a drag or a double click selects words in it: that does not fold it
