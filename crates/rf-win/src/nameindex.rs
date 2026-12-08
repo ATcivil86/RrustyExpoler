@@ -398,7 +398,7 @@ pub fn read_refresh(plan: RefreshPlan, cancel: &AtomicBool) -> Refresh {
         }
         for (name, (f, frn)) in now {
             let path = d.path.join(&name);
-            let sub = (f & DIR != 0 && f & REPARSE == 0 && !skipped(&path) && !cancel.load(Ordering::Relaxed)).then(|| Index::build(&path, cancel));
+            let sub = (f & DIR != 0 && (f & REPARSE == 0 || f & CLOUD != 0) && !skipped(&path) && !cancel.load(Ordering::Relaxed)).then(|| Index::build(&path, cancel));
             diff.added.push(Added { name, flags: f, frn, sub });
         }
         out.dirs.push(diff);
@@ -571,7 +571,7 @@ fn walk<'s>(sc: &rayon::Scope<'s>, b: &'s Build<'s>, dir: PathBuf, id: u32) {
     for (i, (&len, &f)) in lens.iter().zip(&flags).enumerate() {
         let name = &names[off..off + len as usize];
         off += len as usize;
-        if f & DIR != 0 && f & REPARSE == 0 {
+        if f & DIR != 0 && (f & REPARSE == 0 || f & CLOUD != 0) {
             let sub = dir.join(String::from_utf8_lossy(name).as_ref());
             let child = base + i as u32;
             // the folder itself is listed (it can be found by name), its contents aren't
@@ -740,7 +740,7 @@ impl Index {
                     f |= DIR;
                 }
                 let child = ix.push(id, t.name(l), f);
-                if e.dir() && f & REPARSE == 0 && !std::mem::replace(&mut seen_dirs[l.record as usize], true) {
+                if e.dir() && (f & REPARSE == 0 || f & CLOUD != 0) && !std::mem::replace(&mut seen_dirs[l.record as usize], true) {
                     ix.frn.insert(t.file_id(l.record), child);
                     let path = ix.path(child);
                     let cache = kids(l.record).iter().any(|&j| t.name(&t.links[j as usize]).eq_ignore_ascii_case("CACHEDIR.TAG"));
@@ -955,10 +955,7 @@ impl Index {
         if !any {
             return Some(Vec::new());
         }
-        // score the matching names, keep the best few hundred (a common fragment matches tens
-        // of thousands; the best are what is shown)
-        const KEEP_NAMES: usize = 600;
-        let mut scored: Vec<(i32, u32)> = Vec::new();
+        let mut score_of: HashMap<u32, i32> = HashMap::new();
         for (w, &word) in matched.iter().enumerate() {
             let mut bits = word;
             while bits != 0 {
@@ -966,18 +963,12 @@ impl Index {
                 bits &= bits - 1;
                 let k = (w * 64 + b) as u32;
                 if let Some(sc) = rank(std::str::from_utf8(self.names.get(k)).unwrap_or("")) {
-                    scored.push((sc, k));
+                    score_of.insert(k, sc);
                 }
             }
         }
-        if scored.is_empty() {
+        if score_of.is_empty() {
             return Some(Vec::new());
-        }
-        scored.sort_unstable_by(|a, b| b.0.cmp(&a.0));
-        scored.truncate(KEEP_NAMES);
-        let mut score_of: HashMap<u32, i32> = HashMap::with_capacity(scored.len());
-        for (sc, k) in &scored {
-            score_of.insert(*k, *sc);
         }
         let threads = std::thread::available_parallelism().map_or(4, |t| t.get()).clamp(1, 16);
         let n = self.parent.len();
