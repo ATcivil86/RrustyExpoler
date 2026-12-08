@@ -1470,6 +1470,12 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         clickRename = work
         DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval + 0.05, execute: work)
     }
+    /// Whether a plain click on `row` opens it (Files › Open items with a single click).
+    func opensOnSingleClick(row: Int) -> Bool {
+        guard AppSettings.singleClick != .never, let item = folder?.item(row: UInt32(row)) else { return false }
+        return AppSettings.singleClick == .always || (item.isDir && !display.isPackage(item))
+    }
+
     func cancelClickRename() {
         clickRename?.cancel()
         clickRename = nil

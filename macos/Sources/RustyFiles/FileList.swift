@@ -604,7 +604,8 @@ final class FileTableView: NSTableView, NSServicesMenuRequestor {
         list?.cancelClickRename()
         // a click on the name of the item already selected, alone: a moment later, its rename
         // (a slow double click, as in Finder and Explorer), unless a second click opens it first
-        let renameClick = AppSettings.slowClickRename && r >= 0 && event.clickCount == 1 && selectedRowIndexes == IndexSet(integer: r)
+        // (not when that click opens the item: Files › Open items with a single click)
+        let renameClick = AppSettings.slowClickRename && r >= 0 && event.clickCount == 1 && list?.opensOnSingleClick(row: r) == false && selectedRowIndexes == IndexSet(integer: r)
             && event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty
             && window?.isKeyWindow == true && window?.firstResponder === self && nameTextContains(event, row: r)
         defer {
