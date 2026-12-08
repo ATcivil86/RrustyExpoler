@@ -1,4 +1,6 @@
 {
+"Mouse Button %@": "マウスボタン %@",
+"Press a keyboard shortcut or click a mouse side button.": "キーボードショートカットを押すか、マウスのサイドボタンをクリックしてください。",
 "At the top of a drive too": "ドライブの最上位でも",
 "Off, the folders at a drive's top (Macintosh HD, a USB disk) show “Calculate size”: together they are the whole disk.": "オフの場合、ドライブ最上位のフォルダ（Macintosh HD、USB ディスク）は「サイズを計算」を表示します。合わせるとディスク全体になるためです。",
 "Rename with a slow second click": "ゆっくり2回目のクリックで名前を変更",

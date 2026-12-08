@@ -1,4 +1,6 @@
 {
+"Mouse Button %@": "鼠标按钮 %@",
+"Press a keyboard shortcut or click a mouse side button.": "按下键盘快捷键，或点按鼠标侧键。",
 "At the top of a drive too": "驱动器顶层也计算",
 "Off, the folders at a drive's top (Macintosh HD, a USB disk) show “Calculate size”: together they are the whole disk.": "关闭时，驱动器顶层的文件夹（Macintosh HD、USB 磁盘）显示“计算大小”：它们合起来就是整个磁盘。",
 "Rename with a slow second click": "慢速再次点按以重命名",

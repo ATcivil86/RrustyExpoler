@@ -1,4 +1,6 @@
 {
+"Mouse Button %@": "ปุ่มเมาส์ %@",
+"Press a keyboard shortcut or click a mouse side button.": "กดปุ่มลัดบนแป้นพิมพ์ หรือคลิกปุ่มด้านข้างของเมาส์",
 "At the top of a drive too": "ที่ระดับบนสุดของไดรฟ์ด้วย",
 "Off, the folders at a drive's top (Macintosh HD, a USB disk) show “Calculate size”: together they are the whole disk.": "เมื่อปิด โฟลเดอร์ที่ระดับบนสุดของไดรฟ์ (Macintosh HD, ดิสก์ USB) จะแสดง “คำนวณขนาด” เพราะรวมกันแล้วคือทั้งดิสก์",
 "Rename with a slow second click": "เปลี่ยนชื่อด้วยการคลิกครั้งที่สองช้าๆ",
