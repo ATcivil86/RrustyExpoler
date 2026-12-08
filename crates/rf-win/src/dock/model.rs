@@ -313,16 +313,19 @@ fn running_app_with(group: &str, tasks: &[Task], foreground: isize, has_icon: im
         let name = if first.title.is_empty() { fallback_name(tasks) } else { first.title.clone() };
         return DockApp { key: group.to_string(), name, pinned: false, launch, icon, active: windows.contains(&foreground), windows };
     }
-    let packaged = first.app_id.as_deref().filter(|id| looks_packaged(id));
     // what the window asks to be started again with comes before its own program (see `tasklist::Relaunch`)
     let again = first.relaunch.as_ref();
-    let launch = match (packaged, again, &first.exe) {
+    // A browser's installed site whose window names nothing to start (a Chrome app window sets only its AppUserModelID) is known by
+    // that id, as a packaged app is: the shell's apps folder has it from the app's Start menu shortcut, with its icon and its start.
+    // By its program it was the browser, with the browser's icon, and a pin made from it started the browser.
+    let by_id = first.app_id.as_deref().filter(|id| looks_packaged(id) || (again.is_none() && is_web_app(&id.to_lowercase())));
+    let launch = match (by_id, again, &first.exe) {
         (Some(id), _, _) => Some(Launch::Packaged(id.to_string())),
         (None, Some(r), _) => Some(Launch::Exe { path: r.program.clone(), args: r.args.clone() }),
         (None, None, Some(exe)) => Some(Launch::Exe { path: exe.clone(), args: String::new() }),
         (None, None, None) => None,
     };
-    let icon = match (packaged, again, &first.exe) {
+    let icon = match (by_id, again, &first.exe) {
         (Some(id), _, _) => IconSource::Packaged(id.to_string()),
         (None, Some(r), _) => relaunch_icon(r, first.exe.as_ref(), has_icon),
         (None, None, Some(exe)) => IconSource::File(exe.clone()),
@@ -771,6 +774,24 @@ mod tests {
         let items = merge(&[web, browser], vec![group(vec![tab])], 0);
         assert!(matches!(&items[0], DockItem::App(a) if a.windows.is_empty()));
         assert!(matches!(&items[1], DockItem::App(a) if a.windows == vec![2]));
+    }
+
+    #[test]
+    fn an_installed_site_whose_window_names_no_command_is_known_by_its_id() {
+        // Measured: Chrome's "Orbit" app window sets its AppUserModelID only (no relaunch command, name or icon). By its program it
+        // was "Chrome" with Chrome's icon; the shell's apps folder knows the id from the app's Start menu shortcut.
+        const CHROME: &str = r"C:\Program Files\Google\Chrome\Application\chrome.exe";
+        const ID: &str = "Chrome._crx_nmdapfmgcgajkdlodpddjgclnn";
+        let window = task(7, CHROME, Some(ID));
+        let items = merge_with(&[], vec![group(vec![window.clone()])], 0, |_| true);
+        let a = apps(&items)[0].clone();
+        assert_eq!(a.icon, IconSource::Packaged(ID.into()));
+        assert_eq!(a.launch, Some(Launch::Packaged(ID.into())));
+        // pinned from the dock, it is that app, not the browser
+        let pinned = crate::dock::ownpins::pin_from_app(&a).unwrap().to_pinned();
+        assert!(pin_matches(&pinned, &window.group(), std::slice::from_ref(&window)));
+        let tab = task(8, CHROME, Some("Chrome"));
+        assert!(!pin_matches(&pinned, &tab.group(), std::slice::from_ref(&tab)));
     }
 
     #[test]
