@@ -245,6 +245,14 @@ pub fn outside_click(was_down: bool, down: bool, cursor: (i32, i32), panel: Rect
     down && !was_down && !panel.contains(cursor.0, cursor.1) && !keep.contains(cursor.0, cursor.1)
 }
 
+/// Whether the panel's window has been minimized (only another program can do it: the panel's own is not minimizable, and the
+/// user has no button for it).
+pub fn is_minimized(panel: isize) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::IsIconic;
+    unsafe { IsIconic(HWND(panel as *mut _)) }.as_bool()
+}
+
 /// The window that gets the foreground back when a panel closes: the one that had it when the panel opened, if it is still there
 /// and nobody else has taken the foreground since (a click on another window is the user's choice and is left alone).
 pub fn restore_to(previous: isize, foreground_now: isize, panel: isize, previous_exists: bool) -> Option<isize> {
