@@ -880,8 +880,7 @@ fn finish(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &Arc<Tr
         }
     }
     for (d, fs) in by_dir {
-        // the shell reports its own results; those files' undo is covered by their folder
-        let t = Arc::new(Tracker::new(Box::new(|_, _, _| {}), tracker.cancel.clone()));
+        let t = leftover_tracker(tracker);
         ok &= absorb_no_shell(crate::fileops::transfer_tracked(kind, &fs, &d, t), fs.len(), &mut left)?;
     }
     // checks: asked for, or a move about to delete its sources
@@ -919,6 +918,17 @@ fn finish(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: &Arc<Tr
         return Err(crate::engine_guard::PartlyDone { op, left: Some(left) }.into());
     }
     Ok(ok)
+}
+
+/// The tracker for the single files our engine could not write, handed to the shell's engine. Its results stay its own (the shell
+/// reports them; those files' undo is covered by their folder), but its progress goes to the operation's card and the card's Pause and
+/// Stop hold it. WHY (issue 1498): a file pasted into the root of C: is refused to our engine (administrators only) and copied by the
+/// shell's engine after Windows' prompt; with a tracker of its own the card stood at 0 % until the end and Pause did nothing.
+fn leftover_tracker(main: &Arc<Tracker>) -> Arc<Tracker> {
+    let to = main.clone();
+    let mut t = Tracker::new(Box::new(move |total, done, name| (to.on_progress)(total, done, name)), main.cancel.clone());
+    t.paused = main.paused.clone();
+    Arc::new(t)
 }
 
 /// The answer of a leftover hand-over to the shell's engine, with "no shell is running" turned into a count of items left (`false`: not
@@ -1384,6 +1394,27 @@ fn volume_key(p: &Path) -> String {
 fn local_fs(p: &Path) -> bool {
     let s = p.to_string_lossy();
     (s.len() >= 3 && s.as_bytes()[1] == b':') || s.starts_with(r"\\") && !s.starts_with(r"\\?\")
+}
+
+#[cfg(test)]
+mod leftover_tests {
+    use super::*;
+
+    #[test]
+    fn the_shells_leftovers_report_on_the_operations_card_and_obey_its_pause() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let s = seen.clone();
+        let main = Arc::new(Tracker::new(Box::new(move |t, d, n| s.lock().unwrap().push((t, d, n))), Arc::new(std::sync::atomic::AtomicBool::new(false))));
+        let t = leftover_tracker(&main);
+        (t.on_progress)(10, 4, Some("big.iso".into()));
+        assert_eq!(*seen.lock().unwrap(), vec![(10, 4, Some("big.iso".to_string()))]);
+        main.paused.store(true, Ordering::Relaxed);
+        assert!(t.paused.load(Ordering::Relaxed), "the card's Pause holds the shell's part");
+        main.cancel.store(true, Ordering::Relaxed);
+        assert!(t.cancel.load(Ordering::Relaxed));
+        t.results.lock().unwrap().push(("a".into(), "b".into()));
+        assert!(main.results.lock().unwrap().is_empty(), "its results stay its own");
+    }
 }
 
 #[cfg(test)]
