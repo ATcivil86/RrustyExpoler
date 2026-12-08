@@ -5405,6 +5405,7 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
     let state = crate::installer::state();
     let text = match &state {
         State::NotInstalled => t!("Bu kopya kurulum programıyla kurulmadı: güncellemeleri GitHub'dan indirin.").to_string(),
+        State::Store => t!("Güncellemeleri Microsoft Store getirir.").to_string(),
         State::Idle => t!("Güncellemeler GitHub'dan gelir.").to_string(),
         State::Checking => t!("Denetleniyor…").to_string(),
         State::UpToDate => t!("rustyfiles güncel.").to_string(),
@@ -5416,6 +5417,8 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
     };
     let control = match state {
         State::NotInstalled => button("upd-web", p, t!("Sürümler sayfası"), |_, _| open_url(RELEASES_URL)),
+        // (the Store's own page for the app: the Store lists its updates there)
+        State::Store => button("upd-store", p, t!("Microsoft Store'da aç"), |_, _| open_url("ms-windows-store://downloadsandupdates")),
         // Looking again stays possible here too: a release that came out after the download is taken instead, so the one restart
         // lands on the newest version (the user, 2026-12-08: "there is no button to check again once a new version was found")
         State::Ready(_) => h_flex()

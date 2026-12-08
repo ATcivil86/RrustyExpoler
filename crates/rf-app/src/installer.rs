@@ -112,6 +112,8 @@ fn before_uninstall() {
 pub enum State {
     /// Not installed by Velopack: no updates.
     NotInstalled,
+    /// The Microsoft Store edition (an MSIX package): the Store updates it, Velopack never looks.
+    Store,
     Idle,
     Checking,
     UpToDate,
@@ -348,6 +350,11 @@ fn check_with(download: bool, quiet: bool) {
     if std::env::var_os("RUSTYFILES_FAKE_UPDATE").is_some() {
         return fake_check(download);
     }
+    // the Store edition is the Store's to update (its policy: no updates of its own)
+    if rf_win::package::is_packaged() {
+        set(State::Store);
+        return;
+    }
     let Some(um) = manager() else {
         set(State::NotInstalled);
         return;
@@ -454,6 +461,11 @@ pub fn spawn_checks(cx: &mut gpui_kit::App, changed: impl Fn(&mut gpui_kit::App)
     // test copies don't look for updates, unless they fake one (RUSTYFILES_FAKE_UPDATE)
     let fake = std::env::var_os("RUSTYFILES_FAKE_UPDATE").is_some();
     if std::env::var_os("RUSTYFILES_CONFIG_DIR").is_some() && !fake {
+        return;
+    }
+    // the Store edition: the Store updates it; the About page says so
+    if rf_win::package::is_packaged() && !fake {
+        set(State::Store);
         return;
     }
     cx.spawn(async move |cx| {
