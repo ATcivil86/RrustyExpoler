@@ -821,6 +821,12 @@ pub fn copy(sources: &[PathBuf], dest_dir: &Path, tracker: &Tracker, threads: us
 /// `fileops::transfer_tracked`; undo pairs land in `tracker.results`. A verification failure
 /// is an `Err` (the copies stay).
 pub fn transfer(kind: Transfer, sources: &[PathBuf], dest_dir: &Path, tracker: Arc<Tracker>) -> anyhow::Result<bool> {
+    // A destination that is gone is made again: Undo of a move that merged folders moves files back into the source folder the
+    // merge removed once it was empty (issue 1632: "Undo fails after a folder-merge Move"). Nothing else asks for a folder that
+    // does not exist; one the user cannot write to still fails below, as before.
+    if !dest_dir.exists() && local_fs(dest_dir) {
+        let _ = std::fs::create_dir_all(dest_dir);
+    }
     // pasting where the items already are ("x - Copy"), and anything not on a plain file
     // system path: the shell's way
     let same_dir = sources.iter().all(|s| s.parent() == Some(dest_dir));
@@ -1792,6 +1798,19 @@ mod tests {
         std::fs::create_dir_all(lone.join("iç")).unwrap();
         assert!(transfer(Transfer::Move, &[lone.clone()], &dst, Arc::new(tracker())).unwrap());
         assert!(!lone.exists() && dst.join("tek/iç").is_dir());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn undo_moves_back_into_a_folder_the_merge_removed() {
+        // issue 1632: a merge move deletes the emptied source folder; Undo then moves the files back into a folder that is gone
+        let base = base("undo-merge");
+        let (gone, dst) = (base.join("kaynak").join("Fotoğraflar"), base.join("hedef"));
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(dst.join("resim.jpg"), b"jpg").unwrap();
+        assert!(transfer(Transfer::Move, &[dst.join("resim.jpg")], &gone, Arc::new(tracker())).unwrap());
+        assert_eq!(std::fs::read(gone.join("resim.jpg")).unwrap(), b"jpg");
+        assert!(!dst.join("resim.jpg").exists());
         let _ = std::fs::remove_dir_all(&base);
     }
 
