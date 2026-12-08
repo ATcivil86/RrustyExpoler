@@ -130,6 +130,20 @@ pub struct NamedSession {
     pub tabs: Vec<String>,
     pub panes: Vec<SessionPane>,
     pub active: usize,
+    /// Which of the tabs were pinned or had a name of their own (see [`SessionTabMark`]).
+    pub marks: Vec<SessionTabMark>,
+}
+
+/// A tab of the saved session that is pinned or has a name of its own. Kept apart from `session_tabs` (a list of places) so a settings
+/// file from before tabs could be pinned or named still loads: it simply has none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionTabMark {
+    /// The tab it belongs to: an index into `session_tabs`.
+    pub tab: usize,
+    pub pinned: bool,
+    /// The name the user gave the tab ("" = none, the folder's name shows).
+    pub name: String,
 }
 
 /// The second pane of a tab in the saved session (issue 20: a window split in two came back with one pane, at the left pane's
@@ -868,6 +882,8 @@ pub struct Settings {
     /// The tabs of the last session that were split in two: the second pane of each (see [`SessionPane`]). A tab that is not named
     /// here had one pane.
     pub session_panes: Vec<SessionPane>,
+    /// The tabs of the last session that were pinned or named (see [`SessionTabMark`]).
+    pub session_tab_marks: Vec<SessionTabMark>,
     /// Sessions saved by name (the tab strip's menu: "Save session…", "Open session").
     pub saved_sessions: Vec<NamedSession>,
     /// User pins. `None` = the default known folders.
@@ -1627,6 +1643,7 @@ impl Default for Settings {
             restore_session: true,
             session_tabs: Vec::new(),
             session_panes: Vec::new(),
+            session_tab_marks: Vec::new(),
             session_active: 0,
             saved_sessions: Vec::new(),
             pinned: None,
