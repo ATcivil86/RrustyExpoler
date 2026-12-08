@@ -612,29 +612,23 @@ impl FolderView {
             // No files with paths: files that live only in the program that copied them (a remote desktop session, a tool that
             // carries the clipboard between PCs) are pasted from that program's own data (`rf_win::vfiles`).
             if clip.is_none() && !rf_win::vfiles::clipboard_has() {
+                // Read on the clipboard thread, not here: GetClipboardData can wait for the program that copied.
+                let (ctx, crx) = oneshot::channel();
+                rf_win::sta::run(move |owner| {
+                    let _ = ctx.send(rf_win::clipboard::get_content(owner).map_err(|e| log::warn!("paste: {e:#}")).ok().flatten());
+                });
+                let Ok(Some(made)) = crx.await else { return };
                 let _ = cx.update(|cx| {
-                    let item = cx.read_from_clipboard();
-                    let text = item.as_ref().and_then(|c| c.text());
                     // a link on the clipboard, with HyperDownload installed: offered for download into this folder
-                    if let Some(link) = text.as_deref().map(str::trim).filter(|t| crate::hyperdownload::is_link(t))
+                    if let Pasted::Text(text) = &made
+                        && crate::hyperdownload::is_link(text.trim())
                         && crate::addons::installed(crate::hyperdownload::ID).is_some()
                     {
-                        crate::hyperdownload::offer_pasted_link(link.to_string(), dir.clone(), cx);
+                        crate::hyperdownload::offer_pasted_link(text.trim().to_string(), dir.clone(), cx);
                         return;
                     }
-                    // text or a picture: a file of it here, with the rename box on it (issue 151)
-                    let image = item.as_ref().and_then(|c| {
-                        c.entries().iter().find_map(|e| match e {
-                            ClipboardEntry::Image(i) => Some(i.clone()),
-                            _ => None,
-                        })
-                    });
-                    let made = match (text.filter(|t| !t.trim().is_empty()), image) {
-                        (Some(t), _) => Some(Pasted::Text(t)),
-                        (None, Some(i)) => Some(Pasted::Image(i)),
-                        _ => None,
-                    };
-                    if let Some(made) = made {
+                    // a picture or text: a file of it here, with the rename box on it (issue 151)
+                    if !matches!(&made, Pasted::Text(t) if t.trim().is_empty()) {
                         paste_as_file(made, dir.clone(), this.clone(), cx);
                     }
                 });
@@ -1408,35 +1402,30 @@ const DRAG_EXTRACT_MAX: u64 = 256 << 20;
 /// [`drag_paths_out`] for members of an archive: extracted on a thread of their own first (the window does not wait), then dragged
 /// as real files that may only be copied. A button let go before the extraction ended starts no drag (see `rf_win::dnd::drag_out`).
 /// What the clipboard held when it had no files: text, or a picture.
-enum Pasted {
-    Text(String),
-    Image(Image),
+type Pasted = rf_win::clipboard::Content;
+
+/// "Yapıştırılan resim 2026-12-08 143005": the base name of a pasted file, with the time it was pasted (so two pastes do not meet in
+/// one name; `fileops::unique_name` adds " (2)" when even that is taken).
+fn pasted_stem(what: &str, now: chrono::NaiveDateTime) -> String {
+    format!("{what} {}", now.format("%Y-%m-%d %H%M%S"))
 }
 
-/// Writes the clipboard's text or picture into `dir` as a new file ("Yapıştırılan metin.txt", "Yapıştırılan resim.png"; a picture that
-/// came as a bitmap is saved as PNG), then selects it with its rename box open, as a new file is.
+/// Writes the clipboard's text or picture into `dir` as a new file ("Yapıştırılan metin ....txt", "Yapıştırılan resim ....png"; a
+/// picture that came as a bitmap is saved as PNG), then selects it with its rename box open, as a new file is.
 fn paste_as_file(what: Pasted, dir: PathBuf, view: WeakEntity<FolderView>, cx: &mut App) {
     let task = cx.background_spawn(async move {
-        let (stem, ext, bytes) = match what {
-            Pasted::Text(t) => (t!("Yapıştırılan metin"), ".txt".to_string(), t.into_bytes()),
-            Pasted::Image(i) => {
-                let (ext, bytes) = match i.format {
-                    ImageFormat::Png => ("png", i.bytes.clone()),
-                    ImageFormat::Jpeg => ("jpg", i.bytes.clone()),
-                    ImageFormat::Gif => ("gif", i.bytes.clone()),
-                    ImageFormat::Svg => ("svg", i.bytes.clone()),
-                    ImageFormat::Webp => ("webp", i.bytes.clone()),
-                    // (a bitmap: PNG keeps it whole at a fraction of the size)
-                    _ => {
-                        let mut png = Vec::new();
-                        image::load_from_memory(&i.bytes)?.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)?;
-                        ("png", png)
-                    }
-                };
-                (t!("Yapıştırılan resim"), format!(".{ext}"), bytes)
+        let (label, ext, bytes) = match what {
+            Pasted::Text(t) => (t!("Yapıştırılan metin"), ".txt", t.into_bytes()),
+            Pasted::Png(png) => (t!("Yapıştırılan resim"), ".png", png),
+            Pasted::Rgba { w, h, rgba } => {
+                let img = image::RgbaImage::from_raw(w, h, rgba).ok_or_else(|| anyhow::anyhow!("picture size"))?;
+                let mut png = Vec::new();
+                img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)?;
+                (t!("Yapıştırılan resim"), ".png", png)
             }
         };
-        let path = fileops::unique_name(&dir, stem, &ext);
+        let stem = pasted_stem(label, chrono::Local::now().naive_local());
+        let path = fileops::unique_name(&dir, &stem, ext);
         std::fs::OpenOptions::new().write(true).create_new(true).open(&path).and_then(|mut f| std::io::Write::write_all(&mut f, &bytes))?;
         anyhow::Ok(path)
     });
@@ -1639,7 +1628,24 @@ impl FolderView {
 #[cfg(test)]
 mod tests {
     // not `super::*`: gpui's `test` macro would shadow the built-in one
-    use super::{Flattened, fileops, flatten, reflatten, unflatten};
+    use super::{Flattened, fileops, flatten, pasted_stem, reflatten, unflatten};
+
+    /// Issue 151: a pasted file is named after the moment it was pasted, and a second one in the same second gets " (2)".
+    #[test]
+    fn a_pasted_file_is_named_by_the_time_and_a_clash_gets_a_number() {
+        let at = chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap().and_hms_opt(14, 30, 5).unwrap();
+        let stem = pasted_stem("Pasted image", at);
+        assert_eq!(stem, "Pasted image 2026-12-08 143005");
+        let dir = std::env::temp_dir().join(format!("rf_pasted_name_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = fileops::unique_name(&dir, &stem, ".png");
+        assert_eq!(first.file_name().unwrap().to_string_lossy(), "Pasted image 2026-12-08 143005.png");
+        std::fs::write(&first, b"x").unwrap();
+        let second = fileops::unique_name(&dir, &stem, ".png");
+        assert_eq!(second.file_name().unwrap().to_string_lossy(), "Pasted image 2026-12-08 143005 (2).png");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// Issue 862: the keys whose cursor says "link" make shortcuts; Ctrl alone still copies and Shift alone moves.
     #[test]

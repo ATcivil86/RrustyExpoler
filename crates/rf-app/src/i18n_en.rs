@@ -391,7 +391,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Çoğalt", "Duplicate"),
     ("Sessiz", "Muted"),
     ("Yapıştırılan metin", "Pasted text"),
-    ("Yapıştırılan resim", "Pasted picture"),
+    ("Yapıştırılan resim", "Pasted image"),
     ("Bağlantı ekle", "Add link"),
     ("Ayrı pencerede aç", "Open in a window"),
     ("HyperDownload şu an çalışmıyor: bir indirme başlayınca kendiliğinden açılır.", "HyperDownload isn't running: it starts by itself when a download begins."),
