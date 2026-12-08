@@ -1199,6 +1199,10 @@ fn extract_tar(
                         ex.read_failed = true;
                         return Err(anyhow::Error::new(err).context(crate::tr::tr("Arşiv girdisi okunamadı: {name}").replace("{name}", &name.to_string())));
                     }
+                    ex.written_all = ex.written_all.saturating_add(data.len() as u64);
+                    if ex.written_all > ex.max {
+                        anyhow::bail!("{}", crate::tr::tr("Arşiv çıkarma boyut sınırını aştı"));
+                    }
                     ex.emit(&name, false);
                     pw.submit(dest.join(&rel), data, mt)?;
                 } else {
