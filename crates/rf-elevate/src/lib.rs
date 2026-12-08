@@ -29,8 +29,8 @@ pub mod mft;
 
 /// The helper's own version: a different one in the app than in Program Files means the copy there is old, and Windows has to be
 /// asked once more to replace it. Raised only when the helper itself changes (not with every release of the app).
-/// 2: the `mft <letter>` request (#1155).
-pub const HELPER_VERSION: u32 = 2;
+/// 2: the `mft <letter>` request (#1155). 3: its answer says each file's size on disk (wire version 2, #1155).
+pub const HELPER_VERSION: u32 = 3;
 
 /// The helper's file name, beside `rustyfiles.exe` in the app's folder and in Program Files.
 pub const EXE_NAME: &str = "rustyfiles-elevated.exe";
@@ -210,7 +210,8 @@ pub fn send_table<W: std::io::Write>(t: &mft::Table, letter: char, out: W) -> st
         if !e.used() || l.record < FIRST_USER_RECORD || e.attrs & REPARSE != 0 {
             continue;
         }
-        w.link(&wire::WireLink { record: l.record, parent: l.parent, dir: e.dir(), size: if e.dir() { 0 } else { e.size }, name: t.name(l) })?;
+        let (size, alloc) = if e.dir() { (0, 0) } else { (e.size, e.alloc) };
+        w.link(&wire::WireLink { record: l.record, parent: l.parent, dir: e.dir(), size, alloc, name: t.name(l) })?;
     }
     w.end()
 }
