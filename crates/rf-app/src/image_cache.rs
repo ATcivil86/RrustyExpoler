@@ -127,6 +127,45 @@ fn forget_shared_icons() {
     if let Ok(mut g) = SHARED_ICONS.lock() {
         *g = None;
     }
+    if let Ok(mut g) = SHARED_THUMBS.lock() {
+        *g = None;
+    }
+}
+
+/// The thumbnails (and per-file icons) made last in any window, for the next window, as [`SHARED_ICONS`] does for the generic ones:
+/// a folder of pictures opened again in a new window drew its tiles a moment after the window was there (the speed test of
+/// 2026-12-08: 90 ms against Arke's 76). These are big, so only the latest `SHARED_THUMBS_BYTES` are kept, the oldest going first;
+/// each window still keeps its own within its budget.
+struct SharedThumbs {
+    map: HashMap<u64, (Arc<RenderImage>, usize)>,
+    order: std::collections::VecDeque<u64>,
+    bytes: usize,
+}
+static SHARED_THUMBS: Mutex<Option<SharedThumbs>> = Mutex::new(None);
+const SHARED_THUMBS_BYTES: usize = 48 << 20;
+
+fn shared_thumb(key: u64) -> Option<(Arc<RenderImage>, usize)> {
+    SHARED_THUMBS.lock().ok()?.as_ref()?.map.get(&key).cloned()
+}
+
+fn share_thumb(key: u64, img: &Arc<RenderImage>, bytes: usize) {
+    if bytes > SHARED_THUMBS_BYTES / 8 {
+        return;
+    }
+    let Ok(mut g) = SHARED_THUMBS.lock() else { return };
+    let t = g.get_or_insert_with(|| SharedThumbs { map: HashMap::new(), order: std::collections::VecDeque::new(), bytes: 0 });
+    if let Some((_, old)) = t.map.insert(key, (img.clone(), bytes)) {
+        t.bytes -= old.min(t.bytes);
+        t.order.retain(|k| *k != key);
+    }
+    t.order.push_back(key);
+    t.bytes += bytes;
+    while t.bytes > SHARED_THUMBS_BYTES {
+        let Some(k) = t.order.pop_front() else { break };
+        if let Some((_, b)) = t.map.remove(&k) {
+            t.bytes -= b.min(t.bytes);
+        }
+    }
 }
 
 type FolderCheckKey = (PathBuf, i64, u32, u32);
@@ -242,6 +281,8 @@ impl ImageCache {
                                         c.thumb_cost = c.thumb_cost - cost(u.1) + cost(bytes);
                                         u.1 = bytes;
                                         c.thumb_ready += 1;
+                                        // the next window starts with it too (`SHARED_THUMBS`)
+                                        share_thumb(r.key, &img, bytes);
                                     } else {
                                         // a generic picture: the next window starts with it (`SHARED_ICONS`)
                                         share_icon(r.key, &img);
@@ -350,6 +391,16 @@ impl ImageCache {
             Some(Slot::Ready(img)) => Some(img.clone()),
             Some(Slot::Pending) | Some(Slot::Failed) => None,
             None if !is_thumb && let Some(img) = shared_icon(key) => {
+                self.map.insert(key, Slot::Ready(img.clone()));
+                Some(img)
+            }
+            None if is_thumb && let Some((img, bytes)) = shared_thumb(key) => {
+                // charged to this window's budget like one it made itself
+                if let Some(u) = self.thumb_use.get_mut(&key) {
+                    self.thumb_cost = self.thumb_cost - cost(u.1) + cost(bytes);
+                    u.1 = bytes;
+                }
+                self.thumb_ready += 1;
                 self.map.insert(key, Slot::Ready(img.clone()));
                 Some(img)
             }
