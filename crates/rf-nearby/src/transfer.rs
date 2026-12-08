@@ -618,9 +618,13 @@ pub fn link_stays_inside_of(rel: &str, to: &str, links: &std::collections::HashS
             }
             p => {
                 at.push(p);
-                // (a link on the way, not the last part: what lies after it is not where the text says)
-                if i + 1 < parts.len() && links.contains(at.join("/").as_str()) {
-                    return false;
+                // (a link on the way, not the last part: what lies after it is not where the text says;
+                // case-insensitive match for APFS/HFS+ on macOS)
+                if i + 1 < parts.len() {
+                    let joined = at.join("/").to_lowercase();
+                    if links.iter().any(|l| l.to_lowercase() == joined) {
+                        return false;
+                    }
                 }
             }
         }
@@ -950,6 +954,7 @@ mod tests {
         // a private security report: through another link of the same transfer, then up
         let links: std::collections::HashSet<&str> = ["App.app/a/l"].into_iter().collect();
         assert!(!link_stays_inside_of("App.app/x", "a/l/../../y", &links), "through the link a/l");
+        assert!(!link_stays_inside_of("App.app/x", "a/L/../../y", &links), "case-variant through the link a/l");
         assert!(link_stays_inside_of("App.app/x", "a/l", &links), "a link to the link itself is fine");
         assert!(link_stays_inside_of("App.app/x", "a/m/../y", &links), "another folder on the way is fine");
     }
