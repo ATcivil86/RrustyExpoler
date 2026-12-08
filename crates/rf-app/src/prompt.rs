@@ -1,7 +1,7 @@
 //! A small Fluent dialog (title, message, optional text box, buttons) drawn by the app, so
 //! questions look like the rest of rustyfiles instead of a Win32 message box. One at a time;
-//! a window of its own that stays on top until it is answered (or, if that window could not
-//! be opened, the workspace of its window paints it on top).
+//! the workspace of its window paints it on top — unless that window could not hold it (see
+//! `show_inner`).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -206,16 +206,25 @@ fn show_inner(
 ) {
     let restore = window.focused(cx);
     let parts = Parts { title: title.into(), message, input, masked, choices, checks, buttons, rich };
-    // A question must stay above every other program's window until it is answered: drawn inside its window, it
-    // sinks behind whatever is opened over that window (File Explorer over the desktop buried the delete
-    // confirmation, issue 1026). So the dialog is a window of its own, on HyperGlass and without it alike; the
-    // card inside the window is only the fallback for a window that could not be opened.
+    // on HyperGlass the dialog is a window of its own on the same glass: a dialog drawn inside the window can
+    // only be a plain card over it. The same when the window could not hold a card above other programs' windows:
+    // the desktop's cover window is below every one of them, so a delete asked there would sink under whatever
+    // was opened over the desktop (issue 1026); and a card over a window that is itself always-on-top would go
+    // under a normal window brought forward. Both ask as a window of their own, topmost while it is up.
     let owner_hwnd = crate::look::window::hwnd_of(window);
-    show_windowed(parts, restore, owner_hwnd, window, cx);
+    let buried = rf_win::desktop::cover::is_cover(owner_hwnd) || rf_win::window::is_topmost(owner_hwnd);
+    if (crate::settings::glass_available() && crate::glass::shown(owner_hwnd)) || buried {
+        show_windowed(parts, restore, owner_hwnd, buried, window, cx);
+        return;
+    }
+    let view = make_view(parts, None, window, cx);
+    snap_pointer(&view, window, cx);
+    focus_view(&view, window, cx);
+    cx.set_global(Host(Some((window.window_handle(), view, restore, None))));
+    window.refresh();
 }
 
 /// What a dialog is made of (see [`show_inner`]).
-#[derive(Default)]
 struct Parts {
     title: SharedString,
     message: Option<String>,
@@ -227,11 +236,11 @@ struct Parts {
     rich: Option<Rich>,
 }
 
-/// The dialog as a window of its own over `window` (its owner: it stays above it and minimizes with it), centred on it, as tall as
-/// its content. The owner shows a dim veil that takes the clicks meanwhile (`current`). The window is topmost while the dialog is
-/// up, so the question keeps standing over other programs' windows (issue 1026). If the window cannot be opened, the dialog falls
-/// back to a card drawn inside `window`.
-fn show_windowed(parts: Parts, restore: Option<FocusHandle>, owner_hwnd: isize, window: &mut Window, cx: &mut App) {
+/// The dialog as a window of its own over `window` (its owner: it stays above it and minimizes with it), centred on it, on
+/// HyperGlass, as tall as its content. The owner shows a dim veil that takes the clicks meanwhile (`current`). `topmost` keeps the
+/// window above every other program's window until the question is answered, for an owner that could not hold a card above them
+/// (the desktop's cover window, or a window that is itself always-on-top, issue 1026).
+fn show_windowed(parts: Parts, restore: Option<FocusHandle>, owner_hwnd: isize, topmost: bool, window: &mut Window, cx: &mut App) {
     let owner = window.window_handle();
     let width = if parts.rich.is_some() { RICH_W } else { PLAIN_W };
     let height = 220.;
@@ -253,12 +262,7 @@ fn show_windowed(parts: Parts, restore: Option<FocusHandle>, owner_hwnd: isize, 
     };
     let made: Rc<std::cell::RefCell<Option<Entity<DialogView>>>> = Rc::default();
     let got = made.clone();
-    // the parts go to the view inside the new window; if the window does not open, they are still here for the card drawn
-    // inside `window`
-    let left = Rc::new(std::cell::RefCell::new(Some(parts)));
-    let pending = left.clone();
     let opened = cx.open_window(opts, move |w, cx| {
-        let parts = pending.borrow_mut().take().unwrap_or_default();
         let hwnd = crate::look::window::hwnd_of(w);
         rf_win::window::set_dark_mode(hwnd, dark);
         rf_win::window::set_owner(hwnd, owner_hwnd);
@@ -271,9 +275,11 @@ fn show_windowed(parts: Parts, restore: Option<FocusHandle>, owner_hwnd: isize, 
         snap_pointer(&view, w, cx);
         focus_view(&view, w, cx);
         rf_win::window::bring_to_front(hwnd);
-        // (a modal question stays above every window until it is answered: an owned window alone still goes under
-        // another program's window that is brought forward, issue 1026)
-        let _ = rf_win::window::set_topmost(hwnd, true);
+        // (a modal question asked from a window that could not hold a card above other programs' windows stays
+        // above every one of them until it is answered, issue 1026)
+        if topmost {
+            let _ = rf_win::window::set_topmost(hwnd, true);
+        }
         *got.borrow_mut() = Some(view.clone());
         view
     });
@@ -287,12 +293,6 @@ fn show_windowed(parts: Parts, restore: Option<FocusHandle>, owner_hwnd: isize, 
             if let Err(e) = r {
                 log::warn!("dialog window: {e:#}");
             }
-            // the card inside the window, where a dialog was drawn before it had a window of its own
-            let view = make_view(left.borrow_mut().take().unwrap_or_default(), None, window, cx);
-            snap_pointer(&view, window, cx);
-            focus_view(&view, window, cx);
-            cx.set_global(Host(Some((window.window_handle(), view, restore, None))));
-            window.refresh();
         }
     }
 }
