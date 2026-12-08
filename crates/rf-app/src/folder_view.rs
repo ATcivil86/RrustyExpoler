@@ -878,6 +878,8 @@ pub struct FolderView {
     list_fit: Option<(u64, f32)>,
     /// Index into GRID_SIZES.
     grid_size: u8,
+    /// The height of one line of a tile's name as drawn last (`tile_name_line`): it grows with the text size, and the tiles with it.
+    name_line: f32,
     /// Index into ROW_SIZES (Details row height), the "Size" slider in Details.
     row_size: u8,
     /// Column resize in progress: (column, mouse x at start, width at start), live widths.
@@ -1232,6 +1234,7 @@ impl FolderView {
             list_tile_w: LIST_WIDTHS[1],
             list_fit: None,
             grid_size: DEFAULT_GRID_SIZE,
+            name_line: TILE_NAME_LINE,
             row_size: DEFAULT_ROW_SIZE,
             col_drag: None,
             grid_units: Default::default(),
@@ -3953,9 +3956,12 @@ impl FolderView {
     }
     fn grid_row_h(&self) -> Pixels {
         match self.grid_style {
-            GridStyle::Tiles => px(GRID_SIZES[self.grid_size as usize].1 - if crate::settings::compact_items() { COMPACT_TILE_SAVE } else { 0. }
-                + extra_name_lines() as f32 * TILE_NAME_LINE
-                + if crate::settings::tile_size_line() { TILE_NAME_LINE } else { 0. }),
+            // (the size line under the name, when it is on, is one more line of the name's height: issue 841)
+            GridStyle::Tiles => px(tile_row_h(
+                GRID_SIZES[self.grid_size as usize].1 - if crate::settings::compact_items() { COMPACT_TILE_SAVE } else { 0. },
+                extra_name_lines() + usize::from(crate::settings::tile_size_line()),
+                self.name_line,
+            )),
             GridStyle::Cards => px(CARD_ROW_H),
             // (Settings › Compact spacing: lower lines, as Details' rows are; it did not touch the List, a Discord report)
             GridStyle::List => px(if crate::settings::compact_items() { LIST_ROW_COMPACT } else { LIST_ROW }),
@@ -4620,14 +4626,14 @@ impl FolderView {
                 }))
                 // a press anywhere else applies the new name, as in Explorer (issue 180)
                 .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| this.commit_rename_if_open(window, cx)))
-                .child(crate::text_menu::input(&inp).appearance(false).small().px_1().text_xs().text_center().mt(px(-GRID_RENAME_LIFT)))
+                .child(crate::text_menu::input(&inp).appearance(false).small().px_1().text_size(list_text).text_center().mt(px(-GRID_RENAME_LIFT)))
                 .into_any_element(),
             // a right-to-left name is split into its two lines here (issue 115: wrapped by GPUI, a long Persian name came out one
             // letter per line)
             None if crate::rtl::has_rtl(&e.name) => div()
                 .w_full()
-                .text_xs()
-                .line_height(px(TILE_NAME_LINE))
+                .text_size(list_text)
+                .line_height(px(self.name_line))
                 .text_center()
                 .when(dim, |d| d.opacity(0.6))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true))
@@ -4637,8 +4643,8 @@ impl FolderView {
                 .into_any_element(),
             None => div()
                 .w_full()
-                .text_xs()
-                .line_height(px(TILE_NAME_LINE))
+                .text_size(list_text)
+                .line_height(px(self.name_line))
                 .text_center()
                 .line_clamp(2 + extra_name_lines())
                 // a name longer than two lines ends in "…": without this the second line holds everything that is left and is
@@ -4663,7 +4669,7 @@ impl FolderView {
         let size_line = (style == GridStyle::Tiles && crate::settings::tile_size_line())
             .then(|| if e.is_dir() { card_dir_size.clone() } else { Some(format::size(e.size)) })
             .flatten()
-            .map(|s| div().w_full().text_xs().line_height(px(TILE_NAME_LINE)).text_center().text_color(p.text_tertiary).whitespace_nowrap().child(s));
+            .map(|s| div().w_full().text_xs().line_height(px(self.name_line)).text_center().text_color(p.text_tertiary).whitespace_nowrap().child(s));
         let name_text = crate::rtl::display_text(&self.row_label(e, show_ext, renamed.as_ref()));
         let renaming_here = self.renaming.as_ref().is_some_and(|(i, _)| *i == ei);
         // Settings › "Show checkboxes when selecting items" in every layout, not only Details (issues 650, 667)
@@ -8416,6 +8422,18 @@ mod tile_tests {
     }
 
     #[test]
+    fn a_tiles_name_is_as_large_as_the_lists_and_the_tile_grows_with_it() {
+        use super::{TILE_NAME_LINE, tile_name_line, tile_row_h};
+        assert_eq!(tile_name_line(12.), TILE_NAME_LINE, "File Explorer's measures: as before");
+        assert_eq!(tile_name_line(14.), 19., "the list's 14 px");
+        assert_eq!(tile_name_line(15.68), 21., "the larger text size");
+        assert_eq!(tile_name_line(10.5), TILE_NAME_LINE, "never lower than before");
+        assert_eq!(tile_row_h(150., 0, TILE_NAME_LINE), 150., "lines of 16 px: the row as measured");
+        assert_eq!(tile_row_h(150., 0, 19.), 156., "two lines 3 px higher each");
+        assert_eq!(tile_row_h(150., 1, 19.), 175., "and a third line of 19 px");
+    }
+
+    #[test]
     fn a_tile_has_room_for_two_whole_lines_of_its_name_at_every_size() {
         use super::{GRID_SIZES, TILE_NAME_LINE, tile_name_room};
         for size in 0..GRID_SIZES.len() {
@@ -8790,6 +8808,19 @@ pub(crate) const GRID_SIZES: [(f32, f32, u32); 8] = [(76., 102., 64), (92., 114.
 /// with "Compact items" on (a Discord report).
 const TILE_NAME_LINE: f32 = 16.;
 
+/// The height of a line of a tile's name for names drawn `text` px high. The names are as large as the list's (issue 841: they were
+/// `text_xs`, a step smaller than every other text, whatever the text size was set to), and the line keeps the proportion
+/// [`TILE_NAME_LINE`] has to 12 px text, so that two lines still fit under the picture.
+fn tile_name_line(text: f32) -> f32 {
+    (text * TILE_NAME_LINE / 12.).round().max(TILE_NAME_LINE)
+}
+
+/// A tile's row height: `base` was measured for names in lines of [`TILE_NAME_LINE`]; lines of `line` px make each of its two lines,
+/// and each of the `extra` ones Settings adds, that much higher.
+fn tile_row_h(base: f32, extra: usize, line: f32) -> f32 {
+    base + 2. * (line - TILE_NAME_LINE) + extra as f32 * line
+}
+
 /// The lines a tile's name has beyond its two, from Settings (issue 452).
 fn extra_name_lines() -> usize {
     crate::settings::tile_name_lines().clamp(2, 4) as usize - 2
@@ -8987,6 +9018,8 @@ pub(crate) fn open_in_background_sorted(path: PathBuf, key: SortKey, ascending: 
 
 impl Render for FolderView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // (the tiles' height follows the names' lines, which follow the text size: issue 841)
+        self.name_line = tile_name_line(f32::from(crate::settings::list_text_px(window)));
         // an unfinished download's progress on its icon moves on: drawn again in a moment while one is shown
         if self.parts_shown.replace(false) && !self.part_tick {
             self.part_tick = true;
@@ -9415,7 +9448,7 @@ pub(crate) fn scrollbar_mode() -> ScrollbarMode {
 /// cut put it on the right).
 fn rtl_grid_lines(name: &str, avail: Pixels, window: &Window) -> Vec<String> {
     let style = window.text_style();
-    let size = rems(0.75).to_pixels(window.rem_size());
+    let size = crate::settings::list_text_px(window);
     let width = |s: &str| {
         let text: SharedString = s.to_string().into();
         let run = style.to_run(text.len());
