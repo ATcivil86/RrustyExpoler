@@ -262,6 +262,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         window.delegate = self
         wire()
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged(_:)), name: .rfSettingsChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(foldersChanged(_:)), name: .rfFoldersChanged, object: nil)
 
         tabs = [BrowserTab(url: url)]
         tab.selection = name.map { [$0] } ?? []
@@ -1241,8 +1242,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     /// Failed ejects don't change the current location; successful unmounts notify all windows.
     func eject(_ volume: URL) {
         guard SidebarView.beginEject(volume) else { return }
-        // The directory watcher holds an open descriptor that can prevent ejecting.
+        // The directory watchers hold open descriptors that can prevent ejecting.
         watcher = nil
+        otherWatcher = nil
         Task.detached(priority: .userInitiated) {
             let result = Result { try NSWorkspace.shared.unmountAndEjectDevice(at: volume) }
             await MainActor.run { [weak self] in
@@ -1302,6 +1304,48 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             }
         } else {
             otherWatcher = nil
+        }
+    }
+
+    /// An in-app move, Move to Other Pane, trash or undo changed one or more folders: list every
+    /// affected pane again at once, and drop the cached listing of an affected inactive tab. The
+    /// watchers miss some of these (a move across volumes or shares), and a folder open in an
+    /// inactive tab has no watcher at all (issue 1357).
+    @objc private func foldersChanged(_ note: Notification) {
+        guard let changed = note.object as? Set<String>, !changed.isEmpty else { return }
+        func matches(_ url: URL) -> Bool {
+            guard url.isFileURL else { return false }
+            return changed.contains(url.standardizedFileURL.path)
+                || changed.contains(url.resolvingSymlinksInPath().standardizedFileURL.path)
+        }
+        for rootTab in tabs {
+            for t in [rootTab] + (rootTab.right.map { [$0] } ?? []) {
+                guard !t.isPage else { continue }
+                let affected: Bool
+                if matches(t.url) {
+                    affected = true
+                } else if let spec = t.searchSpec {
+                    let r1 = spec.root.standardizedFileURL.path
+                    let r2 = spec.root.resolvingSymlinksInPath().standardizedFileURL.path
+                    affected = changed.contains { p in
+                        p == r1 || p.hasPrefix(r1 + "/") || p == r2 || p.hasPrefix(r2 + "/")
+                    }
+                } else {
+                    affected = false
+                }
+                guard affected else { continue }
+                if t === tab {
+                    reload()
+                } else if let l = listFor(t) {
+                    // the other pane, as its watcher lists it again
+                    if l.url == t.url { t.selection = l.selectedNames }
+                    load(t, keepScroll: true)
+                } else {
+                    t.folder = nil
+                    t.error = nil
+                    t.loadID = 0
+                }
+            }
         }
     }
 
