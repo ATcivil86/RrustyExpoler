@@ -829,6 +829,26 @@ impl MiddleIsland {
         if !cx.global::<Settings>().dock_app_menu {
             return;
         }
+        // the Recycle Bin's own menu: open, put back the last one, empty (discussion 1439)
+        if let (Some(DockItem::Place(rf_win::dock::Place::RecycleBin)), Some(anchor_x)) = (self.items.get(ix), self.icon_anchor_x(ix, cx)) {
+            if !host::claim_active(self.mon, cx) {
+                super::panel::close(rf_win::dock::panel::CloseCause::ClickOutside, cx);
+                host::force_active(self.mon, cx);
+            }
+            super::island_menu::open(
+                super::island_menu::MenuRequest {
+                    kind: host::Kind::Middle,
+                    spot: super::island_menu::Spot::RecycleBin,
+                    mon: self.mon,
+                    offered: Vec::new(),
+                    tray: false,
+                    anchor_x,
+                    glass: self.glass.clone(),
+                },
+                cx,
+            );
+            return;
+        }
         let (Some(DockItem::App(app)), Some(anchor_x)) = (self.items.get(ix), self.icon_anchor_x(ix, cx)) else { return };
         // (the menu is placed on the monitor of the dock it was asked on; a panel that is open on another monitor's dock is outside this
         // click and goes first, so the menu is not placed from that monitor's numbers)

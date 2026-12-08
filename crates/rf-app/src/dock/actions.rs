@@ -60,6 +60,33 @@ pub fn open_place(place: Place) {
     run_rustyfiles(place_args(place));
 }
 
+/// The Dock's Recycle Bin menu: Windows empties the bin after its own question (discussion 1439). Off the interface thread.
+pub fn empty_bin() {
+    std::thread::spawn(|| {
+        rf_win::shell::ensure_com();
+        if let Err(e) = rf_win::recycle::empty(true) {
+            log::warn!("dock: empty the Recycle Bin: {e:#}");
+        }
+    });
+}
+
+/// The Dock's Recycle Bin menu: the item deleted last goes back where it was, as the sidebar's Recycle Bin menu does it. Off the
+/// interface thread.
+pub fn restore_last_deleted() {
+    std::thread::spawn(|| {
+        rf_win::shell::ensure_com();
+        match rf_win::recycle::list().map(|all| all.into_iter().max_by_key(|it| it.deleted_ms)) {
+            Ok(Some(it)) => {
+                if let Err(e) = rf_win::recycle::restore(std::slice::from_ref(&it)) {
+                    log::warn!("dock: restore the last deleted item: {e:#}");
+                }
+            }
+            Ok(None) => {}
+            Err(e) => log::warn!("dock: list the Recycle Bin: {e:#}"),
+        }
+    });
+}
+
 /// Whether a start of Task Manager is under way or has just been made (a second right click in that moment must not start another).
 static TASK_MANAGER: std::sync::Mutex<rf_win::dock::taskmgr::StartGate> = std::sync::Mutex::new(rf_win::dock::taskmgr::StartGate::new());
 
