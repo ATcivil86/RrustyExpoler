@@ -818,6 +818,15 @@ final class StatusBarView: FlippedView {
 @MainActor
 final class CardView: FlippedView {
     var onLayout: (() -> Void)?
+    var blocksFileInteraction = false
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        blocksFileInteraction ? nil : super.hitTest(point)
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        blocksFileInteraction ? [] : super.accessibilityChildren()
+    }
     /// Dual pane: this card's pane has the keyboard.
     var isActivePane = false { didSet { if isActivePane != oldValue { needsDisplay = true } } }
 
