@@ -1806,7 +1806,7 @@ fn with_packaged(packaged: Vec<Packaged>, rest: Pending, prefs: &crate::settings
 
 /// Explorer's access keys on our own rows (Discussion 721: "delete with D, new with W"), the letters of Windows' English menu, which
 /// Chinese, Japanese and Korean Windows show in brackets too; a row that already has one (from Windows' own menu) keeps it.
-fn own_access_keys(items: &mut [Item]) {
+pub(crate) fn own_access_keys(items: &mut [Item]) {
     let table: [(&str, char); 13] = [
         (t!("Aç"), 'o'),
         (t!("Yeni"), 'w'),

@@ -9163,7 +9163,15 @@ impl Render for FolderView {
                     cx.emit(FolderEvent::OpenInNewWindow(Location::Path(d)));
                 }
             }))
-            .on_action(cx.listener(|this, _: &Properties, _, cx| this.properties(cx)))
+            .on_action(cx.listener(|this, _: &Properties, _, cx| {
+                // Home: the tile a click selected (a drive, a pinned folder, a recent item) is what Alt+Enter is about, whatever
+                // Settings says about the recent items' menu (issue 1456: Alt+Enter on a selected drive did nothing)
+                if let Some(p) = this.home_selected.clone().filter(|_| matches!(this.location(), Location::Home) && this.selection_paths().is_empty()) {
+                    crate::properties_view::open(vec![p], this.images.clone(), cx);
+                    return;
+                }
+                this.properties(cx)
+            }))
             .on_action(cx.listener(|this, _: &OpenWith, _, _| this.open_with()))
             .on_action(cx.listener(|this, _: &CopyItems, window, cx| this.copy_to_clipboard(rf_win::fileops::Transfer::Copy, window, cx)))
             .on_action(cx.listener(|this, _: &CutItems, window, cx| this.copy_to_clipboard(rf_win::fileops::Transfer::Move, window, cx)))
