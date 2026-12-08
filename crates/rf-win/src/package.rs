@@ -25,6 +25,16 @@ pub fn full_name() -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..len.saturating_sub(1) as usize]))
 }
 
+/// Whether the Microsoft Store has an update of this app waiting. The Store edition still checks for updates, and the answer leads
+/// to the Store (the user, 2026-12-08: "the update check stays, but it should send people to the Store"); it asks the Store
+/// itself, not GitHub, since a release reaches the Store only after its certification. Blocking: off the UI thread. An error when
+/// the Store cannot be asked (a copy that is not from the Store, no network).
+pub fn store_update_available() -> anyhow::Result<bool> {
+    let store = windows::Services::Store::StoreContext::GetDefault()?;
+    let updates = store.GetAppAndOptionalStorePackageUpdatesAsync()?.join()?;
+    Ok(updates.Size()? > 0)
+}
+
 /// [`full_name`] is some: asked once, a process does not change package.
 pub fn is_packaged() -> bool {
     static PACKAGED: OnceLock<bool> = OnceLock::new();

@@ -5406,6 +5406,7 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
     let text = match &state {
         State::NotInstalled => t!("Bu kopya kurulum programıyla kurulmadı: güncellemeleri GitHub'dan indirin.").to_string(),
         State::Store => t!("Güncellemeleri Microsoft Store getirir.").to_string(),
+        State::StoreUpdate => t!("Microsoft Store'da yeni sürüm var.").to_string(),
         State::Idle => t!("Güncellemeler GitHub'dan gelir.").to_string(),
         State::Checking => t!("Denetleniyor…").to_string(),
         State::UpToDate => t!("rustyfiles güncel.").to_string(),
@@ -5417,8 +5418,16 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
     };
     let control = match state {
         State::NotInstalled => button("upd-web", p, t!("Sürümler sayfası"), |_, _| open_url(RELEASES_URL)),
-        // (the Store's own page for the app: the Store lists its updates there)
-        State::Store => button("upd-store", p, t!("Microsoft Store'da aç"), |_, _| open_url("ms-windows-store://downloadsandupdates")),
+        // (the app's own page in the Store, Store ID 9N240DPGLG00: its updates are offered there)
+        State::Store => h_flex()
+            .gap_2()
+            .child(button("upd-check", p, t!("Güncellemeleri denetle"), |window, cx| {
+                check_updates_now(cx);
+                window.refresh();
+            }))
+            .child(button("upd-store", p, t!("Microsoft Store'da aç"), |_, _| open_url(STORE_PAGE)))
+            .into_any_element(),
+        State::StoreUpdate => button("upd-store", p, t!("Microsoft Store'da aç"), |_, _| open_url(STORE_PAGE)),
         // Looking again stays possible here too: a release that came out after the download is taken instead, so the one restart
         // lands on the newest version (the user, 2026-12-08: "there is no button to check again once a new version was found")
         State::Ready(_) => h_flex()
@@ -5513,6 +5522,9 @@ fn glow(c: Hsla, alpha: f32) -> Div {
 
 /// "Check for updates": runs off the UI thread and redraws while it checks, and downloads what it finds only while "Download
 /// updates automatically" is on (off: the card offers a Download button, `installer::check`).
+/// The Store edition's page in the Microsoft Store (Store ID from Partner Center): updates are installed there.
+pub(crate) const STORE_PAGE: &str = "ms-windows-store://pdp/?ProductId=9N240DPGLG00";
+
 pub(crate) fn check_updates_now(cx: &mut App) {
     // (the beta switch as it is now: the check itself runs off this thread)
     crate::installer::set_beta_updates(cx.global::<Settings>().beta_updates);
@@ -5572,16 +5584,11 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
     let version = format!("{} {ver}", t!("Sürüm:"));
     let pp = *p;
     let s = cx.global::<Settings>().clone();
-    vec![
-        about_wordmark(p),
-        card(
-            p,
-            L::FolderOpen,
-            "rustyfiles",
-            Some(&version),
-            button("copy-ver", p, t!("Kopyala"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(format!("rustyfiles {ver}")))),
-        ),
-        update_card(p, &s),
+    // the Store edition is updated by the Store: the switches for our own updates have nothing to switch there
+    let own_updates: Vec<AnyElement> = if rf_win::package::is_packaged() {
+        Vec::new()
+    } else {
+        vec![
         card(
             p,
             L::Download,
@@ -5600,6 +5607,18 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
             }),
             sw("beta-upd", p, s.beta_updates, |s, v| s.beta_updates = v),
         ),
+        ]
+    };
+    let mut v = vec![
+        about_wordmark(p),
+        card(
+            p,
+            L::FolderOpen,
+            "rustyfiles",
+            Some(&version),
+            button("copy-ver", p, t!("Kopyala"), move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(format!("rustyfiles {ver}")))),
+        ),
+        update_card(p, &s),
         section(p, "GitHub"),
         link_row(p, "gh-star", L::Star, t!("GitHub'da yıldız ver"), Some(t!("rustyfiles işinize yarıyorsa başkalarının da bulmasına yardım eder.")), |_, _| open_url(REPO_URL)),
         link_row(p, "coffee", L::Coffee, t!("Geliştiriciye bir kahve ısmarla"), Some(t!("rustyfiles'ı tek başıma geliştiriyorum; her destek, devam etmeme yardım eder.")), |_, _| open_url(crate::installer::DONATE)),
@@ -5655,7 +5674,10 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
             },
             cx,
         ),
-    ]
+    ];
+    // (after the update card: the wordmark, the version, the update card)
+    v.splice(3..3, own_updates);
+    v
 }
 
 /// Shows or hides a section of the Home page (`Settings::home_hidden`).

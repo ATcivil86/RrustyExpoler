@@ -63,6 +63,8 @@ windows = { version = "0.62", features = [
     "Data_Pdf",
     # Windows.Graphics.Capture: the glass's screen capture that leaves chosen windows out of one capture only (glass/wgc.rs)
     "Foundation_Collections",
+    # (the Store edition asks the Store for its own update: rf_win::package::store_update_available)
+    "Services_Store",
     "Graphics_Capture",
     "Graphics_DirectX",
     "Graphics_DirectX_Direct3D11",

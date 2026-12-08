@@ -835,6 +835,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Bu kopya kurulum programıyla kurulmadı: güncellemeleri GitHub'dan indirin.", "This copy wasn't installed with the setup: get updates from GitHub."),
     ("Güncellemeleri Microsoft Store getirir.", "Microsoft Store updates this copy."),
     ("Microsoft Store'da aç", "Open in Microsoft Store"),
+    ("Microsoft Store'da yeni sürüm var.", "A new version is waiting in Microsoft Store."),
     ("Güncellemeler GitHub'dan gelir.", "Updates come from GitHub."),
     ("Denetleniyor…", "Checking…"),
     ("rustyfiles güncel.", "rustyfiles is up to date."),

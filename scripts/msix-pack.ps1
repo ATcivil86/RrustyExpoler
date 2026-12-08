@@ -1,7 +1,6 @@
 # Packs the Microsoft Store edition (MSIX) from a folder of release files (notes/design/2026-12-08-store-edition.md).
 #
-#   scripts\msix-pack.ps1 -Files publish -Version 1.1.6 -Arch x64 -Out rustyfiles-x64.msix `
-#       -Name <Partner Center identity name> -Publisher "CN=..." -PublisherDisplay "Gelen Medya"
+#   scripts\msix-pack.ps1 -Files publish -Version 1.1.6 -Arch x64 -Out rustyfiles-x64.msix
 #
 # The package is not signed: the Store signs what is uploaded to it. For a trial on this PC, -Stage leaves the unpacked layout
 # for `Add-AppxPackage -Register <stage>\AppxManifest.xml` (needs Windows' Developer Mode), or sign the .msix with a test
@@ -11,8 +10,9 @@ param(
     [Parameter(Mandatory = $true)][string]$Version,
     [ValidateSet('x64', 'arm64')][string]$Arch = 'x64',
     [Parameter(Mandatory = $true)][string]$Out,
-    [string]$Name = 'GelenMedya.rustyfiles.Test',
-    [string]$Publisher = 'CN=rustyfiles-test',
+    # Partner Center › Product identity (Store ID 9N240DPGLG00, family GelenMedya.rustyfiles_3p6vatfpyx9c6)
+    [string]$Name = 'GelenMedya.rustyfiles',
+    [string]$Publisher = 'CN=DB74A1A4-2231-4AE9-B7B8-219A71D703EF',
     [string]$PublisherDisplay = 'Gelen Medya',
     [string]$Stage = ''
 )
