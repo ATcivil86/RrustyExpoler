@@ -61,6 +61,7 @@ mod video_thumb_helper;
 mod installer;
 mod open_rules_page;
 mod ops;
+pub(crate) mod menu_order;
 mod multi_rename;
 mod organizer;
 mod picker;
