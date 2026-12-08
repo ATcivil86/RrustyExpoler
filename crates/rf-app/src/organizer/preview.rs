@@ -155,7 +155,8 @@ fn button(id: &'static str, label: &'static str, primary: bool, enabled: bool, p
         .tab_index(0)
         .when(primary, |d| d.bg(p.accent).text_color(p.accent_text))
         .when(!primary, |d| d.bg(p.hover).border_1().border_color(p.border))
-        .when(enabled, |d| d.cursor_pointer().hover(|s| s.opacity(0.85)))
+        .when(enabled && primary, |d| d.cursor_pointer().hover(|s| s.opacity(0.85)).active(|s| s.opacity(0.8)))
+        .when(enabled && !primary, |d| d.cursor_pointer().hover(|s| s.bg(p.dialog_button_hover())).active(|s| s.bg(p.dialog_button_pressed())))
         .when(!enabled, |d| d.opacity(0.45))
         .child(label)
 }

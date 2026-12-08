@@ -171,6 +171,14 @@ impl Palette {
         Hsla { a: self.hover.a + self.stripe().a, ..self.hover }
     }
 
+    pub fn dialog_button_hover(&self) -> Hsla {
+        Hsla { a: 0.18, ..self.text }
+    }
+
+    pub fn dialog_button_pressed(&self) -> Hsla {
+        Hsla { a: 0.28, ..self.text }
+    }
+
     pub fn for_window(window: &Window) -> Self {
         let mut p = match crate::settings::theme_override() {
             crate::settings::ThemePref::Light => Self::light(),
@@ -455,6 +463,25 @@ pub fn command_bar_h(explorer: bool) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::{Palette, apply_explorer_light, glass_bar_wash, glass_washes};
+
+    #[test]
+    fn dialog_button_hover_is_visible_on_dialog_surfaces() {
+        use gpui_kit::{Rgba, rgb};
+        let mut custom = Palette::light();
+        custom.card_bg = rgb(0xe7d8c6).into();
+        custom.text = rgb(0x303f70).into();
+        for p in [Palette::light(), Palette::dark(), Palette::black(), custom] {
+            let surface: Rgba = p.card_bg.into();
+            for base in [surface, surface.blend(p.hover.into())] {
+                let normal = base.blend(p.hover.into());
+                let hover = base.blend(p.dialog_button_hover().into());
+                let pressed = base.blend(p.dialog_button_pressed().into());
+                let difference = |a: Rgba, b: Rgba| (a.r - b.r).abs().max((a.g - b.g).abs()).max((a.b - b.b).abs());
+                assert!(difference(normal, hover) >= 0.06, "{normal:?} -> {hover:?}");
+                assert!(difference(hover, pressed) >= 0.04, "{hover:?} -> {pressed:?}");
+            }
+        }
+    }
 
     #[test]
     fn light_explorer_look_keeps_bars_and_tabs_translucent_over_materials() {
