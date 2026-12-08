@@ -139,6 +139,9 @@ pub struct Workspace {
     ops: Entity<crate::status_center::Ops>,
     preview: Entity<Preview>,
     preview_open: bool,
+    /// The window has no room for the open preview pane, which then hides (`preview_room`): the toolbar's button shows it off, and a
+    /// press closes the preview (issue 1458: the button stayed lit while the pane was gone).
+    preview_no_room: bool,
     /// Space: big preview of the focused item over the file list.
     quick_look: Option<Entity<Preview>>,
     shelf: Entity<crate::shelf_view::ShelfView>,
@@ -1276,6 +1279,7 @@ impl Workspace {
             preview,
             quick_look: None,
             preview_open: prefs.preview_open,
+            preview_no_room: false,
             shelf,
             shelf_open: false,
             address,
@@ -4580,7 +4584,7 @@ impl Workspace {
         let in_shell = matches!(tab.location(), Location::Shell { .. });
         let writable_sel = has_sel;
         let renamable_sel = has_sel && !in_shell;
-        let preview_open = self.preview_open;
+        let preview_open = self.preview_open && !self.preview_no_room;
         let windows_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
         let command_width = if windows_theme && self.viewport_w >= 1200. { px(46.) } else { px(36.) };
         let sort_label = (windows_theme && self.viewport_w >= 1200.).then(|| crate::i18n::tx("Sırala", "Sort"));
@@ -7852,6 +7856,11 @@ impl Render for Workspace {
                 .child(self.shelf.clone())
         });
         let pane_shown = self.preview_open && self.compact.is_none() && room_for_preview && self.active_tab().read(cx).location().path().is_some();
+        // (the toolbar is drawn before this: a change of room draws once more, so its button follows)
+        if self.preview_no_room == room_for_preview {
+            self.preview_no_room = !room_for_preview;
+            cx.notify();
+        }
         // the hosted preview handler is a separate window: hide it whenever something of ours
         // could be under it (pane closed, a dialog or the Status Center open, palette, bulk rename)
         let overlay_open = crate::prompt::current(window, cx).is_some() || crate::conflict_dialog::current(window, cx).is_some() || self.ops.read(cx).open || self.palette.is_some() || self.bulk.is_some() || crate::organizer::is_open(window, cx) || crate::prop_chooser::is_open(window, cx) || crate::torrent_choice::is_open(window, cx);
