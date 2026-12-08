@@ -624,6 +624,11 @@ fn orient_raw_wic(mut decoded: Decoded, orientation: u8, preview_size: Option<(u
     Ok(decoded)
 }
 
+/// A picture's thumbnail from our own decoders alone, its longer side at most `size`, turned upright: for when the shell gives none.
+pub(crate) fn own_picture_thumbnail(path: &Path, size: u32) -> Option<Bgra> {
+    decode_full_with_orientation(path, size, None, None).ok()?.frames.into_iter().next().map(|(b, _)| b)
+}
+
 fn decode_full_with_orientation(
     path: &Path,
     max_side: u32,
