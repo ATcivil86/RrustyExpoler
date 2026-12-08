@@ -457,7 +457,7 @@ impl FolderView {
                     .side_keys("Ctrl+Alt+C"),
             );
         }
-        // The commands seldom needed come with Shift held (Shift+right click, Shift+F10), as Explorer's extended commands do, or always
+        // The commands seldom needed come with Shift held (Shift+F10: Shift+right click opens the classic menu, above), as Explorer's extended commands do, or always
         // with Settings › General › "Always show every command" (the full menus are long).
         let full = shift_down() || cx.global::<crate::settings::Settings>().menu_show_all;
         if full && !in_archive {

@@ -2331,7 +2331,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Aynı türdekileri seç", "Select the same type"),
     ("Tüm sütunları sığdır", "Size all columns to fit"),
     ("Kenar çubuğu satırları", "Sidebar rows"),
-    ("Shift basılıyken sağ tıklayınca gelir, ya da \"Sağ tık menüsünde her zaman tüm komutlar\" açıkken", "Comes with Shift held while right-clicking, or with \"Always show every command in the right-click menu\" on"),
+    ("Shift+F10 ile gelir, ya da \"Sağ tık menüsünde her zaman tüm komutlar\" açıkken (Shift+sağ tık Windows'un klasik menüsünü açar)", "Comes with Shift+F10, or with \"Always show every command in the right-click menu\" on (Shift+right-click opens Windows' classic menu)"),
     ("Son silineni geri yükle", "Restore the last deleted item"),
     ("Geri Dönüşüm Kutusunu boşalt", "Empty the Recycle Bin"),
     ("Izgarada adın altında boyut", "Size under the name in the grid"),
