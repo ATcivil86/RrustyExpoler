@@ -15,8 +15,8 @@ use crate::fluent_menu::{self, Item, Menu, MenuIcon};
 use crate::select_box::{Choice, select_box};
 use crate::i18n::Lang;
 use crate::settings::{
-    self, AnimPref, BackdropPref, ClickPref, DatePref, DefaultView, DeletePref, IconThemePref, IdePref, PlaceholderIconsPref, ProgramCommands, RendererPref,
-    Settings, StartupPref, ThemePref,
+    self, AnimPref, BackdropPref, ClickPref, DatePref, DefaultView, DeletePref, DialogPlacement, IconThemePref, IdePref, PlaceholderIconsPref, ProgramCommands,
+    RendererPref, Settings, StartupPref, ThemePref,
 };
 use crate::settings_nav::{self as nav, Cat, Place, Sub};
 use crate::t;
@@ -5278,6 +5278,23 @@ fn advanced(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         t!("Aç / Kaydet penceresinde kenar çubuğu açık"),
         Some(t!("Kapalıyken kenar çubuğu bir simge şerididir, üstüne gelince açılır. Pencerede kenarını sürükleyerek de değişir.")),
         sw("picker-sidebar", p, !s.picker_sidebar_rail, |s, v| s.picker_sidebar_rail = !v),
+    ));
+    // issue 1022: the dialog used to open on the primary monitor even when the app was on a secondary one
+    out.push(card(
+        p,
+        L::Monitor,
+        t!("Aç / Kaydet penceresinin konumu"),
+        Some(t!("Diğer programların Aç / Kaydet penceresi programın olduğu ekranda açılır; konumu buradan seçilir.")),
+        dropdown(
+            "dialog-placement",
+            p,
+            s.dialog_placement,
+            vec![
+                (DialogPlacement::Center, t!("Ekranın ortası").into()),
+                (DialogPlacement::TopLeft, t!("Sol üst köşe").into()),
+            ],
+            |s, v| s.dialog_placement = v,
+        ),
     ));
     // the folders some apps' Open / Save windows always start in (set with the pin button of the dialog)
     for (i, (app, dir)) in s.dialog_folders.iter().enumerate() {

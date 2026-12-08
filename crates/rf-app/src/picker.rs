@@ -17,6 +17,7 @@ use rf_core::Location;
 use rustyfiles_dialog::proto::{Mode, Request, Response, first_ext, read_msg, write_msg};
 
 use crate::folder_view::FolderView;
+use crate::settings::DialogPlacement;
 use crate::t;
 use crate::theme::{self, Palette};
 use crate::workspace::Workspace;
@@ -297,6 +298,28 @@ fn picker_size_for(kept: Option<[u16; 2]>, screen: Size<Pixels>) -> Size<Pixels>
     }
 }
 
+/// The work area of `display`, or a stand-in 1920x1080 one when the toolkit lists no display (the fallback `picker_size` uses).
+fn display_area(display: Option<DisplayId>, cx: &App) -> Bounds<Pixels> {
+    display
+        .and_then(|id| cx.displays().into_iter().find(|d| d.id() == id))
+        .or_else(|| cx.primary_display())
+        .map(|d| d.visible_bounds())
+        .unwrap_or_else(|| Bounds {
+            origin: point(px(0.), px(0.)),
+            size: size(px(1920.), px(1080.)),
+        })
+}
+
+/// Where the dialog window sits in the monitor's work area (issue 1022): centered on it, or at its top-left corner, always
+/// inside the area. Pure, in logical pixels.
+fn placement_bounds(placement: DialogPlacement, area: Bounds<Pixels>, want: Size<Pixels>) -> Bounds<Pixels> {
+    let sz = size(want.width.min(area.size.width), want.height.min(area.size.height));
+    match placement {
+        DialogPlacement::Center => Bounds::centered_at(area.center(), sz),
+        DialogPlacement::TopLeft => Bounds::new(area.origin, sz),
+    }
+}
+
 /// An empty layer over a part of the picker that tells the UI Automation provider where the part was drawn, in the window's client
 /// pixels, so a screen reader outlines the real name box and buttons instead of an estimate (PR 877). Nothing without a provider.
 fn uia_place(s: &PickSession, part: rf_win::picker_uia::PickerPart) -> impl IntoElement {
@@ -329,8 +352,8 @@ mod size_tests {
     }
 
     // (not `super::*`: GPUI's own `test` attribute would come with it)
-    use super::picker_size_for;
-    use gpui_kit::{px, size};
+    use super::{picker_size_for, placement_bounds};
+    use gpui_kit::{Bounds, point, px, size};
 
     #[test]
     fn the_dialog_opens_at_the_size_it_was_left_at_within_the_screen() {
@@ -341,6 +364,25 @@ mod size_tests {
         assert_eq!(picker_size_for(Some([900, 560]), laptop), size(px(900.), px(560.)));
         let big = picker_size_for(Some([2400, 1300]), laptop);
         assert!(big.width <= px(1216.) && big.height <= px(684.), "{big:?}");
+    }
+
+    /// Issue 1022: the dialog is centered in the target monitor's work area, or pinned to its top-left, and never spills out of it.
+    #[test]
+    fn the_dialog_is_placed_in_the_target_monitor() {
+        let secondary = Bounds::new(point(px(-1920.), px(0.)), size(px(1920.), px(1040.)));
+        let want = size(px(1100.), px(700.));
+        let centered = placement_bounds(super::DialogPlacement::Center, secondary, want);
+        assert_eq!(centered.center(), secondary.center());
+        let top_left = placement_bounds(super::DialogPlacement::TopLeft, secondary, want);
+        assert_eq!(top_left.origin, point(px(-1920.), px(0.)));
+        assert_eq!(top_left.size, want);
+        // a size kept on a bigger monitor does not spill out of a smaller one
+        let clamped = placement_bounds(super::DialogPlacement::TopLeft, secondary, size(px(3000.), px(1200.)));
+        assert_eq!(clamped.size, secondary.size);
+        // centered stays centered however big the dialog wants to be
+        let clamped = placement_bounds(super::DialogPlacement::Center, secondary, size(px(3000.), px(1200.)));
+        assert_eq!(clamped.center(), secondary.center());
+        assert_eq!(clamped.size, secondary.size);
     }
 }
 
@@ -387,8 +429,11 @@ fn open_window(pipe: File, req: Request, cx: &mut App) {
     // On the monitor of the window that asked, as Windows' own dialog is (issue 1022: an app on the second monitor got its Open
     // dialog in the middle of the primary one). Without an owner, or with one whose monitor the toolkit does not list: the primary.
     let display = owner_display(owner, cx);
+    // The user's placement preference decides where on that monitor's work area the dialog sits (issue 1022).
+    let placement = cx.try_global::<crate::settings::Settings>().map(|s| s.dialog_placement).unwrap_or_default();
+    let bounds = placement_bounds(placement, display_area(display, cx), picker_size(display, cx));
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(display, picker_size(display, cx), cx))),
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
         display_id: display,
         window_min_size: Some(size(px(640.), px(400.))),
         window_background: crate::theme::window_material(WindowBackgroundAppearance::MicaBackdrop),
