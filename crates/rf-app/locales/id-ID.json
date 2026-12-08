@@ -2890,5 +2890,17 @@
  "e581cf27": "Putar suara saat volume berubah",
  "b66c063f": "Saat volume diubah di pusat kendali, bunyi bip bawaan Windows diputar sekali pada tingkat baru.",
  "b374494b": "Sembunyikan bilah tugas Windows sepenuhnya",
- "a131be82": "Bilah tugas Windows tidak muncul saat penunjuk mencapai tepi layar. Jika nonaktif, sembunyi otomatis Windows dinyalakan dan bilah tugas dapat muncul di tepi."
+ "a131be82": "Bilah tugas Windows tidak muncul saat penunjuk mencapai tepi layar. Jika nonaktif, sembunyi otomatis Windows dinyalakan dan bilah tugas dapat muncul di tepi.",
+ "b42c9bc1": "Arsip",
+ "160cec17": "Arsip terkompresi",
+ "01a0b751": "Pengelola file cepat",
+ "84161060": "Tidak dapat beralih cabang: perubahan lokal berbenturan. Simpan sementara atau buang dulu.",
+ "f8db3c6a": "Recycle Bin tidak dapat menampung ini:",
+ "03d27126": "Recycle Bin dan HyperDownload dalam daftar",
+ "1864b635": "Memperbarui add-on:",
+ "86c584d4": "Mencari peer…",
+ "595daa0f": "Perbarui add-on secara otomatis",
+ "e83df133": "Versi baru dipasang sendiri; selama HyperDownload mengunduh sesuatu, pemasangan menunggu sampai unduhan selesai. Jika nonaktif, bilah status memberi tahu bahwa ada versi baru.",
+ "4554d7a9": "Pasang versi baru add-on",
+ "b6e9b0bd": "Di bawah tag, ikut menggulir bersama daftar, bukan di bagian bawah di atas Pengaturan"
 }

@@ -2890,5 +2890,17 @@
  "e581cf27": "Prehrať zvuk pri zmene hlasitosti",
  "b66c063f": "Keď sa hlasitosť zmení v ovládacom centre, raz zaznie predvolený zvuk systému Windows na novej úrovni.",
  "b374494b": "Úplne skrývať panel úloh systému Windows",
- "a131be82": "Panel úloh systému Windows sa nezobrazí, keď kurzor dosiahne okraj obrazovky. Keď je vypnuté, zapne sa automatické skrývanie systému Windows a panel sa môže na okraji objaviť."
+ "a131be82": "Panel úloh systému Windows sa nezobrazí, keď kurzor dosiahne okraj obrazovky. Keď je vypnuté, zapne sa automatické skrývanie systému Windows a panel sa môže na okraji objaviť.",
+ "b42c9bc1": "Archív",
+ "160cec17": "Komprimovaný archív",
+ "01a0b751": "Rýchly správca súborov",
+ "84161060": "Nepodarilo sa prepnúť vetvy: lokálne zmeny sú v konflikte. Najprv ich odložte alebo zahoďte.",
+ "f8db3c6a": "Kôš tento súbor neprijme:",
+ "03d27126": "Kôš a HyperDownload v zozname",
+ "1864b635": "Aktualizácia doplnku:",
+ "86c584d4": "Hľadajú sa peery…",
+ "595daa0f": "Automaticky aktualizovať doplnky",
+ "e83df133": "Nová verzia sa nainštaluje sama; kým HyperDownload niečo sťahuje, počká, kým sťahovanie skončí. Keď je to vypnuté, stavový riadok vás upozorní, že je k dispozícii nová verzia.",
+ "4554d7a9": "Nainštalovať novú verziu doplnku",
+ "b6e9b0bd": "Pod značkami, posúva sa so zoznamom, namiesto dole nad Nastaveniami"
 }

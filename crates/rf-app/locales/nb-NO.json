@@ -2890,5 +2890,17 @@
  "e581cf27": "Spill av en lyd når volumet endres",
  "b66c063f": "Når volumet endres i kontrollsenteret, spilles Windows' standardlyd én gang på det nye nivået.",
  "b374494b": "Hold Windows' oppgavelinje helt skjult",
- "a131be82": "Windows' oppgavelinje vises ikke når pekeren når skjermkanten. Når av, slås Windows' automatiske skjuling på, og oppgavelinjen kan vises ved kanten."
+ "a131be82": "Windows' oppgavelinje vises ikke når pekeren når skjermkanten. Når av, slås Windows' automatiske skjuling på, og oppgavelinjen kan vises ved kanten.",
+ "b42c9bc1": "Arkiv",
+ "160cec17": "Komprimert arkiv",
+ "01a0b751": "Rask filbehandler",
+ "84161060": "Kunne ikke bytte gren: lokale endringer er i konflikt. Legg dem til side eller forkast dem først.",
+ "f8db3c6a": "Papirkurven tar ikke imot dette:",
+ "03d27126": "Papirkurv og HyperDownload i listen",
+ "1864b635": "Oppdaterer tillegg:",
+ "86c584d4": "Søker etter klienter…",
+ "595daa0f": "Oppdater tillegg automatisk",
+ "e83df133": "En ny versjon installeres av seg selv. Mens HyperDownload laster ned noe, venter den til nedlastingen er ferdig. Når av, viser statuslinjen at en ny versjon finnes.",
+ "4554d7a9": "Installer tilleggets nye versjon",
+ "b6e9b0bd": "Under merkene, med listen som ruller, i stedet for nederst over Innstillinger"
 }

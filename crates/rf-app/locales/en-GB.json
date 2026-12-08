@@ -2890,5 +2890,17 @@
  "e581cf27": "Play a sound when the volume changes",
  "b66c063f": "When the volume is changed in the control centre, Windows' default beep plays once at the new level.",
  "b374494b": "Keep the Windows taskbar fully hidden",
- "a131be82": "The Windows taskbar does not come up when the pointer reaches the screen's edge. When off, Windows' auto-hide is turned on and the taskbar can appear at the edge."
+ "a131be82": "The Windows taskbar does not come up when the pointer reaches the screen's edge. When off, Windows' auto-hide is turned on and the taskbar can appear at the edge.",
+ "b42c9bc1": "Archive",
+ "160cec17": "Compressed archive",
+ "01a0b751": "Fast file manager",
+ "84161060": "Could not switch branches: local changes conflict. Stash or discard them first.",
+ "f8db3c6a": "The Recycle Bin won't take this:",
+ "03d27126": "Recycle Bin and HyperDownload in the list",
+ "1864b635": "Updating add-on:",
+ "86c584d4": "Looking for peers…",
+ "595daa0f": "Update add-ons automatically",
+ "e83df133": "A new version is installed by itself; while HyperDownload is downloading something, it waits until the download ends. When off, the status bar tells you a new version is there.",
+ "4554d7a9": "Install the add-on's new version",
+ "b6e9b0bd": "Under the tags, scrolling with the list, instead of at the bottom above Settings"
 }

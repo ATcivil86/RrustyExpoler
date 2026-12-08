@@ -2890,5 +2890,17 @@
  "e581cf27": "Reprodueix un so quan canvia el volum",
  "b66c063f": "Quan es canvia el volum al centre de control, sona una vegada el senyal predeterminat de Windows al nou nivell.",
  "b374494b": "Mantén la barra de tasques de Windows totalment amagada",
- "a131be82": "La barra de tasques de Windows no apareix quan el punter arriba a la vora de la pantalla. Quan està desactivat, s’activa l’amagat automàtic de Windows i la barra pot aparèixer a la vora."
+ "a131be82": "La barra de tasques de Windows no apareix quan el punter arriba a la vora de la pantalla. Quan està desactivat, s’activa l’amagat automàtic de Windows i la barra pot aparèixer a la vora.",
+ "b42c9bc1": "Arxiu",
+ "160cec17": "Arxiu comprimit",
+ "01a0b751": "Gestor de fitxers ràpid",
+ "84161060": "No s’ha pogut canviar de branca: els canvis locals hi entren en conflicte. Desa’ls temporalment o descarta’ls primer.",
+ "f8db3c6a": "La Paperera de reciclatge no accepta això:",
+ "03d27126": "Paperera de reciclatge i HyperDownload a la llista",
+ "1864b635": "S’està actualitzant el complement:",
+ "86c584d4": "S’estan cercant parells…",
+ "595daa0f": "Actualitza els complements automàticament",
+ "e83df133": "Una versió nova s’instal·la sola; mentre HyperDownload baixa alguna cosa, espera que acabi la baixada. Quan està desactivat, la barra d’estat indica que hi ha una versió nova.",
+ "4554d7a9": "Instal·la la versió nova del complement",
+ "b6e9b0bd": "Sota les etiquetes, amb el desplaçament de la llista, i no a la part inferior, sobre Configuració"
 }

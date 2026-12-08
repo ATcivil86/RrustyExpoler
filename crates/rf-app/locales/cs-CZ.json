@@ -2890,5 +2890,17 @@
  "e581cf27": "Přehrát zvuk při změně hlasitosti",
  "b66c063f": "Při změně hlasitosti v ovládacím centru zazní jednou výchozí zvuk Windows na nové úrovni.",
  "b374494b": "Úplně skrýt hlavní panel Windows",
- "a131be82": "Hlavní panel Windows se neobjeví, když se ukazatel dotkne okraje obrazovky. Je-li vypnuto, zapne se automatické skrývání Windows a hlavní panel se může na okraji objevit."
+ "a131be82": "Hlavní panel Windows se neobjeví, když se ukazatel dotkne okraje obrazovky. Je-li vypnuto, zapne se automatické skrývání Windows a hlavní panel se může na okraji objevit.",
+ "b42c9bc1": "Archiv",
+ "160cec17": "Komprimovaný archiv",
+ "01a0b751": "Rychlý správce souborů",
+ "84161060": "Nelze přepnout větev: místní změny jsou v konfliktu. Nejprve je odložte nebo zahoďte.",
+ "f8db3c6a": "Koš tuto položku nepřijme:",
+ "03d27126": "Koš a HyperDownload v seznamu",
+ "1864b635": "Aktualizace doplňku:",
+ "86c584d4": "Hledání peerů…",
+ "595daa0f": "Aktualizovat doplňky automaticky",
+ "e83df133": "Nová verze se nainstaluje sama; dokud HyperDownload něco stahuje, počká na konec stahování. Je-li vypnuto, stavový řádek oznámí, že je k dispozici nová verze.",
+ "4554d7a9": "Nainstalovat novou verzi doplňku",
+ "b6e9b0bd": "Pod štítky, posouvá se se seznamem, místo dole nad Nastavením"
 }

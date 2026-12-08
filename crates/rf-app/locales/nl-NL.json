@@ -2890,5 +2890,17 @@
  "e581cf27": "Geluid afspelen wanneer het volume verandert",
  "b66c063f": "Wanneer het volume wordt gewijzigd in de snelle instellingen, klinkt eenmaal het standaardsignaal van Windows op het nieuwe niveau.",
  "b374494b": "De Windows-taakbalk volledig verborgen houden",
- "a131be82": "De Windows-taakbalk verschijnt niet wanneer de aanwijzer de rand van het scherm bereikt. Wanneer uit, wordt het automatisch verbergen van Windows ingeschakeld en kan de taakbalk aan de rand verschijnen."
+ "a131be82": "De Windows-taakbalk verschijnt niet wanneer de aanwijzer de rand van het scherm bereikt. Wanneer uit, wordt het automatisch verbergen van Windows ingeschakeld en kan de taakbalk aan de rand verschijnen.",
+ "b42c9bc1": "Archief",
+ "160cec17": "Gecomprimeerd archief",
+ "01a0b751": "Snelle bestandsbeheerder",
+ "84161060": "Van branch wisselen lukt niet: lokale wijzigingen geven een conflict. Bewaar ze eerst in de stash of gooi ze weg.",
+ "f8db3c6a": "De Prullenbak neemt dit niet op:",
+ "03d27126": "Prullenbak en HyperDownload in de lijst",
+ "1864b635": "Add-on wordt bijgewerkt:",
+ "86c584d4": "Zoeken naar peers…",
+ "595daa0f": "Add-ons automatisch bijwerken",
+ "e83df133": "Een nieuwe versie wordt zelf geïnstalleerd; terwijl HyperDownload iets downloadt, wacht het tot die download klaar is. Uitgeschakeld: de statusbalk laat zien dat er een nieuwe versie is.",
+ "4554d7a9": "De nieuwe versie van de add-on installeren",
+ "b6e9b0bd": "Onder de labels, met scrollen door de lijst, in plaats van onderaan boven Instellingen"
 }

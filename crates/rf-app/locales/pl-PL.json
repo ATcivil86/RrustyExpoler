@@ -2890,5 +2890,17 @@
  "e581cf27": "Odtwarzaj dźwięk przy zmianie głośności",
  "b66c063f": "Gdy głośność zmienia się w centrum sterowania, raz odtwarza się domyślny dźwięk Windows na nowym poziomie.",
  "b374494b": "Całkowicie ukryj pasek zadań Windows",
- "a131be82": "Pasek zadań Windows nie pojawia się, gdy wskaźnik dotrze do krawędzi ekranu. Po wyłączeniu włączane jest automatyczne ukrywanie Windows i pasek może pojawić się przy krawędzi."
+ "a131be82": "Pasek zadań Windows nie pojawia się, gdy wskaźnik dotrze do krawędzi ekranu. Po wyłączeniu włączane jest automatyczne ukrywanie Windows i pasek może pojawić się przy krawędzi.",
+ "b42c9bc1": "Archiwum",
+ "160cec17": "Skompresowane archiwum",
+ "01a0b751": "Szybki menedżer plików",
+ "84161060": "Nie udało się przełączyć gałęzi: lokalne zmiany są w konflikcie. Najpierw odłóż je do schowka lub odrzuć.",
+ "f8db3c6a": "Kosz nie przyjmie tego:",
+ "03d27126": "Kosz i HyperDownload na liście",
+ "1864b635": "Aktualizowanie dodatku:",
+ "86c584d4": "Szukanie peerów…",
+ "595daa0f": "Aktualizuj dodatki automatycznie",
+ "e83df133": "Nowa wersja instaluje się sama; gdy HyperDownload coś pobiera, czeka na zakończenie pobierania. Gdy wyłączone, pasek stanu informuje, że nowa wersja jest dostępna.",
+ "4554d7a9": "Zainstaluj nową wersję dodatku",
+ "b6e9b0bd": "Pod tagami, przewijany razem z listą, zamiast na dole nad Ustawieniami"
 }

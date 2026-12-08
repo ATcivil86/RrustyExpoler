@@ -2890,5 +2890,17 @@
  "e581cf27": "Afspil en lyd, når lydstyrken ændres",
  "b66c063f": "Når lydstyrken ændres i kontrolcenteret, afspilles Windows' standardlyd én gang på det nye niveau.",
  "b374494b": "Hold Windows' proceslinje helt skjult",
- "a131be82": "Windows' proceslinje vises ikke, når markøren når skærmens kant. Når den er fra, slås Windows' automatiske skjul til, og proceslinjen kan vises ved kanten."
+ "a131be82": "Windows' proceslinje vises ikke, når markøren når skærmens kant. Når den er fra, slås Windows' automatiske skjul til, og proceslinjen kan vises ved kanten.",
+ "b42c9bc1": "Arkiv",
+ "160cec17": "Komprimeret arkiv",
+ "01a0b751": "Hurtig filhåndtering",
+ "84161060": "Kunne ikke skifte gren: lokale ændringer er i konflikt. Læg dem på stash eller kassér dem først.",
+ "f8db3c6a": "Papirkurven vil ikke modtage dette:",
+ "03d27126": "Papirkurv og HyperDownload på listen",
+ "1864b635": "Opdaterer tilføjelse:",
+ "86c584d4": "Søger efter deltagere…",
+ "595daa0f": "Opdater tilføjelser automatisk",
+ "e83df133": "En ny version installeres selv; mens HyperDownload henter noget, venter den, til hentningen er færdig. Når den er slået fra, viser statuslinjen, at en ny version findes.",
+ "4554d7a9": "Installér tilføjelsens nye version",
+ "b6e9b0bd": "Under fanerne, rulles med listen, i stedet for nederst over Indstillinger"
 }

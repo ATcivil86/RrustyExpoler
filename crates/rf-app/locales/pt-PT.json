@@ -2890,5 +2890,17 @@
  "e581cf27": "Reproduzir um som quando o volume muda",
  "b66c063f": "Quando o volume é alterado no centro de controlo, o sinal sonoro predefinido do Windows toca uma vez no novo nível.",
  "b374494b": "Manter a barra de tarefas do Windows totalmente oculta",
- "a131be82": "A barra de tarefas do Windows não aparece quando o ponteiro chega à margem do ecrã. Desativado, a ocultação automática do Windows fica ativa e a barra pode aparecer na margem."
+ "a131be82": "A barra de tarefas do Windows não aparece quando o ponteiro chega à margem do ecrã. Desativado, a ocultação automática do Windows fica ativa e a barra pode aparecer na margem.",
+ "b42c9bc1": "Arquivo",
+ "160cec17": "Arquivo comprimido",
+ "01a0b751": "Gestor de ficheiros rápido",
+ "84161060": "Não foi possível mudar de ramo: há alterações locais em conflito. Guarde-as temporariamente (stash) ou descarte-as primeiro.",
+ "f8db3c6a": "A Reciclagem não aceita isto:",
+ "03d27126": "Reciclagem e HyperDownload na lista",
+ "1864b635": "A atualizar o suplemento:",
+ "86c584d4": "A procurar pares…",
+ "595daa0f": "Atualizar os suplementos automaticamente",
+ "e83df133": "Uma nova versão é instalada automaticamente; enquanto o HyperDownload estiver a transferir algo, aguarda que a transferência termine. Quando desativado, a barra de estado indica que há uma nova versão.",
+ "4554d7a9": "Instalar a nova versão do suplemento",
+ "b6e9b0bd": "Sob as etiquetas, a deslocar com a lista, em vez de em baixo, acima das Definições"
 }

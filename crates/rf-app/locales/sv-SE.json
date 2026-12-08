@@ -2890,5 +2890,17 @@
  "e581cf27": "Spela upp ett ljud när volymen ändras",
  "b66c063f": "När volymen ändras i kontrollcentret spelas Windows standardsignal en gång på den nya nivån.",
  "b374494b": "Håll Windows aktivitetsfält helt dolt",
- "a131be82": "Windows aktivitetsfält visas inte när pekaren når skärmens kant. När det är av slås Windows automatiska dölj på, och aktivitetsfältet kan visas vid kanten."
+ "a131be82": "Windows aktivitetsfält visas inte när pekaren når skärmens kant. När det är av slås Windows automatiska dölj på, och aktivitetsfältet kan visas vid kanten.",
+ "b42c9bc1": "Arkiv",
+ "160cec17": "Komprimerat arkiv",
+ "01a0b751": "Snabb filhanterare",
+ "84161060": "Det gick inte att byta gren: lokala ändringar krockar. Lägg undan eller kassera dem först.",
+ "f8db3c6a": "Papperskorgen tar inte emot detta:",
+ "03d27126": "Papperskorgen och HyperDownload i listan",
+ "1864b635": "Uppdaterar tillägg:",
+ "86c584d4": "Söker efter peers…",
+ "595daa0f": "Uppdatera tillägg automatiskt",
+ "e83df133": "En ny version installeras av sig själv; medan HyperDownload hämtar något väntar den tills hämtningen är klar. När den är av visar statusfältet att en ny version finns.",
+ "4554d7a9": "Installera tilläggets nya version",
+ "b6e9b0bd": "Under taggarna, rullar med listan, i stället för längst ner ovanför Inställningar"
 }

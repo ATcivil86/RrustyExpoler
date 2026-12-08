@@ -2890,5 +2890,17 @@
  "e581cf27": "Toista ääni äänenvoimakkuuden muuttuessa",
  "b66c063f": "Kun äänenvoimakkuutta muutetaan ohjauskeskuksessa, Windowsin oletusääni soi kerran uudella tasolla.",
  "b374494b": "Pidä Windowsin tehtäväpalkki kokonaan piilossa",
- "a131be82": "Windowsin tehtäväpalkki ei tule näkyviin, kun osoitin saavuttaa näytön reunan. Kun tämä on pois päältä, Windowsin automaattinen piilotus otetaan käyttöön ja tehtäväpalkki voi tulla näkyviin reunasta."
+ "a131be82": "Windowsin tehtäväpalkki ei tule näkyviin, kun osoitin saavuttaa näytön reunan. Kun tämä on pois päältä, Windowsin automaattinen piilotus otetaan käyttöön ja tehtäväpalkki voi tulla näkyviin reunasta.",
+ "b42c9bc1": "Arkisto",
+ "160cec17": "Pakattu arkisto",
+ "01a0b751": "Nopea tiedostonhallinta",
+ "84161060": "Haaraa ei voitu vaihtaa, koska paikalliset muutokset ovat ristiriidassa. Tallenna tai hylkää ne ensin.",
+ "f8db3c6a": "Roskakori ei ota tätä vastaan:",
+ "03d27126": "Roskakori ja HyperDownload luettelossa",
+ "1864b635": "Päivitetään lisäosaa:",
+ "86c584d4": "Etsitään vertaisia…",
+ "595daa0f": "Päivitä lisäosat automaattisesti",
+ "e83df133": "Uusi versio asennetaan itsestään. Kun HyperDownload lataa jotakin, se odottaa latauksen loppumista. Kun asetus on pois päältä, tilarivi kertoo, että uusi versio on saatavilla.",
+ "4554d7a9": "Asenna lisäosan uusi versio",
+ "b6e9b0bd": "Tunnisteiden alla, luettelon mukana vieritettävänä, Asetusten yläpuolella olevan alareunan sijaan"
 }

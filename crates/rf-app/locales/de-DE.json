@@ -2890,5 +2890,17 @@
  "e581cf27": "Ton abspielen, wenn sich die Lautstärke ändert",
  "b66c063f": "Wird die Lautstärke im Steuerungszentrum geändert, ertönt einmal der Standardton von Windows auf der neuen Stufe.",
  "b374494b": "Windows-Taskleiste dauerhaft ausgeblendet lassen",
- "a131be82": "Die Windows-Taskleiste erscheint nicht, wenn der Zeiger den Bildschirmrand erreicht. Ist die Option aus, wird das automatische Ausblenden von Windows aktiviert, und die Taskleiste kann am Rand erscheinen."
+ "a131be82": "Die Windows-Taskleiste erscheint nicht, wenn der Zeiger den Bildschirmrand erreicht. Ist die Option aus, wird das automatische Ausblenden von Windows aktiviert, und die Taskleiste kann am Rand erscheinen.",
+ "b42c9bc1": "Archiv",
+ "160cec17": "Komprimiertes Archiv",
+ "01a0b751": "Schneller Dateimanager",
+ "84161060": "Branch kann nicht gewechselt werden: Lokale Änderungen stehen in Konflikt. Zuerst zwischenspeichern oder verwerfen.",
+ "f8db3c6a": "Der Papierkorb nimmt das nicht an:",
+ "03d27126": "Papierkorb und HyperDownload in der Liste",
+ "1864b635": "Add-on wird aktualisiert:",
+ "86c584d4": "Suche nach Peers…",
+ "595daa0f": "Add-ons automatisch aktualisieren",
+ "e83df133": "Eine neue Version wird automatisch installiert; solange HyperDownload etwas herunterlädt, wartet sie, bis der Download beendet ist. Ist die Option aus, zeigt die Statusleiste an, dass eine neue Version bereitliegt.",
+ "4554d7a9": "Neue Version des Add-ons installieren",
+ "b6e9b0bd": "Unter den Tabs, beim Scrollen mit der Liste, statt unten über den Einstellungen"
 }

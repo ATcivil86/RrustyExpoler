@@ -2890,5 +2890,17 @@
  "e581cf27": "Reproducir un sonido al cambiar el volumen",
  "b66c063f": "Al cambiar el volumen en el centro de control, suena una vez el pitido predeterminado de Windows al nuevo nivel.",
  "b374494b": "Mantener la barra de tareas de Windows totalmente oculta",
- "a131be82": "La barra de tareas de Windows no aparece cuando el puntero llega al borde de la pantalla. Si está desactivado, se activa el ocultado automático de Windows y la barra puede aparecer en el borde."
+ "a131be82": "La barra de tareas de Windows no aparece cuando el puntero llega al borde de la pantalla. Si está desactivado, se activa el ocultado automático de Windows y la barra puede aparecer en el borde.",
+ "b42c9bc1": "Archivo",
+ "160cec17": "Archivo comprimido",
+ "01a0b751": "Gestor de archivos rápido",
+ "84161060": "No se pudo cambiar de rama: hay cambios locales en conflicto. Guárdalos temporalmente o descártalos primero.",
+ "f8db3c6a": "La Papelera de reciclaje no admite esto:",
+ "03d27126": "Papelera de reciclaje y HyperDownload en la lista",
+ "1864b635": "Actualizando complemento:",
+ "86c584d4": "Buscando pares…",
+ "595daa0f": "Actualizar los complementos automáticamente",
+ "e83df133": "Una nueva versión se instala sola; mientras HyperDownload esté descargando algo, espera a que termine la descarga. Si está desactivado, la barra de estado indica que hay una nueva versión.",
+ "4554d7a9": "Instalar la nueva versión del complemento",
+ "b6e9b0bd": "Debajo de las etiquetas, con desplazamiento junto con la lista, en lugar de en la parte inferior, encima de Configuración"
 }

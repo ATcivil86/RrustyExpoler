@@ -2890,5 +2890,17 @@
  "e581cf27": "Atskaņot skaņu, mainoties skaļumam",
  "b66c063f": "Mainot skaļumu vadības centrā, vienu reizi atskan Windows noklusējuma signāls jaunajā līmenī.",
  "b374494b": "Paturēt Windows uzdevumjoslu pilnībā paslēptu",
- "a131be82": "Windows uzdevumjosla neparādās, kad kursors sasniedz ekrāna malu. Ja izslēgts, ieslēgta ir Windows automātiskā paslēpšana, un uzdevumjosla var parādīties malā."
+ "a131be82": "Windows uzdevumjosla neparādās, kad kursors sasniedz ekrāna malu. Ja izslēgts, ieslēgta ir Windows automātiskā paslēpšana, un uzdevumjosla var parādīties malā.",
+ "b42c9bc1": "Arhīvs",
+ "160cec17": "Saspiests arhīvs",
+ "01a0b751": "Ātrs failu pārvaldnieks",
+ "84161060": "Nevar pārslēgt zarus: vietējās izmaiņas konfliktē. Vispirms tās paslēpiet vai atmetiet.",
+ "f8db3c6a": "Atkritne šo neņem:",
+ "03d27126": "Atkritne un HyperDownload sarakstā",
+ "1864b635": "Notiek papildinājuma atjaunināšana:",
+ "86c584d4": "Meklē koplietotājus…",
+ "595daa0f": "Automātiski atjaunināt papildinājumus",
+ "e83df133": "Jaunā versija tiek instalēta automātiski; kamēr HyperDownload kaut ko lejupielādē, tā gaida, līdz lejupielāde beidzas. Kad izslēgts, statusa joslā tiek parādīts, ka ir pieejama jauna versija.",
+ "4554d7a9": "Instalēt papildinājuma jauno versiju",
+ "b6e9b0bd": "Zem birkām, ritinot kopā ar sarakstu, nevis apakšā virs Iestatījumiem"
 }

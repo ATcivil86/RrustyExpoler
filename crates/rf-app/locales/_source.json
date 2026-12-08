@@ -17536,5 +17536,82 @@
   "key": "İmleç ekranın kenarına gelince Windows görev çubuğu çıkmaz. Kapalıyken Windows'un otomatik gizlemesi açılır ve görev çubuğu kenarda belirebilir.",
   "tr": "İmleç ekranın kenarına gelince Windows görev çubuğu çıkmaz. Kapalıyken Windows'un otomatik gizlemesi açılır ve görev çubuğu kenarda belirebilir.",
   "en": "The Windows taskbar does not come up when the pointer reaches the screen's edge. When off, Windows' auto-hide is turned on and the taskbar can appear at the edge."
+ },
+ {
+  "id": "b42c9bc1",
+  "key": "Arşiv",
+  "tr": "Arşiv",
+  "en": "Archive",
+  "note": "the default file name given to a new archive (a .zip or .7z file) when no better name is known"
+ },
+ {
+  "id": "160cec17",
+  "key": "Sıkıştırılmış arşiv",
+  "tr": "Sıkıştırılmış arşiv",
+  "en": "Compressed archive",
+  "note": "the file type name Windows shows for .zip/.7z files that rustyfiles opens (Explorer's Type column)"
+ },
+ {
+  "id": "01a0b751",
+  "key": "Hızlı dosya yöneticisi",
+  "tr": "Hızlı dosya yöneticisi",
+  "en": "Fast file manager",
+  "note": "the app's one-line description in Windows Settings > Default apps"
+ },
+ {
+  "id": "84161060",
+  "key": "Dal değiştirilemedi: yerel değişiklikler çakışıyor. Değişiklikleri saklayın ya da atın.",
+  "tr": "Dal değiştirilemedi: yerel değişiklikler çakışıyor. Değişiklikleri saklayın ya da atın.",
+  "en": "Could not switch branches: local changes conflict. Stash or discard them first."
+ },
+ {
+  "id": "f8db3c6a",
+  "key": "Geri dönüşüm kutusu bunu almıyor:",
+  "tr": "Geri dönüşüm kutusu bunu almıyor:",
+  "en": "The Recycle Bin won't take this:"
+ },
+ {
+  "id": "03d27126",
+  "key": "Geri Dönüşüm Kutusu ve HyperDownload listede",
+  "tr": "Geri Dönüşüm Kutusu ve HyperDownload listede",
+  "en": "Recycle Bin and HyperDownload in the list"
+ },
+ {
+  "id": "1864b635",
+  "key": "Eklenti güncelleniyor:",
+  "tr": "Eklenti güncelleniyor:",
+  "en": "Updating add-on:",
+  "note": "a progress card title, followed by the add-on's name and version"
+ },
+ {
+  "id": "86c584d4",
+  "key": "Eşler aranıyor…",
+  "tr": "Eşler aranıyor…",
+  "en": "Looking for peers…",
+  "note": "a BitTorrent magnet link is still looking for peers to get its file list from"
+ },
+ {
+  "id": "595daa0f",
+  "key": "Eklentileri kendiliğinden güncelle",
+  "tr": "Eklentileri kendiliğinden güncelle",
+  "en": "Update add-ons automatically"
+ },
+ {
+  "id": "e83df133",
+  "key": "Yeni sürüm çıkınca kendiliğinden kurulur; HyperDownload bir şey indiriyorsa indirme bitene kadar bekler. Kapalıyken yeni sürüm durum çubuğunda haber verilir.",
+  "tr": "Yeni sürüm çıkınca kendiliğinden kurulur; HyperDownload bir şey indiriyorsa indirme bitene kadar bekler. Kapalıyken yeni sürüm durum çubuğunda haber verilir.",
+  "en": "A new version is installed by itself; while HyperDownload is downloading something, it waits until the download ends. When off, the status bar tells you a new version is there."
+ },
+ {
+  "id": "4554d7a9",
+  "key": "Eklentinin yeni sürümünü kur",
+  "tr": "Eklentinin yeni sürümünü kur",
+  "en": "Install the add-on's new version"
+ },
+ {
+  "id": "b6e9b0bd",
+  "key": "En altta, Ayarlar'ın üstünde durmak yerine Etiketler'in altında, listeyle birlikte kayar",
+  "tr": "En altta, Ayarlar'ın üstünde durmak yerine Etiketler'in altında, listeyle birlikte kayar",
+  "en": "Under the tags, scrolling with the list, instead of at the bottom above Settings"
  }
 ]

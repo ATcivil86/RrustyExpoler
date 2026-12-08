@@ -2890,5 +2890,17 @@
  "e581cf27": "Hangjelzés a hangerő változásakor",
  "b66c063f": "A vezérlőközpontban történő hangerő-változtatáskor a Windows alapértelmezett hangjelzése egyszer megszólal az új szinten.",
  "b374494b": "A Windows tálca teljes elrejtése",
- "a131be82": "A Windows tálca nem jelenik meg, amikor a mutató a képernyő szélére ér. Kikapcsolt állapotban a Windows automatikus elrejtése be van kapcsolva, és a tálca a szélen megjelenhet."
+ "a131be82": "A Windows tálca nem jelenik meg, amikor a mutató a képernyő szélére ér. Kikapcsolt állapotban a Windows automatikus elrejtése be van kapcsolva, és a tálca a szélen megjelenhet.",
+ "b42c9bc1": "Archívum",
+ "160cec17": "Tömörített archívum",
+ "01a0b751": "Gyors fájlkezelő",
+ "84161060": "Az ágat nem lehet váltani: a helyi módosítások ütköznek. Előbb mentse el őket ideiglenesen vagy vesse el őket.",
+ "f8db3c6a": "A Lomtár nem fogadja el ezt:",
+ "03d27126": "Lomtár és HyperDownload a listában",
+ "1864b635": "Bővítmény frissítése:",
+ "86c584d4": "Peerek keresése…",
+ "595daa0f": "Bővítmények automatikus frissítése",
+ "e83df133": "Az új verziót a program magától telepíti; amíg a HyperDownload letöltést végez, megvárja a letöltés végét. Kikapcsolt állapotban az állapotsor jelzi, hogy új verzió érhető el.",
+ "4554d7a9": "A bővítmény új verziójának telepítése",
+ "b6e9b0bd": "A címkék alatt, a listával együtt görgetve, a Beállítások fölötti alsó sáv helyett"
 }

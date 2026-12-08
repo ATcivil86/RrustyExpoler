@@ -2890,5 +2890,17 @@
  "e581cf27": "Luaj një tingull kur ndryshon volumi",
  "b66c063f": "Kur ndryshohet volumi në qendrën e kontrollit, tingulli i parazgjedhur i Windows luhet një herë në nivelin e ri.",
  "b374494b": "Mbaje shiritin e detyrave të Windows plotësisht të fshehur",
- "a131be82": "Shiriti i detyrave të Windows nuk shfaqet kur treguesi arrin skajin e ekranit. Joaktiv, fshehja automatike e Windows aktivizohet dhe shiriti mund të shfaqet te skaji."
+ "a131be82": "Shiriti i detyrave të Windows nuk shfaqet kur treguesi arrin skajin e ekranit. Joaktiv, fshehja automatike e Windows aktivizohet dhe shiriti mund të shfaqet te skaji.",
+ "b42c9bc1": "Arkivi",
+ "160cec17": "Arkiv i ngjeshur",
+ "01a0b751": "Menaxher skedarësh i shpejtë",
+ "84161060": "Nuk u ndërrua dega: ndryshimet lokale bien ndesh. Ruajini përkohësisht ose hidhini më parë.",
+ "f8db3c6a": "Koshi i riciklimit nuk e pranon këtë:",
+ "03d27126": "Koshi i riciklimit dhe HyperDownload në listë",
+ "1864b635": "Po përditësohet shtesa:",
+ "86c584d4": "Po kërkohen peer-ë…",
+ "595daa0f": "Përditëso shtesat automatikisht",
+ "e83df133": "Një version i ri instalohet vetvetiu; ndërkohë që HyperDownload shkarkon diçka, pret deri në përfundim të shkarkimit. Kur është joaktive, shiriti i gjendjes të tregon se ka një version të ri.",
+ "4554d7a9": "Instalo versionin e ri të shtesës",
+ "b6e9b0bd": "Nën etiketat, me lëvizjen e listës, në vend të fundit mbi Cilësimet"
 }

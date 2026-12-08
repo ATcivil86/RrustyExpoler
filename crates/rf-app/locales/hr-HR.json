@@ -2890,5 +2890,17 @@
  "e581cf27": "Reproduciraj zvuk pri promjeni glasnoće",
  "b66c063f": "Kada se glasnoća mijenja u centru za upravljanje, jednom se reproducira zadani zvuk sustava Windows na novoj razini.",
  "b374494b": "Potpuno sakrij programsku traku sustava Windows",
- "a131be82": "Programska traka sustava Windows ne pojavljuje se kada pokazivač dođe do ruba zaslona. Kada je isključeno, uključuje se automatsko skrivanje sustava Windows, pa se traka može pojaviti na rubu."
+ "a131be82": "Programska traka sustava Windows ne pojavljuje se kada pokazivač dođe do ruba zaslona. Kada je isključeno, uključuje se automatsko skrivanje sustava Windows, pa se traka može pojaviti na rubu.",
+ "b42c9bc1": "Arhiva",
+ "160cec17": "Komprimirana arhiva",
+ "01a0b751": "Brzi upravitelj datotekama",
+ "84161060": "Grana se ne može promijeniti: lokalne promjene su u sukobu. Najprije ih spremite u privremenu pohranu ili odbacite.",
+ "f8db3c6a": "Koš za smeće ovo ne prihvaća:",
+ "03d27126": "Koš za smeće i HyperDownload na popisu",
+ "1864b635": "Ažuriranje dodatka:",
+ "86c584d4": "Traženje izvora…",
+ "595daa0f": "Automatski ažuriraj dodatke",
+ "e83df133": "Nova verzija instalira se sama; dok HyperDownload nešto preuzima, čeka da preuzimanje završi. Kad je isključeno, statusna traka javlja da je nova verzija dostupna.",
+ "4554d7a9": "Instaliraj novu verziju dodatka",
+ "b6e9b0bd": "Ispod oznaka, pomicanjem s popisom, a ne pri dnu iznad postavki"
 }

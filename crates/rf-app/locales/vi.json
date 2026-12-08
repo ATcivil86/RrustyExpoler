@@ -2890,5 +2890,17 @@
  "e581cf27": "Phát âm thanh khi âm lượng thay đổi",
  "b66c063f": "Khi âm lượng được thay đổi trong trung tâm điều khiển, tiếng bíp mặc định của Windows phát một lần ở mức mới.",
  "b374494b": "Giữ thanh tác vụ Windows luôn ẩn hoàn toàn",
- "a131be82": "Thanh tác vụ Windows không hiện ra khi con trỏ chạm mép màn hình. Khi tắt, tính năng tự ẩn của Windows được bật và thanh tác vụ có thể hiện ở mép."
+ "a131be82": "Thanh tác vụ Windows không hiện ra khi con trỏ chạm mép màn hình. Khi tắt, tính năng tự ẩn của Windows được bật và thanh tác vụ có thể hiện ở mép.",
+ "b42c9bc1": "Lưu trữ",
+ "160cec17": "Kho lưu trữ nén",
+ "01a0b751": "Trình quản lý tệp nhanh",
+ "84161060": "Không thể chuyển nhánh: thay đổi cục bộ bị xung đột. Hãy cất giữ (stash) hoặc hủy chúng trước.",
+ "f8db3c6a": "Thùng rác không nhận mục này:",
+ "03d27126": "Thùng rác và HyperDownload trong danh sách",
+ "1864b635": "Đang cập nhật tiện ích bổ sung:",
+ "86c584d4": "Đang tìm máy ngang hàng…",
+ "595daa0f": "Tự động cập nhật tiện ích bổ sung",
+ "e83df133": "Phiên bản mới được tự động cài đặt; trong khi HyperDownload đang tải xuống, việc cài đặt sẽ đợi cho đến khi tải xong. Khi tắt, thanh trạng thái sẽ cho biết có phiên bản mới.",
+ "4554d7a9": "Cài đặt phiên bản mới của tiện ích bổ sung",
+ "b6e9b0bd": "Dưới các nhãn, cuộn cùng danh sách, thay vì ở cuối phía trên Cài đặt"
 }

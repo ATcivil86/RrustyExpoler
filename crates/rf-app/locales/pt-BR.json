@@ -2890,5 +2890,17 @@
  "e581cf27": "Tocar um som quando o volume mudar",
  "b66c063f": "Quando o volume é alterado na central de controle, o bipe padrão do Windows toca uma vez no novo nível.",
  "b374494b": "Manter a barra de tarefas do Windows totalmente oculta",
- "a131be82": "A barra de tarefas do Windows não aparece quando o ponteiro chega à borda da tela. Desativado, a ocultação automática do Windows é ligada e a barra pode aparecer na borda."
+ "a131be82": "A barra de tarefas do Windows não aparece quando o ponteiro chega à borda da tela. Desativado, a ocultação automática do Windows é ligada e a barra pode aparecer na borda.",
+ "b42c9bc1": "Arquivo",
+ "160cec17": "Arquivo compactado",
+ "01a0b751": "Gerenciador de arquivos rápido",
+ "84161060": "Não foi possível trocar de ramificação: há alterações locais em conflito. Guarde-as ou descarte-as primeiro.",
+ "f8db3c6a": "A Lixeira não aceita este item:",
+ "03d27126": "Lixeira e HyperDownload na lista",
+ "1864b635": "Atualizando o complemento:",
+ "86c584d4": "Procurando pares…",
+ "595daa0f": "Atualizar complementos automaticamente",
+ "e83df133": "Uma nova versão é instalada sozinha; enquanto o HyperDownload estiver baixando algo, ela espera o download terminar. Quando desativado, a barra de status avisa que há uma nova versão.",
+ "4554d7a9": "Instalar a nova versão do complemento",
+ "b6e9b0bd": "Abaixo das etiquetas, com a rolagem da lista, em vez de no rodapé acima de Configurações"
 }

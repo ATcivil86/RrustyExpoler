@@ -2890,5 +2890,17 @@
  "e581cf27": "Jouer un son lorsque le volume change",
  "b66c063f": "Lorsque le volume est modifié dans le centre de contrôle, le bip par défaut de Windows retentit une fois au nouveau niveau.",
  "b374494b": "Garder la barre des tâches Windows entièrement masquée",
- "a131be82": "La barre des tâches Windows ne réapparaît pas lorsque le pointeur atteint le bord de l'écran. Désactivé, le masquage automatique de Windows est activé et la barre peut apparaître au bord."
+ "a131be82": "La barre des tâches Windows ne réapparaît pas lorsque le pointeur atteint le bord de l'écran. Désactivé, le masquage automatique de Windows est activé et la barre peut apparaître au bord.",
+ "b42c9bc1": "Archive",
+ "160cec17": "Archive compressée",
+ "01a0b751": "Gestionnaire de fichiers rapide",
+ "84161060": "Impossible de changer de branche : les modifications locales sont en conflit. Remisez-les ou annulez-les d'abord.",
+ "f8db3c6a": "La Corbeille ne peut pas accepter cet élément :",
+ "03d27126": "La Corbeille et HyperDownload dans la liste",
+ "1864b635": "Mise à jour du complément :",
+ "86c584d4": "Recherche de pairs…",
+ "595daa0f": "Mettre à jour les compléments automatiquement",
+ "e83df133": "Une nouvelle version s'installe d'elle-même ; pendant qu'HyperDownload télécharge quelque chose, elle attend la fin du téléchargement. Désactivé, la barre d'état indique qu'une nouvelle version est disponible.",
+ "4554d7a9": "Installer la nouvelle version du complément",
+ "b6e9b0bd": "Sous les étiquettes, en défilant avec la liste, plutôt qu'en bas au-dessus des Paramètres"
 }

@@ -2890,5 +2890,17 @@
  "e581cf27": "Redă un sunet când se schimbă volumul",
  "b66c063f": "Când volumul este schimbat din centrul de control, se redă o dată semnalul sonor implicit al Windows, la noul nivel.",
  "b374494b": "Păstrează bara de activități Windows complet ascunsă",
- "a131be82": "Bara de activități Windows nu apare când indicatorul ajunge la marginea ecranului. Când este dezactivată, ascunderea automată Windows este activată, iar bara de activități poate apărea la margine."
+ "a131be82": "Bara de activități Windows nu apare când indicatorul ajunge la marginea ecranului. Când este dezactivată, ascunderea automată Windows este activată, iar bara de activități poate apărea la margine.",
+ "b42c9bc1": "Arhivă",
+ "160cec17": "Arhivă comprimată",
+ "01a0b751": "Manager de fișiere rapid",
+ "84161060": "Nu s-a putut schimba ramura: modificările locale sunt în conflict. Salvați-le temporar sau renunțați la ele mai întâi.",
+ "f8db3c6a": "Coșul de reciclare nu acceptă acest element:",
+ "03d27126": "Coșul de reciclare și HyperDownload în listă",
+ "1864b635": "Se actualizează suplimentul:",
+ "86c584d4": "Se caută peeri…",
+ "595daa0f": "Actualizează automat suplimentele",
+ "e83df133": "Versiunea nouă se instalează singură; cât timp HyperDownload descarcă ceva, așteaptă până se termină descărcarea. Când este dezactivată, bara de stare vă anunță că există o versiune nouă.",
+ "4554d7a9": "Instalează noua versiune a suplimentului",
+ "b6e9b0bd": "Sub etichete, derulând împreună cu lista, în loc de partea de jos, deasupra Setărilor"
 }

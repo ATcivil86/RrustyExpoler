@@ -2890,5 +2890,17 @@
  "e581cf27": "Groti garsą keičiant garsumą",
  "b66c063f": "Kai garsumas keičiamas valdymo centre, vieną kartą paleidžiamas Windows numatytasis signalas nauju lygiu.",
  "b374494b": "Visiškai slėpti Windows užduočių juostą",
- "a131be82": "Windows užduočių juosta neiškyla, kai žymeklis pasiekia ekrano kraštą. Išjungus, įjungiamas Windows automatinis slėpimas ir juosta gali pasirodyti prie krašto."
+ "a131be82": "Windows užduočių juosta neiškyla, kai žymeklis pasiekia ekrano kraštą. Išjungus, įjungiamas Windows automatinis slėpimas ir juosta gali pasirodyti prie krašto.",
+ "b42c9bc1": "Archyvas",
+ "160cec17": "Suspaustas archyvas",
+ "01a0b751": "Greita failų tvarkyklė",
+ "84161060": "Nepavyko perjungti šakų: vietiniai pakeitimai prieštarauja. Pirmiausia atidėkite juos arba atmeskite.",
+ "f8db3c6a": "Šiukšlinė šito nepriima:",
+ "03d27126": "Šiukšlinė ir HyperDownload sąraše",
+ "1864b635": "Atnaujinamas priedas:",
+ "86c584d4": "Ieškoma dalyvių…",
+ "595daa0f": "Automatiškai atnaujinti priedus",
+ "e83df133": "Nauja versija įdiegiama pati; kol HyperDownload ką nors atsisiunčia, ji laukia, kol atsisiuntimas baigsis. Kai išjungta, būsenos juostoje rodoma, kad yra nauja versija.",
+ "4554d7a9": "Įdiegti naują priedo versiją",
+ "b6e9b0bd": "Po žymomis, slenkant kartu su sąrašu, o ne apačioje virš Parametrų"
 }

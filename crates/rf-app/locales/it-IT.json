@@ -2890,5 +2890,17 @@
  "e581cf27": "Riproduci un suono quando cambia il volume",
  "b66c063f": "Quando il volume viene cambiato nel centro di controllo, si sente una volta il segnale predefinito di Windows al nuovo livello.",
  "b374494b": "Tieni la barra delle applicazioni di Windows completamente nascosta",
- "a131be82": "La barra delle applicazioni di Windows non compare quando il puntatore raggiunge il bordo dello schermo. Quando è disattivato, viene attivato il nascondimento automatico di Windows e la barra può comparire al bordo."
+ "a131be82": "La barra delle applicazioni di Windows non compare quando il puntatore raggiunge il bordo dello schermo. Quando è disattivato, viene attivato il nascondimento automatico di Windows e la barra può comparire al bordo.",
+ "b42c9bc1": "Archivio",
+ "160cec17": "Archivio compresso",
+ "01a0b751": "Gestore file veloce",
+ "84161060": "Impossibile passare al ramo: le modifiche locali sono in conflitto. Mettile prima da parte o scartale.",
+ "f8db3c6a": "Il Cestino non accetta questo elemento:",
+ "03d27126": "Cestino e HyperDownload nell'elenco",
+ "1864b635": "Aggiornamento del componente aggiuntivo:",
+ "86c584d4": "Ricerca di peer…",
+ "595daa0f": "Aggiorna automaticamente i componenti aggiuntivi",
+ "e83df133": "Una nuova versione viene installata da sola; mentre HyperDownload scarica qualcosa, attende la fine del download. Se disattivato, la barra di stato segnala che è disponibile una nuova versione.",
+ "4554d7a9": "Installa la nuova versione del componente aggiuntivo",
+ "b6e9b0bd": "Sotto le etichette, con scorrimento insieme all'elenco, anziché in basso sopra Impostazioni"
 }
