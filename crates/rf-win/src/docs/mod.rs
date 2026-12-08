@@ -5,6 +5,7 @@
 //! page layout. Pure parsing, off the UI thread.
 
 pub mod binary;
+mod numfmt;
 
 use std::io::Read;
 use std::path::Path;
@@ -16,6 +17,54 @@ use anyhow::{Context, Result, bail};
 pub enum Doc {
     Markdown(String),
     Html(String),
+    /// A workbook: its sheets as grids of cells.
+    Sheets(Vec<Sheet>),
+    /// A presentation: its slides, in order.
+    Slides(Vec<Slide>),
+}
+
+/// One cell as its sheet shows it; `num` for a number or a date (drawn to the right).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Cell {
+    pub text: String,
+    pub num: bool,
+}
+
+/// One sheet: rows by their place in the sheet (an empty row is an empty `Vec`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sheet {
+    pub name: String,
+    pub rows: Vec<Vec<Cell>>,
+    /// The sheet goes on past what was read.
+    pub cut: bool,
+}
+
+impl Sheet {
+    /// Sets a cell; false (and `cut`) for one beyond what a preview carries.
+    fn put(&mut self, r: usize, c: usize, text: String, num: bool) -> bool {
+        if r >= SHEET_ROWS || c >= SHEET_COLS {
+            self.cut = true;
+            return false;
+        }
+        if text.is_empty() {
+            return true;
+        }
+        if self.rows.len() <= r {
+            self.rows.resize(r + 1, Vec::new());
+        }
+        if self.rows[r].len() <= c {
+            self.rows[r].resize(c + 1, Cell::default());
+        }
+        self.rows[r][c] = Cell { text, num };
+        true
+    }
+}
+
+/// One slide: its title (may be empty) and the rest of its text as Markdown.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Slide {
+    pub title: String,
+    pub body: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,8 +72,11 @@ pub enum Kind {
     Docx,
     Xlsx,
     Pptx,
-    /// OpenDocument text, spreadsheet or presentation (their text).
+    /// OpenDocument text.
     Odf,
+    /// OpenDocument spreadsheet and presentation.
+    Ods,
+    Odp,
     Rtf,
     Html,
     Sqlite,
@@ -40,10 +92,12 @@ pub type Tr<'a> = &'a dyn Fn(&'static str) -> String;
 pub fn kind_of(ext: &str, head: &[u8]) -> Option<Kind> {
     let zip = head.starts_with(b"PK\x03\x04");
     match ext {
-        "docx" | "docm" | "dotx" if zip => Some(Kind::Docx),
-        "xlsx" | "xlsm" | "xltx" if zip => Some(Kind::Xlsx),
-        "pptx" | "pptm" | "ppsx" | "potx" if zip => Some(Kind::Pptx),
-        "odt" | "ods" | "odp" | "ott" if zip => Some(Kind::Odf),
+        "docx" | "docm" | "dotx" | "dotm" if zip => Some(Kind::Docx),
+        "xlsx" | "xlsm" | "xltx" | "xltm" if zip => Some(Kind::Xlsx),
+        "pptx" | "pptm" | "ppsx" | "ppsm" | "potx" | "potm" if zip => Some(Kind::Pptx),
+        "odt" | "ott" if zip => Some(Kind::Odf),
+        "ods" | "ots" if zip => Some(Kind::Ods),
+        "odp" | "otp" if zip => Some(Kind::Odp),
         "rtf" if head.starts_with(b"{\\rtf") => Some(Kind::Rtf),
         "html" | "htm" | "xhtml" | "mht" | "mhtml" => Some(Kind::Html),
         "pf" if head.starts_with(b"MAM") || head.get(4..8) == Some(b"SCCA") => Some(Kind::Prefetch),
@@ -57,9 +111,11 @@ pub fn kind_of(ext: &str, head: &[u8]) -> Option<Kind> {
 pub fn read(path: &Path, kind: Kind, tr: Tr) -> Result<Doc> {
     Ok(match kind {
         Kind::Docx => Doc::Markdown(docx(path)?),
-        Kind::Xlsx => Doc::Markdown(xlsx(path)?),
-        Kind::Pptx => Doc::Markdown(pptx(path)?),
+        Kind::Xlsx => Doc::Sheets(xlsx(path)?),
+        Kind::Pptx => Doc::Slides(pptx(path)?),
         Kind::Odf => Doc::Markdown(odf(path)?),
+        Kind::Ods => Doc::Sheets(ods(path)?),
+        Kind::Odp => Doc::Slides(odp(path)?),
         Kind::Rtf => Doc::Markdown(rtf(&read_limited(path, 16 << 20)?)),
         Kind::Html => Doc::Html(html(&read_limited(path, 4 << 20)?)),
         Kind::Sqlite => Doc::Markdown(binary::sqlite(path, tr)?),
@@ -306,45 +362,65 @@ fn column_of(cell_ref: &str) -> usize {
     cell_ref.bytes().take_while(u8::is_ascii_alphabetic).fold(0usize, |n, b| n * 26 + (b.to_ascii_uppercase() - b'A') as usize + 1).saturating_sub(1)
 }
 
-const SHEET_ROWS: usize = 500;
-const SHEET_COLS: usize = 40;
+/// What a preview carries of one sheet (the grid draws only the rows on screen).
+const SHEET_ROWS: usize = 20_000;
+const SHEET_COLS: usize = 256;
 
-fn xlsx_sheet(xml: &str, shared: &[String]) -> Result<(Vec<Vec<String>>, bool)> {
-    let doc = roxmltree::Document::parse(xml).context(crate::tr::tr("Sayfa okunamadı"))?;
-    let mut rows: Vec<Vec<String>> = Vec::new();
-    let mut cut = false;
-    for row in doc.descendants().filter(|n| n.tag_name().name() == "row") {
-        if rows.len() >= SHEET_ROWS {
-            cut = true;
-            break;
-        }
-        let mut cells: Vec<String> = Vec::new();
-        for c in row.children().filter(|n| n.tag_name().name() == "c") {
-            let col = attr(c, "r").map_or(cells.len(), column_of);
-            if col >= SHEET_COLS {
-                cut = true;
-                continue;
-            }
-            let raw = child(c, "v").and_then(|v| v.text()).unwrap_or("");
-            let value = match attr(c, "t") {
-                Some("s") => raw.parse::<usize>().ok().and_then(|i| shared.get(i)).cloned().unwrap_or_default(),
-                Some("inlineStr") => c.descendants().filter(|t| t.tag_name().name() == "t").filter_map(|t| t.text()).collect(),
-                Some("b") => if raw == "1" { "TRUE" } else { "FALSE" }.to_string(),
-                _ => raw.to_string(),
-            };
-            if cells.len() <= col {
-                cells.resize(col + 1, String::new());
-            }
-            cells[col] = value;
-        }
-        if cells.iter().any(|c| !c.is_empty()) {
-            rows.push(cells);
-        }
-    }
-    Ok((rows, cut))
+/// The number format code of every cell style (a cell's `s="…"`), from styles.xml.
+fn xlsx_formats(xml: &str) -> Vec<String> {
+    let Ok(doc) = roxmltree::Document::parse(xml) else { return Vec::new() };
+    let codes: std::collections::HashMap<usize, String> = doc
+        .descendants()
+        .filter(|n| n.tag_name().name() == "numFmt")
+        .filter_map(|n| Some((attr(n, "numFmtId")?.parse().ok()?, attr(n, "formatCode")?.to_string())))
+        .collect();
+    let Some(xfs) = doc.descendants().find(|n| n.tag_name().name() == "cellXfs") else { return Vec::new() };
+    xfs.children()
+        .filter(|n| n.tag_name().name() == "xf")
+        .map(|xf| {
+            let id = attr(xf, "numFmtId").and_then(|v| v.parse().ok()).unwrap_or(0);
+            codes.get(&id).cloned().unwrap_or_else(|| numfmt::builtin(id))
+        })
+        .collect()
 }
 
-fn xlsx(path: &Path) -> Result<String> {
+fn xlsx_sheet(xml: &str, shared: &[String], formats: &[String], d1904: bool, name: String) -> Result<Sheet> {
+    let doc = roxmltree::Document::parse(xml).context(crate::tr::tr("Sayfa okunamadı"))?;
+    let mut sheet = Sheet { name, ..Default::default() };
+    let mut next_row = 0usize;
+    for row in doc.descendants().filter(|n| n.tag_name().name() == "row") {
+        let ri = attr(row, "r").and_then(|r| r.parse::<usize>().ok()).map_or(next_row, |r| r.saturating_sub(1));
+        next_row = ri + 1;
+        if ri >= SHEET_ROWS {
+            sheet.cut = true;
+            break;
+        }
+        let mut next_col = 0usize;
+        for c in row.children().filter(|n| n.tag_name().name() == "c") {
+            let col = attr(c, "r").map_or(next_col, column_of);
+            next_col = col + 1;
+            let raw = child(c, "v").and_then(|v| v.text()).unwrap_or("");
+            let (value, num) = match attr(c, "t") {
+                Some("s") => (raw.parse::<usize>().ok().and_then(|i| shared.get(i)).cloned().unwrap_or_default(), false),
+                Some("inlineStr") => (c.descendants().filter(|t| t.tag_name().name() == "t").filter_map(|t| t.text()).collect(), false),
+                Some("b") => (if raw == "1" { "TRUE" } else { "FALSE" }.to_string(), false),
+                Some("str" | "e") => (raw.to_string(), false),
+                // a number, shown through its style's format (dates are numbers too)
+                _ => match raw.trim().parse::<f64>() {
+                    Ok(v) => {
+                        let code = attr(c, "s").and_then(|s| s.parse::<usize>().ok()).and_then(|i| formats.get(i)).map_or("General", String::as_str);
+                        (numfmt::format_number(v, code, d1904), true)
+                    }
+                    Err(_) => (raw.to_string(), false),
+                },
+            };
+            sheet.put(ri, col, value, num);
+        }
+    }
+    Ok(sheet)
+}
+
+fn xlsx(path: &Path) -> Result<Vec<Sheet>> {
     let mut zip = open_zip(path)?;
     // the texts of the cells are kept once, apart from the sheets
     let shared: Vec<String> = match zip_text(&mut zip, "xl/sharedStrings.xml") {
@@ -360,58 +436,69 @@ fn xlsx(path: &Path) -> Result<String> {
         }
         None => Vec::new(),
     };
-    let names: Vec<String> = zip_text(&mut zip, "xl/workbook.xml")
+    let formats = zip_text(&mut zip, "xl/styles.xml").map(|xml| xlsx_formats(&xml)).unwrap_or_default();
+    let (names, d1904): (Vec<String>, bool) = zip_text(&mut zip, "xl/workbook.xml")
         .and_then(|xml| {
             let doc = roxmltree::Document::parse(&xml).ok()?;
-            Some(doc.descendants().filter(|n| n.tag_name().name() == "sheet").filter_map(|s| attr(s, "name").map(str::to_string)).collect())
+            let d1904 = doc.descendants().find(|n| n.tag_name().name() == "workbookPr").and_then(|n| attr(n, "date1904")).is_some_and(|v| v == "1" || v == "true");
+            Some((doc.descendants().filter(|n| n.tag_name().name() == "sheet").filter_map(|s| attr(s, "name").map(str::to_string)).collect(), d1904))
         })
         .unwrap_or_default();
-    let mut out = String::new();
-    for i in 1..=16usize {
+    let mut sheets = Vec::new();
+    for i in 1..=32usize {
         let Some(xml) = zip_text(&mut zip, &format!("xl/worksheets/sheet{i}.xml")) else { break };
-        let (rows, cut) = xlsx_sheet(&xml, &shared)?;
         let name = names.get(i - 1).cloned().unwrap_or_else(|| format!("{i}"));
-        if !push_block(&mut out, &format!("## {}", esc(&name))) {
-            break;
-        }
-        push_block(&mut out, &table(&rows));
-        if cut {
-            push_block(&mut out, "*…*");
-        }
+        sheets.push(xlsx_sheet(&xml, &shared, &formats, d1904, name)?);
     }
-    if out.is_empty() {
+    if sheets.is_empty() {
         bail!(crate::tr::tr("Çalışma kitabında sayfa bulunamadı"));
     }
-    Ok(end(out))
+    Ok(sheets)
 }
 
 // ---------------------------------------------------------------- pptx
 
-fn pptx(path: &Path) -> Result<String> {
+impl Slide {
+    /// Adds a paragraph of the slide's text (a bullet point, or free text).
+    fn para(&mut self, text: &str, bullet: bool) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        if bullet {
+            self.body.push_str(&format!("- {}\n", esc(text)));
+        } else {
+            // (a blank line ends a list before it)
+            if !self.body.is_empty() && !self.body.ends_with("\n\n") {
+                self.body.push('\n');
+            }
+            self.body.push_str(&format!("{}\n\n", esc(text)));
+        }
+    }
+}
+
+fn pptx(path: &Path) -> Result<Vec<Slide>> {
     let mut zip = open_zip(path)?;
-    let mut out = String::new();
+    let mut slides = Vec::new();
     for i in 1..=2000usize {
         let Some(xml) = zip_text(&mut zip, &format!("ppt/slides/slide{i}.xml")) else { break };
         let doc = roxmltree::Document::parse(&xml).context(crate::tr::tr("Slayt okunamadı"))?;
-        let mut lines: Vec<String> = Vec::new();
+        let mut slide = Slide::default();
         for p in doc.descendants().filter(|n| n.tag_name().name() == "p") {
             let text: String = p.descendants().filter(|t| t.tag_name().name() == "t").filter_map(|t| t.text()).collect();
-            if !text.trim().is_empty() {
-                lines.push(text.trim().to_string());
+            // the first text of a slide is, nearly always, its title
+            if slide.title.is_empty() {
+                slide.title = text.trim().to_string();
+            } else {
+                slide.para(&text, true);
             }
         }
-        // the first text of a slide is, nearly always, its title
-        let title = lines.first().cloned().unwrap_or_default();
-        if !push_block(&mut out, &format!("## {i}. {}", esc(&title))) {
-            break;
-        }
-        let rest: Vec<String> = lines.iter().skip(1).map(|l| format!("- {}", esc(l))).collect();
-        push_block(&mut out, &rest.join("\n"));
+        slides.push(slide);
     }
-    if out.is_empty() {
+    if slides.is_empty() {
         bail!(crate::tr::tr("Sunuda slayt bulunamadı"));
     }
-    Ok(end(out))
+    Ok(slides)
 }
 
 // ---------------------------------------------------------------- OpenDocument
@@ -439,6 +526,85 @@ fn odf(path: &Path) -> Result<String> {
         }
     }
     Ok(end(out))
+}
+
+/// OpenDocument spreadsheet: every table of content.xml.
+fn ods(path: &Path) -> Result<Vec<Sheet>> {
+    let mut zip = open_zip(path)?;
+    let xml = zip_text(&mut zip, "content.xml").context(crate::tr::tr("Çalışma kitabı okunamadı"))?;
+    let doc = roxmltree::Document::parse(&xml).context(crate::tr::tr("Çalışma kitabı okunamadı"))?;
+    let is = |n: &roxmltree::Node, name: &str| n.tag_name().name() == name;
+    let repeat = |n: roxmltree::Node, name: &str, max: usize| attr(n, name).and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).clamp(1, max);
+    let mut sheets = Vec::new();
+    for t in doc.descendants().filter(|n| is(n, "table") && !n.ancestors().skip(1).any(|a| is(&a, "table"))).take(32) {
+        let mut sheet = Sheet { name: attr(t, "name").unwrap_or_default().to_string(), ..Default::default() };
+        let (mut r, mut blank) = (0usize, 0usize);
+        for row in t.descendants().filter(|n| is(n, "table-row") && n.ancestors().find(|a| is(a, "table")) == Some(t)) {
+            let rows = repeat(row, "number-rows-repeated", SHEET_ROWS);
+            let mut cells: Vec<Cell> = Vec::new();
+            for c in row.children().filter(|n| is(n, "table-cell") || is(n, "covered-table-cell")) {
+                let text = c.children().filter(|p| is(p, "p")).map(|p| p.descendants().filter_map(|t| if t.is_text() { t.text() } else { None }).collect::<String>()).collect::<Vec<_>>().join(" ");
+                let num = matches!(attr(c, "value-type"), Some("float" | "percentage" | "currency" | "date" | "time"));
+                for _ in 0..repeat(c, "number-columns-repeated", SHEET_COLS) {
+                    if cells.len() < SHEET_COLS {
+                        cells.push(Cell { text: text.clone(), num });
+                    }
+                }
+            }
+            while cells.last().is_some_and(|c| c.text.is_empty()) {
+                cells.pop();
+            }
+            if cells.is_empty() {
+                blank += rows; // repeated empty rows pad sheets to a million
+                continue;
+            }
+            r += blank.min(100);
+            blank = 0;
+            // shortcut: a row with content repeated more than 1000 times shows 1000 (a tiny file can ask for millions of cells)
+            for _ in 0..rows.min(1000) {
+                for (c, cell) in cells.iter().enumerate() {
+                    sheet.put(r, c, cell.text.clone(), cell.num);
+                }
+                r += 1;
+            }
+            if r >= SHEET_ROWS {
+                sheet.cut = true;
+                break;
+            }
+        }
+        sheets.push(sheet);
+    }
+    if sheets.is_empty() {
+        bail!(crate::tr::tr("Çalışma kitabında sayfa bulunamadı"));
+    }
+    Ok(sheets)
+}
+
+/// OpenDocument presentation: every page of content.xml, its title frame and the rest of its text.
+fn odp(path: &Path) -> Result<Vec<Slide>> {
+    let mut zip = open_zip(path)?;
+    let xml = zip_text(&mut zip, "content.xml").context(crate::tr::tr("Sunu okunamadı"))?;
+    let doc = roxmltree::Document::parse(&xml).context(crate::tr::tr("Sunu okunamadı"))?;
+    let mut slides = Vec::new();
+    for page in doc.descendants().filter(|n| n.tag_name().name() == "page") {
+        let mut slide = Slide::default();
+        for frame in page.children().filter(|n| n.tag_name().name() == "frame") {
+            let title = attr(frame, "class") == Some("title") && slide.title.is_empty();
+            for p in frame.descendants().filter(|n| matches!(n.tag_name().name(), "p" | "h")) {
+                let text: String = p.descendants().filter_map(|t| if t.is_text() { t.text() } else { None }).collect();
+                if title {
+                    slide.title = format!("{} {}", slide.title, text.trim()).trim().to_string();
+                } else {
+                    slide.para(&text, p.ancestors().any(|a| a.tag_name().name() == "list"));
+                }
+            }
+        }
+        slides.push(slide);
+    }
+    if slides.is_empty() {
+        bail!(crate::tr::tr("Sunuda slayt bulunamadı"));
+    }
+    Ok(slides)
 }
 
 // ---------------------------------------------------------------- RTF
@@ -700,7 +866,7 @@ mod tests {
     }
 
     #[test]
-    fn workbook_and_slides_become_markdown() {
+    fn workbook_becomes_sheets_and_slides_stay_apart() {
         let p = tmp("a.xlsx");
         zip_of(
             &p,
@@ -709,21 +875,43 @@ mod tests {
                 ("xl/workbook.xml", r#"<workbook xmlns="x"><sheets><sheet name="Satış" sheetId="1"/></sheets></workbook>"#),
                 (
                     "xl/worksheets/sheet1.xml",
-                    r#"<worksheet xmlns="x"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="C2"><v>12.5</v></c></row></sheetData></worksheet>"#,
+                    r#"<worksheet xmlns="x"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="3"><c r="A3" t="s"><v>2</v></c><c r="C3" s="1"><v>12.5</v></c><c r="D3" s="2"><v>46037</v></c></row></sheetData></worksheet>"#,
+                ),
+                (
+                    "xl/styles.xml",
+                    r#"<styleSheet xmlns="x"><numFmts><numFmt numFmtId="164" formatCode="yyyy\-mm\-dd"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="2"/><xf numFmtId="164"/></cellXfs></styleSheet>"#,
                 ),
             ],
         );
-        let Doc::Markdown(md) = read(&p, Kind::Xlsx, &|s| s.to_string()).unwrap() else { panic!() };
-        // (C2 with B2 empty: the cell stays in its column)
-        assert_eq!(md, "## Satış\n\n| Ürün | Fiyat |  |\n| --- | --- | --- |\n| Elma |  | 12.5 |\n\n");
+        let Doc::Sheets(sheets) = read(&p, Kind::Xlsx, &|s| s.to_string()).unwrap() else { panic!() };
+        assert_eq!((sheets.len(), sheets[0].name.as_str(), sheets[0].rows.len()), (1, "Satış", 3));
+        let cells = |r: usize| sheets[0].rows[r].iter().map(|c| (c.text.as_str(), c.num)).collect::<Vec<_>>();
+        assert_eq!(cells(0), [("Ürün", false), ("Fiyat", false)]);
+        // (row 2 is empty and keeps its place; C3 with B3 empty stays in its column; numbers go through their style's format)
+        assert!(cells(1).is_empty());
+        assert_eq!(cells(2), [("Elma", false), ("", false), ("12.50", true), ("2026-01-15", true)]);
         assert_eq!(column_of("A1"), 0);
         assert_eq!(column_of("AB7"), 27);
 
         let p = tmp("a.pptx");
         let slide = |t: &str, b: &str| format!(r#"<p:sld xmlns:p="p" xmlns:a="a"><p:sp><p:txBody><a:p><a:r><a:t>{t}</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:txBody><a:p><a:r><a:t>{b}</a:t></a:r></a:p><a:p/></p:txBody></p:sp></p:sld>"#);
         zip_of(&p, &[("ppt/slides/slide1.xml", &slide("Giriş", "ilk madde")), ("ppt/slides/slide2.xml", &slide("Sonuç", "son"))]);
-        let Doc::Markdown(md) = read(&p, Kind::Pptx, &|s| s.to_string()).unwrap() else { panic!() };
-        assert_eq!(md, "## 1. Giriş\n\n- ilk madde\n\n## 2. Sonuç\n\n- son\n\n");
+        let Doc::Slides(slides) = read(&p, Kind::Pptx, &|s| s.to_string()).unwrap() else { panic!() };
+        let got: Vec<(&str, &str)> = slides.iter().map(|s| (s.title.as_str(), s.body.as_str())).collect();
+        assert_eq!(got, [("Giriş", "- ilk madde\n"), ("Sonuç", "- son\n")]);
+
+        // OpenDocument: repeated cells and rows, a million empty rows at the end; a presentation's title frame
+        let p = tmp("a.ods");
+        zip_of(&p, &[("content.xml", r#"<o xmlns:table="t" xmlns:text="x" xmlns:office="o"><table:table table:name="Bir"><table:table-row><table:table-cell office:value-type="string"><text:p>Ad</text:p></table:table-cell><table:table-cell table:number-columns-repeated="2" office:value-type="float"><text:p>7</text:p></table:table-cell><table:table-cell table:number-columns-repeated="1000"/></table:table-row><table:table-row table:number-rows-repeated="2"><table:table-cell/></table:table-row><table:table-row><table:table-cell><text:p>son</text:p></table:table-cell></table:table-row><table:table-row table:number-rows-repeated="1048000"><table:table-cell/></table:table-row></table:table></o>"#)]);
+        let Doc::Sheets(sheets) = read(&p, Kind::Ods, &|s| s.to_string()).unwrap() else { panic!() };
+        assert_eq!((sheets[0].name.as_str(), sheets[0].rows.len(), sheets[0].cut), ("Bir", 4, false));
+        assert_eq!(sheets[0].rows[0].iter().map(|c| (c.text.as_str(), c.num)).collect::<Vec<_>>(), [("Ad", false), ("7", true), ("7", true)]);
+        assert_eq!(sheets[0].rows[3][0].text, "son");
+
+        let p = tmp("a.odp");
+        zip_of(&p, &[("content.xml", r#"<o xmlns:draw="d" xmlns:text="x" xmlns:presentation="p"><draw:page><draw:frame presentation:class="title"><draw:text-box><text:p>Başlık</text:p></draw:text-box></draw:frame><draw:frame><draw:text-box><text:list><text:list-item><text:p>madde</text:p></text:list-item></text:list><text:p>serbest</text:p></draw:text-box></draw:frame></draw:page></o>"#)]);
+        let Doc::Slides(slides) = read(&p, Kind::Odp, &|s| s.to_string()).unwrap() else { panic!() };
+        assert_eq!((slides[0].title.as_str(), slides[0].body.as_str()), ("Başlık", "- madde\n\nserbest\n\n"));
     }
 
     #[test]
