@@ -420,6 +420,9 @@ extension SettingsContent {
                 icon: "calculator",
                 control: .toggle(get: { AppSettings.autoFolderSizes }, set: { AppSettings.autoFolderSizes = $0 })),
             .card(
+                title: String(localized: "At the top of a drive too"), detail: String(localized: "Off, the folders at a drive's top (Macintosh HD, a USB disk) show “Calculate size”: together they are the whole disk."), icon: "hard-drive",
+                control: .toggle(get: { AppSettings.folderSizesAtDriveTop }, set: { AppSettings.folderSizesAtDriveTop = $0 })),
+            .card(
                 title: String(localized: "On network drives too"), detail: String(localized: "Off, folder sizes are calculated on this Mac's drives only, and network shares are left alone"), icon: "network",
                 control: .toggle(get: { AppSettings.folderSizesOnNetwork }, set: { AppSettings.folderSizesOnNetwork = $0 })),
             .card(

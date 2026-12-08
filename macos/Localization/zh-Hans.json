@@ -1,4 +1,6 @@
 {
+"At the top of a drive too": "驱动器顶层也计算",
+"Off, the folders at a drive's top (Macintosh HD, a USB disk) show “Calculate size”: together they are the whole disk.": "关闭时，驱动器顶层的文件夹（Macintosh HD、USB 磁盘）显示“计算大小”：它们合起来就是整个磁盘。",
 "Rename with a slow second click": "慢速再次点按以重命名",
 "A click on the name of the item already selected starts renaming it, as in Finder.": "点按已选中项目的名称即可开始重命名，与 Finder 相同。",
 "Torrents and magnet links are downloaded with HyperDownload": "种子和磁力链接使用 HyperDownload 下载",
