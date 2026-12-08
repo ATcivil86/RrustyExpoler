@@ -1636,6 +1636,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Arama sonuçları", "Search results"),
     ("Bu sürücünün etiketini değiştirmek yönetici izni ister", "Changing this drive's label needs administrator rights"),
     ("Konu", "Subject"),
+    ("Yorum", "Comment"),
     ("Yorumlar", "Comments"),
     ("Yazarlar", "Authors"),
     ("Dosyanın içine yazılır; birden çok etiket ya da yazar noktalı virgülle ayrılır.", "Written into the file; several tags or authors are separated by semicolons."),
