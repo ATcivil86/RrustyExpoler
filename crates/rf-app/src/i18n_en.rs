@@ -1140,7 +1140,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Pil seviyesini göster", "Show the battery level"),
     ("Pil düğmesi simgesinin altında yüzdeyi yazar; şarj olurken yeşil, pil azalınca turuncu, çok azalınca kırmızı olur. Yalnızca pili olan bilgisayarlarda görünür.", "The battery button shows the percentage under its symbol; it turns green while charging, orange when the battery runs low and red when it is nearly empty. Only on computers with a battery."),
     ("Varsayılan dosya yöneticisi olarak ayarla", "Set as default file manager"),
-    ("Klasörler ve Win+E rustyfiles ile açılır. Yalnızca bu kullanıcı için; istediğiniz an geri alınır.", "Folders and Win+E open with rustyfiles. Applies to this user only and can be reverted at any time."),
+    ("Klasörler, Win+E ve Dosya Gezgini'nin kendisi (aramadan ya da kısayolundan açılsa da) rustyfiles ile açılır. Yalnızca bu kullanıcı için; istediğiniz an geri alınır.", "Folders, Win+E and File Explorer itself (also when started from search or its shortcut) open in rustyfiles. Applies to this user only and can be reverted at any time."),
     ("Düzleştirme seçeneğini göster", "Show the flatten option"),
     ("Klasördeki tüm alt klasörlerin dosyalarını tek seviyeye taşır. Ctrl+Z ile geri alınır.", "Moves the files from all subfolders into a single level. Ctrl+Z undoes it."),
     ("Sürüm:", "Version:"),
