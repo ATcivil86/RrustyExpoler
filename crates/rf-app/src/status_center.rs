@@ -1228,7 +1228,7 @@ pub fn set_extras(cx: &mut App, id: u64, words: Option<String>, open_dest: Optio
     });
 }
 
-/// Gives operation `id` the names of the items it works on (its card's tooltip lists them when there are several).
+/// Gives operation `id` the names of the items it works on (its card's drop-down lists them when there are several).
 pub fn set_names(cx: &mut App, id: u64, paths: &[std::path::PathBuf]) {
     if paths.len() < 2 {
         return;
@@ -1243,10 +1243,12 @@ pub fn set_names(cx: &mut App, id: u64, paths: &[std::path::PathBuf]) {
 }
 
 /// The file names of an operation, listed under its card when the card is clicked (issue 296).
+/// Shows the first 200 names and "and N more" for the rest.
 fn render_names(names: &[String], p: &Palette) -> AnyElement {
+    const MAX_SHOWN: usize = 200;
     let mut list = v_flex().gap_0p5().pt_1().text_xs().text_color(p.text_secondary);
-    
-    for n in names {
+
+    for n in names.iter().take(MAX_SHOWN) {
         list = list.child(
             h_flex()
                 .w_full()
@@ -1263,6 +1265,15 @@ fn render_names(names: &[String], p: &Palette) -> AnyElement {
                         .text_ellipsis() // adds "..." for long names
                         .child(crate::rtl::display_text(n)),
                 ),
+        );
+    }
+    if names.len() > MAX_SHOWN {
+        let more = names.len() - MAX_SHOWN;
+        list = list.child(
+            div()
+                .pt_1()
+                .text_color(p.text_tertiary)
+                .child(t!("ve {n} öğe daha").replace("{n}", &more.to_string())),
         );
     }
 
