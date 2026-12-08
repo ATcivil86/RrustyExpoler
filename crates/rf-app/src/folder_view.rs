@@ -18,7 +18,7 @@ use gpui_kit::component::{Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rf_core::entry::Filter;
-use rf_core::{Entry, History, Location, SortDir, SortKey, SortSpec, format};
+use rf_core::{Entry, History, Location, SortDir, SortKey, SortSpec, SortThen, format};
 
 use crate::actions::*;
 use crate::icons::{self, Category};
@@ -619,25 +619,25 @@ struct View {
     rows: Vec<Row>,
     row_of_vi: Vec<usize>,
     /// What it was computed with (discarded if the user changed any of these meanwhile).
-    spec: (Filter, SortSpec, GroupBy),
+    spec: (Filter, SortSpec, GroupBy, SortThen),
     len: usize,
 }
 
-fn compute_view(entries: &[Entry], filter: &Filter, sort: SortSpec, group: GroupBy, extra: Extra) -> View {
-    compute_view_ranked(entries, filter, sort, group, extra, None)
+fn compute_view(entries: &[Entry], filter: &Filter, sort: SortSpec, then: SortThen, group: GroupBy, extra: Extra) -> View {
+    compute_view_ranked(entries, filter, sort, then, group, extra, None)
 }
 
 /// [`compute_view`] for the sort keys that sort by a rank made beforehand (tag, path: see
 /// `sort_ext`). Without the ranks the view is sorted by name and says so in its `spec` (it is
 /// then not taken for the view of the wanted sort).
-fn compute_view_ranked(entries: &[Entry], filter: &Filter, sort: SortSpec, group: GroupBy, extra: Extra, ranks: Option<&[u32]>) -> View {
+fn compute_view_ranked(entries: &[Entry], filter: &Filter, sort: SortSpec, then: SortThen, group: GroupBy, extra: Extra, ranks: Option<&[u32]>) -> View {
     let mut all: Vec<u32> = (0..entries.len() as u32).collect();
     let sort = if sort.key.needs_ranks() && ranks.is_none() { SortSpec { key: SortKey::Name, ..sort } } else { sort };
     match ranks {
         Some(r) => sort.sort_indices_ranked(entries, r, &mut all),
-        None => sort.sort_indices(entries, &mut all),
+        None => sort.sort_indices_then(&then, entries, &mut all),
     }
-    view_from_sorted(entries, Arc::new(all), filter, sort, group, extra)
+    view_from_sorted(entries, Arc::new(all), filter, sort, then, group, extra)
 }
 
 /// The group of an entry (by its index) for the keys the entry alone can't give: its tag, its
@@ -646,7 +646,7 @@ type Extra<'a> = Option<&'a dyn Fn(u32) -> (u32, String)>;
 
 /// [`compute_view`] from entries already in sort order: filtering only (typing in the filter
 /// box of a 100,000-file folder costs a pass over the names, not a sort per keystroke).
-fn view_from_sorted(entries: &[Entry], sorted: Arc<Vec<u32>>, filter: &Filter, sort: SortSpec, group: GroupBy, extra: Extra) -> View {
+fn view_from_sorted(entries: &[Entry], sorted: Arc<Vec<u32>>, filter: &Filter, sort: SortSpec, then: SortThen, group: GroupBy, extra: Extra) -> View {
     let mut v: Vec<u32> = sorted.iter().copied().filter(|&i| filter.accepts(&entries[i as usize])).collect();
     let mut rows = Vec::new();
     let mut row_of_vi = Vec::new();
@@ -687,7 +687,7 @@ fn view_from_sorted(entries: &[Entry], sorted: Arc<Vec<u32>>, filter: &Filter, s
             rows.push(Row::Item(vi));
         }
     }
-    View { visible: v, sorted, rows, row_of_vi, spec: (filter.clone(), sort, group), len: entries.len() }
+    View { visible: v, sorted, rows, row_of_vi, spec: (filter.clone(), sort, group, then), len: entries.len() }
 }
 
 enum Msg {
@@ -929,6 +929,10 @@ pub struct FolderView {
     /// Sync column; asked several times per frame).
     cloud_cache: std::cell::Cell<Option<(u64, bool)>>,
     pub sort: SortSpec,
+    /// The columns after `sort.key` in a sort by several (Shift+click on headers, Details). Empty
+    /// for the menu's sorts and a plain click. Whoever changes it drops `sorted_cache`: the cache
+    /// is keyed by `sort` alone.
+    pub sort_then: SortThen,
     pub group: GroupBy,
     /// Labels of the groups folded away (their header stays; a click on it toggles).
     collapsed: HashSet<String>,
@@ -1268,6 +1272,7 @@ impl FolderView {
                 dirs_first: prefs.folders_first,
                 files_first: !prefs.folders_first && prefs.files_first,
             },
+            sort_then: SortThen::NONE,
             group: GroupBy::None,
             collapsed: HashSet::new(),
             tag_snap: Default::default(),
@@ -2726,7 +2731,7 @@ impl FolderView {
                 })
                 .ok();
         } else {
-        let spec = (self.filter.clone(), self.sort, self.group);
+        let spec = (self.filter.clone(), self.sort, self.group, self.sort_then);
         std::thread::Builder::new()
             .name("rf-list".into())
             .spawn(move || {
@@ -2759,7 +2764,7 @@ impl FolderView {
                 // (a sort by tag or path is made from ranks the view makes after the listing: a by-name view
                 // made here would be thrown away)
                 if r.is_ok() && !cancel.load(Ordering::Relaxed) && !spec.1.key.needs_ranks() {
-                    let _ = tx.unbounded_send(Msg::View(compute_view(&all, &spec.0, spec.1, spec.2, None)));
+                    let _ = tx.unbounded_send(Msg::View(compute_view(&all, &spec.0, spec.1, spec.3, spec.2, None)));
                 }
                 let _ = tx.unbounded_send(Msg::Done(r.map_err(|e| e.to_string())));
             })
@@ -3058,7 +3063,7 @@ impl FolderView {
             Some((sort, generation, s)) if *sort == self.sort && *generation == self.entries_gen && s.len() == old_n && !sort.key.needs_ranks() => {
                 let mut v: Vec<u32> = s.iter().filter_map(|&i| Some(remap[i as usize]).filter(|&j| j != u32::MAX)).collect();
                 for j in kept..fresh.len() {
-                    let pos = v.partition_point(|&x| self.sort.compare(&fresh[x as usize], &fresh[j]) == std::cmp::Ordering::Less);
+                    let pos = v.partition_point(|&x| self.sort.compare_then(&self.sort_then, &fresh[x as usize], &fresh[j]) == std::cmp::Ordering::Less);
                     v.insert(pos, j as u32);
                 }
                 Some(v)
@@ -3167,12 +3172,12 @@ impl FolderView {
             match &self.sorted_cache {
                 // the same entries in the same order: only the filter or grouping changed
                 Some((sort, generation, sorted)) if *sort == self.sort && *generation == self.entries_gen && sorted.len() == self.entries.len() => {
-                    view_from_sorted(&self.entries, sorted.clone(), &self.filter, self.sort, self.group, extra)
+                    view_from_sorted(&self.entries, sorted.clone(), &self.filter, self.sort, self.sort_then, self.group, extra)
                 }
                 _ => {
                     // (ranks for a sort by tag or path; None for every other key)
                     let ranks = self.sortx_ranks();
-                    compute_view_ranked(&self.entries, &self.filter, self.sort, self.group, extra, ranks.as_deref().map(|r| r.as_slice()))
+                    compute_view_ranked(&self.entries, &self.filter, self.sort, self.sort_then, self.group, extra, ranks.as_deref().map(|r| r.as_slice()))
                 }
             }
         };
@@ -3284,7 +3289,7 @@ impl FolderView {
     fn try_install_view(&mut self, view: Option<View>) -> bool {
         match view {
             // (a grouping that needs the tag store or the parents was not computed off this thread)
-            Some(v) if v.len == self.entries.len() && v.spec == (self.filter.clone(), self.sort, self.group) && !self.group.needs_extra() => {
+            Some(v) if v.len == self.entries.len() && v.spec == (self.filter.clone(), self.sort, self.group, self.sort_then) && !self.group.needs_extra() => {
                 self.install_view(v);
                 true
             }
@@ -3362,6 +3367,7 @@ impl FolderView {
             row_size: self.row_size,
             grid_size: self.grid_size,
             group: self.group.index(),
+            then: self.sort_then,
         }
     }
 
@@ -3539,6 +3545,9 @@ impl FolderView {
             _ => GridStyle::Tiles,
         };
         self.sort = SortSpec { key: l.sort, dir: if l.desc { SortDir::Desc } else { SortDir::Asc }, dirs_first: l.dirs_first, files_first: l.files_first };
+        // (a sort by tag or path has no further keys: its order is made from ranks)
+        self.sort_then = if l.sort.needs_ranks() { SortThen::NONE } else { l.then };
+        self.sorted_cache = None;
         self.row_size = l.row_size.min(ROW_SIZES.len() as u8 - 1);
         self.grid_size = l.grid_size.min(GRID_SIZES.len() as u8 - 1);
         self.group = GroupBy::from_index(l.group);
@@ -3578,6 +3587,7 @@ fn folder_layout_for(p: &Path, s: &crate::settings::Settings, cx: &mut App) -> (
                         row_size: s.default_row_size.min(ROW_SIZES.len() as u8 - 1),
                         grid_size: s.default_grid_size.min(GRID_SIZES.len() as u8 - 1),
                         group: if grid { crate::settings_view::group_ix(&s.default_group) as u8 } else { 3 },
+                        then: SortThen::NONE,
                     },
                     false,
                 )
@@ -3598,6 +3608,7 @@ fn folder_layout_for(p: &Path, s: &crate::settings::Settings, cx: &mut App) -> (
                     row_size: s.default_row_size.min(ROW_SIZES.len() as u8 - 1),
                     grid_size: s.default_grid_size.min(GRID_SIZES.len() as u8 - 1),
                     group: crate::settings_view::group_ix(&s.default_group) as u8,
+                    then: SortThen::NONE,
                 },
                 s.default_view == crate::settings::DefaultView::Adaptive,
             ),
@@ -3747,6 +3758,8 @@ impl FolderView {
         }
         self.props_drop_sort();
         self.sort = spec;
+        // the menu's "Sort by" sets one key
+        self.drop_sort_then();
         self.measure_all_for_size_sort(cx);
         // (a sort by tag or path keeps the list as it is until its ranks are made: sorted by name now
         // and by the ranks a moment later would be two sorts and a flicker)
@@ -3766,15 +3779,41 @@ impl FolderView {
         self.set_sort_spec(spec, cx);
     }
 
+    /// Drops the keys after the first one (the sort goes back to one column). The sorted order cached
+    /// for the old chain goes with it.
+    fn drop_sort_then(&mut self) {
+        if !self.sort_then.is_empty() {
+            self.sort_then = SortThen::NONE;
+            self.sorted_cache = None;
+        }
+    }
+
+    /// A plain click on a column header: that column alone (the second click on it flips it).
     pub fn set_sort(&mut self, key: SortKey, cx: &mut Context<Self>) {
         // from a sort by a property column, a fixed column starts as a new sort (not a flip of the one under it)
         self.sort = if self.props.sort_active() { self.props_fixed_sort(key) } else { self.sort.toggled(key) };
+        self.drop_sort_then();
         self.props_drop_sort();
         self.measure_all_for_size_sort(cx);
         self.sortx_ensure(cx);
         if !self.sortx_must_wait() {
             self.rebuild_visible();
         }
+        self.remember_layout(cx);
+        cx.notify();
+    }
+
+    /// Shift+click on a column header: sorts by several columns. A column not sorting yet becomes the next key, one that sorts
+    /// flips its direction (see `SortSpec::shift_toggled`). From a sort by a property column, by tag or by path there is no key to
+    /// add to, so it is a plain click.
+    pub fn set_sort_added(&mut self, key: SortKey, cx: &mut Context<Self>) {
+        if self.props.sort_active() || self.sort.key.needs_ranks() || key.needs_ranks() {
+            return self.set_sort(key, cx);
+        }
+        (self.sort, self.sort_then) = self.sort.shift_toggled(self.sort_then, key);
+        self.sorted_cache = None;
+        self.measure_all_for_size_sort(cx);
+        self.rebuild_visible();
         self.remember_layout(cx);
         cx.notify();
     }
@@ -6763,8 +6802,8 @@ impl FolderView {
                 .relative()
         };
         let col = |id: &'static str, label: &'static str, key: SortKey, w: Option<Pixels>, right: bool, cx: &mut Context<Self>| {
-            let active = self.sort.key == key && !self.props.sort_active();
-            let arrow = if self.sort.dir == SortDir::Asc { L::ChevronUp } else { L::ChevronDown };
+            let place = self.header_sort_place(key);
+            let active = place.is_some();
             let mut d = h_flex()
                 .id(id)
                 .h_full()
@@ -6778,8 +6817,11 @@ impl FolderView {
                 .when(right, |d| d.justify_end())
                 .overflow_hidden()
                 .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(label))
-                .when(active, |d| d.child(Icon::new(arrow).size(px(12.)).flex_shrink_0().text_color(p.text_secondary)))
-                .on_click(cx.listener(move |this, _, _, cx| this.set_sort(key, cx)));
+                .when_some(place, |d, place| d.child(self.sort_mark(place, p)))
+                // (Shift: one more column in the sort, or flips the direction of one that is)
+                .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                    if ev.modifiers().shift { this.set_sort_added(key, cx) } else { this.set_sort(key, cx) }
+                }));
             d = match w {
                 Some(w) => d.w(w).flex_shrink_0(),
                 None => d.flex_1().min_w(px(120.)),
@@ -8467,7 +8509,7 @@ mod tile_tests {
             Entry::new("ekim.txt", EntryKind::File, 1, at(2026, 10, 2), 0, 0),
         ];
         let headers = |g: GroupBy, extra: super::Extra| -> Vec<(String, usize)> {
-            compute_view(&entries, &Filter::default(), SortSpec::default(), g, extra)
+            compute_view(&entries, &Filter::default(), SortSpec::default(), rf_core::SortThen::NONE, g, extra)
                 .rows
                 .iter()
                 .filter_map(|r| match r {
@@ -8506,12 +8548,12 @@ mod tile_tests {
             .collect();
         for key in [SortKey::Name, SortKey::Size, SortKey::Modified] {
             let sort = SortSpec { key, ..Default::default() };
-            let base = compute_view(&entries, &Filter::default(), sort, GroupBy::None, None);
+            let base = compute_view(&entries, &Filter::default(), sort, rf_core::SortThen::NONE, GroupBy::None, None);
             for q in ["", "rapor", "R", "ı", "zzz"] {
                 for dot_hidden in [false, true] {
                     let f = Filter { query: q.into(), dot_hidden, ..Default::default() };
-                    let full = compute_view(&entries, &f, sort, GroupBy::None, None);
-                    let fast = view_from_sorted(&entries, base.sorted.clone(), &f, sort, GroupBy::None, None);
+                    let full = compute_view(&entries, &f, sort, rf_core::SortThen::NONE, GroupBy::None, None);
+                    let fast = view_from_sorted(&entries, base.sorted.clone(), &f, sort, rf_core::SortThen::NONE, GroupBy::None, None);
                     assert_eq!(full.visible, fast.visible, "{key:?} {q:?}");
                 }
             }
