@@ -68,4 +68,4 @@ People share their themes in the theme-sharing channel of the [rustyfiles Discor
 Each theme goes in its own folder under `themes\` and pick it in Settings › Appearance › Theme folder.
 
 - [Catppuccin](https://discord.com/channels/1568794266015244319/1579612608552636537/1579626855357612043)
-  (unofficial) by chip: every flavour and accent, 42 themes in one zip.
+  (unofficial) by chip: every flavour and accent, 56 themes in one zip (the dark flavours come with their light variant: pick the light theme in Settings › Appearance).
