@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::UI::Shell::{
-    FILEOPERATION_FLAGS, FOF_ALLOWUNDO, FOF_NOCONFIRMMKDIR, FOF_NOERRORUI, FOF_RENAMEONCOLLISION, FOFX_ADDUNDORECORD,
-    FOFX_RECYCLEONDELETE, FileOperation, IFileOperation, IShellItem, SHCreateItemFromParsingName,
+    FILEOPERATION_FLAGS, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOCONFIRMMKDIR, FOF_NOERRORUI, FOF_RENAMEONCOLLISION, FOFX_ADDUNDORECORD,
+    FOFX_RECYCLEONDELETE, FOFX_SHOWELEVATIONPROMPT, FileOperation, IFileOperation, IShellItem, SHCreateItemFromParsingName,
 };
 use windows::core::PCWSTR;
 
@@ -140,7 +140,7 @@ fn transfer_through_engine(kind: Transfer, sources: &[PathBuf], dest_dir: &Path,
     };
     // (a copy leaves its sources where they are, so what is left to do cannot be told from them: copies as before)
     match kind {
-        Transfer::Move if tracker.in_use.is_some() => quietly(sources.to_vec(), Held::Move, tracker, run),
+        Transfer::Move if tracker.in_use.is_some() => quietly(sources.to_vec(), Held::Move, 0, tracker, run),
         _ => run(sources, 0, tracker),
     }
 }
@@ -149,9 +149,11 @@ fn transfer_through_engine(kind: Transfer, sources: &[PathBuf], dest_dir: &Path,
 /// asked (`Tracker::in_use`, its own "in use" window, which may close those programs) and the items still there are tried again;
 /// when other items failed (one that needs administrator rights), the ones still there go once more through the engine with its own
 /// windows, as before. What is "left" is told by what still exists of the items asked for: a deleted or moved item is gone from there.
+/// `retry_extra`: flags for that last pass (a delete's question was already answered in the first one).
 fn quietly(
     mut items: Vec<PathBuf>,
     held: Held,
+    retry_extra: u32,
     tracker: Arc<Tracker>,
     run: impl Fn(&[PathBuf], u32, Arc<Tracker>) -> anyhow::Result<bool>,
 ) -> anyhow::Result<bool> {
@@ -182,7 +184,7 @@ fn quietly(
                 return Err(HeldSkipped { held, left }.into());
             }
         }
-        return run(&left, 0, tracker);
+        return run(&left, retry_extra, tracker);
     }
 }
 
@@ -217,7 +219,11 @@ fn delete_through_engine(paths: &[PathBuf], permanent: bool, flags: u32, tracker
             perform_tracked(&op, tracker, life)
         })
     };
-    if tracker.in_use.is_some() { quietly(paths.to_vec(), Held::Delete, tracker, run) } else { run(paths, 0, tracker) }
+    // The pass with the engine's own windows, for what needs administrator rights, asks no second "Are you sure?": the first pass
+    // asked it already (issue 1498: a permanent delete in C:\ asked it twice before Windows' admin window and UAC). The elevation
+    // prompt stays (FOFX_SHOWELEVATIONPROMPT), only the confirmation is answered.
+    let retry = FOF_NOCONFIRMATION.0 as u32 | FOFX_SHOWELEVATIONPROMPT.0;
+    if tracker.in_use.is_some() { quietly(paths.to_vec(), Held::Delete, retry, tracker, run) } else { run(paths, 0, tracker) }
 }
 
 pub fn rename(path: &Path, new_name: &str) -> anyhow::Result<bool> {
