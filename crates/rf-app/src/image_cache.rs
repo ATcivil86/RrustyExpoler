@@ -472,7 +472,10 @@ impl ImageCache {
         if let Some(f) = crate::themes::icon_file(e.is_dir(), &e.ext, shell_own_picture(e)) {
             return self.theme_icon(f, size, cx);
         }
-        let unique = shell_own_picture(e);
+        // an SFTP item: its type's icon, from a local stand-in (its address is a web one to the shell: a globe, which went into the
+        // picture every plain folder and every file of its type shares, issue 1379)
+        let remote = rf_win::sftp::is_sftp(dir);
+        let unique = shell_own_picture(e) && !remote;
         let key = if unique && e.is_dir() {
             // (with the folder's time and attributes: an icon chosen later changes one of them, and the old picture is not kept)
             let generation = FOLDER_ICON_GEN.load(std::sync::atomic::Ordering::Relaxed);
@@ -487,7 +490,7 @@ impl ImageCache {
         } else {
             key_of(&[&"ext", &&*e.ext, &size])
         };
-        let path = dir.join(&*e.name);
+        let path = if remote { rf_win::thumbs::stand_in(e.is_dir(), &e.ext) } else { dir.join(&*e.name) };
         // Per-file icons (exe/lnk/…) are unbounded in number: keep them in the LRU too.
         let r = self.lookup(key, || Request::new(key, path, size, Kind::Icon), unique);
         self.evict_over_budget();
@@ -795,7 +798,7 @@ impl ImageCache {
         // draws: issue 307): its own picture when it has one. Until that is known, and when it has none, a tile shows what it would
         // for any other file (the theme's, the pack's or the type's icon, below); the pane, which asks urgently, shows its own.
         // (not on an FTP server: every file would be downloaded to look for a picture in it)
-        if crate::icons::may_have_thumbnail(e) && !rf_win::ftp::is_ftp(dir) {
+        if crate::icons::may_have_thumbnail(e) && !rf_win::ftp::is_remote(dir) {
             let key = file_picture_key(urgent, dir, &e.name, &e.modified_ms, key_size);
             let path = dir.join(&*e.name);
             let own = self.lookup(
@@ -832,7 +835,7 @@ impl ImageCache {
         let folder_preview = e.is_dir()
             && size >= FOLDER_PREVIEW_MIN
             && !own
-            && !rf_win::ftp::is_ftp(dir)
+            && !rf_win::ftp::is_remote(dir)
             && !crate::nav_touch::may_hold_archive(dir);
         let wants_thumb = crate::icons::has_sure_thumbnail(e) || folder_preview;
         let per_file = wants_thumb || own;
