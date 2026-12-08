@@ -349,7 +349,6 @@ async fn list_on(sftp: &SftpSession, path: &str) -> std::io::Result<Vec<Entry>> 
     Ok(out)
 }
 
-/// An entry as the folder view shows it; names starting with a dot are hidden, as Unix keeps them.
 /// Whether a server's name can stand for one item of the folder. The app makes an item's location by joining its name to the
 /// folder's, and on Windows a name holding `\`, `/` or a drive (`C:\Windows`) would not stay under the `sftp://` folder: it could
 /// make a local path the read-only guards let through. A server may send any bytes, so such names are left out of the listing.
@@ -357,6 +356,7 @@ fn safe_name(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':'))
 }
 
+/// An entry as the folder view shows it; names starting with a dot are hidden, as Unix keeps them.
 fn entry(name: &str, dir: bool, size: u64, mtime: Option<u32>) -> Entry {
     const HIDDEN: u32 = 0x2;
     const DIRECTORY: u32 = 0x10;
