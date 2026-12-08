@@ -1,6 +1,23 @@
 //! English translations: (Turkish source string, English). Generated table; keep keys unique.
 
 pub const EN: &[(&str, &str)] = &[
+    ("Saved views", "Saved views"),
+    ("Loading saved views…", "Loading saved views…"),
+    ("Could not load saved views", "Could not load saved views"),
+    ("Could not save named views", "Could not save named views"),
+    ("Save current view…", "Save current view…"),
+    ("Save current view", "Save current view"),
+    ("View name", "View name"),
+    ("Delete saved view", "Delete saved view"),
+    ("A view with this name exists. Press Save again to replace it.", "A view with this name exists. Press Save again to replace it."),
+    ("Using a saved view turns off the shared layout setting.", "Using a saved view turns off the shared layout setting."),
+    ("Apply saved view", "Apply saved view"),
+    ("This folder", "This folder"),
+    ("This folder and subfolders", "This folder and subfolders"),
+    ("Could not apply saved view", "Could not apply saved view"),
+    ("Open a folder and try again.", "Open a folder and try again."),
+    ("Shared layouts were enabled. Please try again.", "Shared layouts were enabled. Please try again."),
+    ("Property sorting and grouping are available only in local folders.", "Property sorting and grouping are available only in local folders."),
     ("Aranacak metin", "Text to find"),
     ("Yerine yazılacak", "Replace with"),
     ("Tatil_{n:03}", "Holiday_{n:03}"),

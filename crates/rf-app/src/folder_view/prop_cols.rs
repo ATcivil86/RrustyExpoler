@@ -232,6 +232,14 @@ impl PropState {
     pub(super) fn sort_active(&self) -> bool {
         self.sort.is_some()
     }
+
+    pub(super) fn stored_sort(&self) -> Option<(String, SortDir)> {
+        self.sort.as_ref().map(|s| (s.name.to_string(), s.dir))
+    }
+
+    pub(super) fn stored_group(&self) -> Option<String> {
+        self.group.as_ref().map(|g| g.name.to_string())
+    }
 }
 
 // ------------------------------------------------------------------ the columns
@@ -758,6 +766,7 @@ impl FolderView {
                     // the order goes where the view keeps its sort, so every later filter or grouping uses it
                     self.sorted_cache = Some((self.sort, self.entries_gen, order));
                     self.rebuild_visible();
+                    self.remember_layout(cx);
                 }
             }
             JobOutcome::Grouped(keys) => {
@@ -773,6 +782,7 @@ impl FolderView {
                         self.collapsed.clear();
                     }
                     self.rebuild_visible();
+                    self.remember_layout(cx);
                 }
             }
         }
@@ -1172,7 +1182,7 @@ fn follows_property_sort(spec: SortSpec, current: SortSpec) -> bool {
 }
 
 /// The open folder is one whose files the property system can read without a network round trip.
-pub(super) fn plain_local_path(p: &Path) -> bool {
+pub(crate) fn plain_local_path(p: &Path) -> bool {
     !crate::archive_view::is_browsable_path(p) && !rf_win::ftp::is_ftp(p) && !rf_win::localized::is_network(p)
 }
 
@@ -1379,8 +1389,8 @@ mod tests {
     }
 
     #[test]
-    fn a_grouping_by_a_property_is_not_stored_with_a_folders_layout() {
-        assert_eq!(GroupBy::Property.index(), 0, "it is remembered as no grouping");
+    fn a_property_group_keeps_the_legacy_group_index() {
+        assert_eq!(GroupBy::Property.index(), 0, "older readers see no grouping");
         assert!(GroupBy::ALL.iter().all(|(g, _)| *g != GroupBy::Property));
         assert!(GroupBy::Property.needs_extra());
     }

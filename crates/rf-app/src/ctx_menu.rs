@@ -1004,6 +1004,7 @@ pub enum BarMenu {
     More,
     /// Layout + view toggles; the flags are workspace state shown as check marks.
     View { dual: bool, shelf: bool },
+    NamedViews,
     /// The optional Compress button: the "Sıkıştır" submenu for the selection (discussion 677).
     Compress,
     /// The optional Extract button: the "Çıkar" submenu for the selected archives (discussion 677).
@@ -1168,6 +1169,7 @@ impl FolderView {
                 v.push(Item::action(t!("Raf"), icon(L::Inbox), |w, cx| w.dispatch_action(Box::new(crate::actions::ToggleShelf), cx)).checked(shelf));
                 v
             }
+            BarMenu::NamedViews => crate::named_views::menu(me, matches!(self.location(), Location::Path(_)), cx),
         };
         if context_style {
             let menu = Menu { quick: Vec::new(), items };
