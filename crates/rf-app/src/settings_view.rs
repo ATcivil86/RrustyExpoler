@@ -5409,9 +5409,18 @@ fn update_card(p: &Palette, s: &Settings) -> AnyElement {
     };
     let control = match state {
         State::NotInstalled => button("upd-web", p, t!("Sürümler sayfası"), |_, _| open_url(RELEASES_URL)),
-        State::Ready(_) => button("upd-restart", p, t!("Yeniden başlat ve güncelle"), |_, _| {
-            std::thread::spawn(crate::installer::restart_to_update);
-        }),
+        // Looking again stays possible here too: a release that came out after the download is taken instead, so the one restart
+        // lands on the newest version (the user, 2026-12-08: "there is no button to check again once a new version was found")
+        State::Ready(_) => h_flex()
+            .gap_2()
+            .child(button("upd-again", p, t!("Yeniden denetle"), |window, cx| {
+                check_updates_now(cx);
+                window.refresh();
+            }))
+            .child(button("upd-restart", p, t!("Yeniden başlat ve güncelle"), |_, _| {
+                std::thread::spawn(crate::installer::restart_to_update);
+            }))
+            .into_any_element(),
         // (found while "Download updates automatically" is off: downloaded only when asked). Looking again stays possible: a newer
         // release may have come out since (discussion 675: the card kept offering 1.0.5 while 1.0.6 was out)
         State::Available(_) => h_flex()
