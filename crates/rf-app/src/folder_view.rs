@@ -6499,7 +6499,9 @@ impl FolderView {
                         if crate::nav_touch::may_hold_archive(&p) && !p.exists() && crate::archive_view::split(&p).is_some() {
                             // extracted together, one Status Center entry
                             in_archive.push(p);
-                        } else if rf_win::ftp::is_ftp(&p) {
+                        } else if rf_win::ftp::is_remote(&p) {
+                            // (an SFTP item is refused there with the read-only notice; given to the shell, its address would open
+                            // whatever program claims sftp:// links)
                             open_in_background(p, cx);
                         } else {
                             plain.push(p);

@@ -210,8 +210,13 @@ impl client::Handler for Client {
     async fn check_server_key(&mut self, key: &russh::keys::PublicKeyOrCertificate) -> Result<bool, Self::Error> {
         let key = key.public_key();
         let check = match known_hosts() {
-            Ok(path) => match russh::keys::known_hosts::check_known_hosts_path(&self.host, self.port, &key, path) {
+            Ok(path) => match russh::keys::known_hosts::check_known_hosts_path(&self.host, self.port, &key, &path) {
                 Ok(true) => KeyCheck::Known,
+                // a key of another type than the one on record: russh calls that no match, but the host is known, and someone
+                // in the way would offer just that; it is refused like a changed key, not asked about
+                Ok(false) if russh::keys::known_hosts::known_host_keys_path(&self.host, self.port, &path).is_ok_and(|k| !k.is_empty()) => {
+                    KeyCheck::Changed
+                }
                 Ok(false) => KeyCheck::Unknown(key),
                 Err(russh::keys::Error::KeyChanged { .. }) => KeyCheck::Changed,
                 Err(e) => KeyCheck::Unreadable(e.to_string()),
