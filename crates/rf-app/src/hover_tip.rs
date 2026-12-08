@@ -2,7 +2,9 @@
 //! Shown above Windows preview handler windows (`rf_win::preview_host`). A short leave-grace timer keeps the card across
 //! the gap between two rows or tiles; the next item hides it at once and waits its own dwell (issue 293).
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
@@ -423,7 +425,6 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
     else {
         return;
     };
-    let was_shown = h.shown;
     if data.owner_hwnd == 0 || rf_win::dock::foreground_root() != data.owner_hwnd {
         dismiss(cx);
         return;
@@ -438,7 +439,7 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
         None => Vec::new(),
     };
     let size_logical = estimate_card_size(data.entry.shown(), &rows, data.git.is_some());
-    let rect = place_tip(cursor, size_logical, data.scale, data.work);
+    let (scale, work) = (data.scale, data.work);
     let generation = {
         let host = host_g(cx);
         host.generation += 1;
@@ -448,12 +449,11 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
     };
     let owner_hwnd = data.owner_hwnd;
     let dark = data.dark;
-    let _ = handle.update(cx, |v, _, cx| v.set_data(data, cx));
+    let _ = handle.update(cx, |v, _, cx| v.set_data(data, size_logical.0, generation, cx));
     cx.spawn(async move |cx| {
-        if !was_shown {
-            let _ = handle.update(cx, |_, window, _| window.refresh());
-            cx.background_executor().timer(Duration::from_millis(17)).await;
-        }
+        // Wait for a frame every time so the new item is laid out before the window is moved and resized.
+        let _ = handle.update(cx, |_, window, _| window.refresh());
+        cx.background_executor().timer(Duration::from_millis(17)).await;
         if cx.update(|cx| {
             cx.try_global::<HoverTipHost>().is_none_or(|h| h.generation != generation)
                 || crate::fluent_menu::is_open(cx)
@@ -461,8 +461,35 @@ fn show_now(key: ItemTipKey, is_swap: bool, cx: &mut App) {
         }) {
             return;
         }
+        // Measured, not estimated: wrapped values (a long Location path) made the estimated window too short and cut
+        // the last row (Git).
+        let measured = handle.update(cx, |v, _, _| v.measured(generation)).ok().flatten();
+        let h = measured.map_or(size_logical.1, window_height_for);
+        let rect = place_tip(cursor, (size_logical.0, h), scale, work);
         rf_win::window::set_dark_mode(hwnd, dark);
-        geo::show_at(hwnd, rect);
+        // A hidden window is not drawn, so a card shown from hidden has no measurement yet. It is cloaked until it has
+        // drawn and measured, so the card appears at its measured height instead of visibly growing from the estimate.
+        if measured.is_none() {
+            rf_win::window::set_cloaked(hwnd, true);
+            geo::show_at(hwnd, rect);
+            let _ = handle.update(cx, |_, window, _| window.refresh());
+            cx.background_executor().timer(Duration::from_millis(34)).await;
+            let after = handle.update(cx, |v, _, _| v.measured(generation)).ok().flatten();
+            let (same_generation, current) = cx.update(|cx| {
+                cx.try_global::<HoverTipHost>().map_or((false, false), |h| (h.generation == generation, h.generation == generation && h.shown))
+            });
+            if let Some(m) = after.filter(|_| current).map(window_height_for).filter(|m| (m - h).abs() >= 1.0) {
+                geo::show_at(hwnd, place_tip(cursor, (size_logical.0, m), scale, work));
+            }
+            // A newer show owns the window and uncloaks it itself; a dismissed tip is hidden anyway.
+            if same_generation {
+                rf_win::window::set_cloaked(hwnd, false);
+            }
+        } else {
+            // Safety net: an interrupted earlier show must not leave the window cloaked.
+            rf_win::window::set_cloaked(hwnd, false);
+            geo::show_at(hwnd, rect);
+        }
         cx.update(|cx| start_looking(generation, owner_hwnd, cx));
     })
     .detach();
@@ -516,18 +543,34 @@ fn look_once(generation: u64, owner_hwnd: isize, cx: &mut App) -> bool {
     true
 }
 
+/// Window logical height for a measured card content height: plus 2 * 8 vertical padding and 2 * 1 border, rounded up.
+fn window_height_for(content_h: f32) -> f32 {
+    (content_h + 18.0).ceil()
+}
+
 pub struct HoverTipView {
     data: Option<ItemTipData>,
+    tip_w: f32,
+    generation: u64,
+    probe: Rc<Cell<Option<(u64, f32)>>>,
 }
 
 impl HoverTipView {
     fn new() -> Self {
-        Self { data: None }
+        Self { data: None, tip_w: 220.0, generation: 0, probe: Rc::new(Cell::new(None)) }
     }
 
-    fn set_data(&mut self, data: ItemTipData, cx: &mut Context<Self>) {
+    fn set_data(&mut self, data: ItemTipData, tip_w: f32, generation: u64, cx: &mut Context<Self>) {
         self.data = Some(data);
+        self.tip_w = tip_w;
+        self.generation = generation;
+        self.probe.set(None);
         cx.notify();
+    }
+
+    /// The content height measured for `generation`, if the card was laid out for that item already.
+    fn measured(&self, generation: u64) -> Option<f32> {
+        self.probe.get().filter(|(g, _)| *g == generation).map(|(_, h)| h)
     }
 
     fn on_hidden(&mut self, cx: &mut Context<Self>) {
@@ -543,15 +586,38 @@ impl Render for HoverTipView {
         };
         let p = Palette::for_window(window);
         let card = crate::folder_view::item_tip_card(&d.entry, d.path.as_ref(), d.folder_size.clone(), &d.media, d.git, &p);
+        let probe = self.probe.clone();
+        let generation = self.generation;
+        // The fixed width (window width minus padding and border) makes the measured height the one the final window gets,
+        // even while the window still has the previous item's size; the column keeps the height from being shrunk to it.
         div()
             .size_full()
+            .flex()
+            .flex_col()
+            .items_start()
             .rounded(theme::RADIUS)
             .bg(p.card_bg)
             .border_1()
             .border_color(p.border)
             .px(px(10.))
             .py(px(8.))
-            .child(card)
+            .child(
+                div()
+                    .relative()
+                    .w(px(self.tip_w - 22.))
+                    .flex_shrink_0()
+                    .child(
+                        canvas(
+                            move |b, _, _| probe.set(Some((generation, f32::from(b.size.height)))),
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
+                    .child(card),
+            )
             .into_any_element()
     }
 }
@@ -559,6 +625,12 @@ impl Render for HoverTipView {
 #[cfg(test)]
 mod tests {
     use super::{DWELL_MS as D, HoverTipMachine, Rect, TipInput, TipOutput, place_tip};
+
+    #[test]
+    fn window_height_adds_padding_and_border_and_rounds_up() {
+        assert_eq!(super::window_height_for(100.0), 118.0);
+        assert_eq!(super::window_height_for(100.2), 119.0);
+    }
 
     #[test]
     fn dwell_opens_after_the_dwell_and_not_before() {
