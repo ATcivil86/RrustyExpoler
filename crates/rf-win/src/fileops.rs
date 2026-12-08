@@ -331,6 +331,21 @@ fn new_item_by_shell(p: &Path, folder: bool) -> anyhow::Result<()> {
     })
 }
 
+/// A new folder named `name` in a shell folder that has no file-system path, such as a phone connected over MTP (issue 1615: "Cannot
+/// create a new folder on a connected phone"). The shell's engine makes it, talking to the device as Explorer does; `item` finds the
+/// phone's folder by walking down to it when the shell does not take its name back (issue 221).
+pub fn new_folder_in_shell(parsing: &str, name: &str) -> anyhow::Result<bool> {
+    use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY;
+    needs_shell(Op::Copy)?;
+    let dir = PathBuf::from(parsing);
+    let name = wide(std::ffi::OsStr::new(name));
+    engine(Op::Copy, move |life| {
+        let op = new_op(FOF_NOCONFIRMMKDIR.0 as u32)?;
+        unsafe { op.NewItem(&item(&dir)?, FILE_ATTRIBUTE_DIRECTORY.0, PCWSTR(name.as_ptr()), PCWSTR::null(), None)? };
+        perform_tracked(&op, quiet_tracker(), life)
+    })
+}
+
 pub fn unique_name(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     let first = dir.join(format!("{stem}{ext}"));
     if !first.exists() {

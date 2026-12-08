@@ -806,7 +806,55 @@ impl FolderView {
         );
     }
 
-    pub fn create_new(&mut self, folder: bool, cx: &mut Context<Self>) {
+    pub fn create_new(&mut self, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // A phone (an MTP device): a folder can be made there by the shell's engine (issue 1615), named first, since items on a
+        // device cannot be renamed here yet. A text file still cannot be made there.
+        if let rf_core::Location::Shell { parsing, .. } = self.location().clone() {
+            if folder {
+                self.ask_device_folder(parsing, window, cx);
+            } else {
+                self.shell_read_only(cx);
+            }
+            return;
+        }
+        self.create_new_here(folder, cx);
+    }
+
+    /// "New folder" on a device: its name is asked, then the shell's engine makes it and the list is read again.
+    fn ask_device_folder(&mut self, parsing: String, window: &mut Window, cx: &mut Context<Self>) {
+        let taken: Vec<String> = self.entries.iter().map(|e| e.name.to_lowercase()).collect();
+        let me = cx.entity().downgrade();
+        crate::prompt::show(
+            t!("Yeni klasör"),
+            None,
+            Some((t!("Yeni klasör").to_string(), String::new())),
+            vec![
+                crate::prompt::Button::new(t!("Oluştur"), crate::prompt::Kind::Primary, move |typed, _, cx| {
+                    let name = typed.unwrap_or_default().trim().to_string();
+                    rf_core::rename::validate(&name).map_err(|e| e.to_string())?;
+                    if taken.contains(&name.to_lowercase()) {
+                        return Err(t!("Bu adda bir öğe zaten var. Başka bir ad deneyin.").to_string());
+                    }
+                    let (parsing, made, me) = (parsing.clone(), name.clone(), me.clone());
+                    crate::status_center::start_with(
+                        cx,
+                        t!("Yeni klasör").to_string(),
+                        move |_| fileops::new_folder_in_shell(&parsing, &made),
+                        Some(Box::new(move |_, cx| {
+                            let _ = me.update(cx, |v, cx| v.refresh(cx));
+                        })),
+                    );
+                    Ok(())
+                }),
+                crate::prompt::Button::cancel(),
+            ],
+            window,
+            cx,
+        );
+    }
+
+    /// New folder or text file in a folder of the file system (or an archive, or an FTP server), then its rename box.
+    pub fn create_new_here(&mut self, folder: bool, cx: &mut Context<Self>) {
         if self.shell_read_only(cx) {
             return;
         }
@@ -1279,8 +1327,8 @@ impl FolderView {
                     cx.notify();
                 }
                 MenuOutcome::OpenLocation(target) => v.show_location(&target, cx),
-                MenuOutcome::Custom(MENU_NEW_FOLDER) => v.create_new(true, cx),
-                MenuOutcome::Custom(MENU_NEW_TEXT) => v.create_new(false, cx),
+                MenuOutcome::Custom(MENU_NEW_FOLDER) => v.create_new_here(true, cx),
+                MenuOutcome::Custom(MENU_NEW_TEXT) => v.create_new_here(false, cx),
                 MenuOutcome::Custom(MENU_COPY_PATH) => v.copy_path(cx),
                 MenuOutcome::Custom(MENU_TERMINAL) => crate::ctx_menu::open_terminal(target_dir.clone()),
                 MenuOutcome::Custom(MENU_TERMINAL_ADMIN) => crate::ctx_menu::open_terminal_admin(target_dir.clone()),
