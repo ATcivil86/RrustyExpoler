@@ -5,11 +5,13 @@ use crate::t;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
 use futures::channel::mpsc;
 use gpui_kit::assets::IconName as L;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -140,6 +142,8 @@ pub struct Ops {
     done_epoch: u64,
     /// A once-a-second wake-up task is running (see [`keep_ticking`]).
     ticking: bool,
+    /// The cards whose file-name list is open (clicked; issue 296).
+    expanded: HashSet<u64>,
 }
 
 /// What [`Ops::glance`] says.
@@ -201,7 +205,19 @@ impl Ops {
     }
 
     fn blank() -> Self {
-        Self { ops: Vec::new(), next: 1, open: false, unseen_failure: false, owner: None, in_window: false, auto_closed: None, busy_since: None, pulse: None, pulse_count: 0, all_done: None, done_epoch: 0, ticking: false }
+        Self { ops: Vec::new(), next: 1, open: false, unseen_failure: false, owner: None, in_window: false, auto_closed: None, busy_since: None, pulse: None, pulse_count: 0, all_done: None, done_epoch: 0, ticking: false, expanded: HashSet::new() }
+    }
+
+    /// Open or close the file-name list of operation `id` (clicked on its card, issue 296).
+    pub(crate) fn toggle_expanded(&mut self, id: u64) {
+        if !self.expanded.remove(&id) {
+            self.expanded.insert(id);
+        }
+    }
+
+    /// Whether the file-name list of operation `id` is open.
+    pub(crate) fn is_expanded(&self, id: u64) -> bool {
+        self.expanded.contains(&id)
     }
 
     pub fn toggle(&mut self, owner: AnyWindowHandle, cx: &mut Context<Self>) {
@@ -1212,7 +1228,7 @@ pub fn set_extras(cx: &mut App, id: u64, words: Option<String>, open_dest: Optio
     });
 }
 
-/// Gives operation `id` the names of the items it works on (its card's tooltip lists them when there are several).
+/// Gives operation `id` the names of the items it works on (its card's drop-down lists them when there are several).
 pub fn set_names(cx: &mut App, id: u64, paths: &[std::path::PathBuf]) {
     if paths.len() < 2 {
         return;
@@ -1226,27 +1242,49 @@ pub fn set_names(cx: &mut App, id: u64, paths: &[std::path::PathBuf]) {
     });
 }
 
-/// The tooltip of a card's title: the title, and under it the items' names one a line (at most [`NAMES_SHOWN`], then how many
-/// more). Pure.
-fn title_tooltip(title: &str, names: &[String]) -> String {
-    if names.len() < 2 {
-        return title.to_string();
-    }
-    let mut out = String::from(title);
-    for n in names.iter().take(NAMES_SHOWN) {
-        out.push('\n');
-        out.push_str("• ");
-        out.push_str(n);
-    }
-    if names.len() > NAMES_SHOWN {
-        out.push('\n');
-        out.push_str(&t!("ve {n} öğe daha").replace("{n}", &(names.len() - NAMES_SHOWN).to_string()));
-    }
-    out
-}
+/// The file names of an operation, listed under its card when the card is clicked (issue 296).
+/// Shows the first 200 names and "and N more" for the rest.
+fn render_names(names: &[String], p: &Palette) -> AnyElement {
+    const MAX_SHOWN: usize = 200;
+    let mut list = v_flex().gap_0p5().pt_1().text_xs().text_color(p.text_secondary);
 
-/// How many names a card's tooltip lists.
-const NAMES_SHOWN: usize = 20;
+    for n in names.iter().take(MAX_SHOWN) {
+        list = list.child(
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .gap_1p5()
+                .items_center()
+                .child(div().flex_shrink_0().child("•"))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis() // adds "..." for long names
+                        .child(crate::rtl::display_text(n)),
+                ),
+        );
+    }
+    if names.len() > MAX_SHOWN {
+        let more = names.len() - MAX_SHOWN;
+        list = list.child(
+            div()
+                .pt_1()
+                .text_color(p.text_tertiary)
+                .child(t!("ve {n} öğe daha").replace("{n}", &more.to_string())),
+        );
+    }
+
+    // many names: scroll inside the card instead of growing past the screen
+    let el: AnyElement = if names.len() > 8 {
+        div().max_h(px(240.)).overflow_y_scrollbar().child(list).into_any_element()
+    } else {
+        list.into_any_element()
+    };
+    el.into_any_element()
+}
 
 /// A copy or move cut off by a crash or a shutdown: asked about once the main window is up
 /// (Resume / Discard / Later), one job at a time.
@@ -1881,7 +1919,7 @@ pub fn render_flyout(ops: &Entity<Ops>, p: &Palette, top: Pixels, cx: &App) -> O
     let mut list = v_flex().gap_1();
     // newest first
     for op in o.ops.iter().rev() {
-        list = list.child(render_op(ops, op, p));
+        list = list.child(render_op(ops, op, p, cx));
     }
     let (close_e, clear_e) = (ops.clone(), ops.clone());
     let update = update_row(p);
@@ -1961,7 +1999,7 @@ pub fn render_flyout(ops: &Entity<Ops>, p: &Palette, top: Pixels, cx: &App) -> O
     )
 }
 
-fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
+fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette, cx: &App) -> AnyElement {
     let frac = if op.total > 0 { op.done as f32 / op.total as f32 } else { 0.0 };
     let is_paused = op.paused.load(Ordering::Relaxed);
     let running = op.phase == OpPhase::Running;
@@ -2013,14 +2051,27 @@ fn render_op(ops: &Entity<Ops>, op: &OpState, p: &Palette) -> AnyElement {
                 // two lines and the whole text under the pointer: one line cut "Moving: a.txt + 1 more → Ne…" before the folder it
                 // goes to, and nothing showed the rest (issue 296)
                 .child({
-                    let whole = title_tooltip(&op.title, &op.names);
+                    let has_names = op.names.len() >= 2;
+                    let op_id = op.id;
+                    let ops = ops.clone();
+                    let expanded = ops.read(cx).is_expanded(op_id);
                     div()
                         .id(("op-title", op.id as usize))
                         .text_sm()
-                        .line_clamp(2)
-                        .text_ellipsis()
-                        .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(whole.clone()).build(w, cx))
+                        .when(!expanded, |d| d.line_clamp(2).text_ellipsis())
+                        .when(has_names, |d| d.cursor_pointer())
+                        .on_click(move |_, _, cx| {
+                            if has_names {
+                                ops.update(cx, |ops, cx| {
+                                    ops.toggle_expanded(op_id);
+                                    cx.notify();
+                                });
+                            }
+                        })
                         .child(op.title.clone())
+                })
+                .when(ops.read(cx).is_expanded(op.id), |d| {
+                    d.child(render_names(&op.names, &p))
                 })
                 .when_some(running.then(|| crate::downloads_view::card_bar(op.id, &p)).flatten(), |d, bar| d.child(bar))
                 .when(running && crate::downloads_view::card_bar(op.id, &p).is_none(), |d| {
@@ -2140,18 +2191,6 @@ fn fmt_duration_with(secs: f32, (sec, min, hour): (&str, &str, &str)) -> String 
 
 #[cfg(test)]
 mod tests {
-    /// Issue 296: several items' card lists their names under the pointer, not only the first and a count.
-    #[test]
-    fn a_cards_tooltip_names_every_item() {
-        let names: Vec<String> = (1..=3).map(|i| format!("f{i}.txt")).collect();
-        let tip = super::title_tooltip("Siliniyor: f1.txt ve 2 öğe daha", &names);
-        assert_eq!(tip.lines().count(), 4);
-        assert!(tip.contains("• f3.txt"));
-        assert_eq!(super::title_tooltip("bir", &names[..1]), "bir", "one item: the title alone");
-        let many: Vec<String> = (0..25).map(|i| i.to_string()).collect();
-        assert_eq!(super::title_tooltip("t", &many).lines().count(), 1 + super::NAMES_SHOWN + 1);
-    }
-
     use super::{Glance, OpPhase, OpState, Ops, Ordering, Question, fmt_duration_with, glance_of};
     use rf_core::transfer::{self as xfer, Stage};
     use rf_win::fastcopy::Resolve;
@@ -2630,7 +2669,7 @@ fn panel(ops: &Entity<Ops>, p: &Palette, cx: &App) -> Div {
     let any_finished = o.ops.iter().any(|x| x.phase != OpPhase::Running);
     let mut list = v_flex().gap_1();
     for op in o.ops.iter().rev() {
-        list = list.child(render_op(ops, op, p));
+        list = list.child(render_op(ops, op, p, cx));
     }
     let clear_e = ops.clone();
     let update = update_row(p);
