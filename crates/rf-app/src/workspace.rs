@@ -7770,23 +7770,65 @@ impl Render for Workspace {
                 let show_paths = cx.global::<crate::settings::Settings>().dual_pane_paths;
                 let pane = |view: Entity<FolderView>, is_right: bool, active: bool, cx: &mut Context<Self>| {
                     // the pane's own folder above it (Discussion 732): the address bar shows only the active pane's
+                    // Each folder of the path is a step to click, as in the address bar (issue 1619): a folder above the one shown is
+                    // gone up to as Up goes (`go_up_to`, keeping one's place in it). A place without a path is its name alone.
                     let path_strip = show_paths.then(|| {
                         let v = view.read(cx);
-                        let text = v.location().path().map(|p| p.display().to_string()).unwrap_or_else(|| v.title(cx));
+                        let steps: Vec<(String, PathBuf)> = match v.location().path() {
+                            Some(path) => {
+                                let mut steps: Vec<(String, PathBuf)> = path.ancestors().map(|a| (rf_core::history::display_name(a), a.to_path_buf())).collect();
+                                steps.reverse();
+                                steps
+                            }
+                            None => Vec::new(),
+                        };
+                        let title = steps.is_empty().then(|| v.title(cx));
+                        // a deep path keeps its drive and its last three folders, the ones between fold into "…", which goes up to the
+                        // last of them: the strip is a pane wide, and its end (the folder shown) must not be the part that is cut off
+                        let steps: Vec<(String, PathBuf)> = if steps.len() > 5 {
+                            let n = steps.len();
+                            let mut kept = vec![steps[0].clone(), ("…".to_string(), steps[n - 4].1.clone())];
+                            kept.extend(steps[n - 3..].iter().cloned());
+                            kept
+                        } else {
+                            steps
+                        };
+                        let last = steps.len().saturating_sub(1);
+                        let color = if active { p.text } else { p.text_secondary };
                         div()
                             .flex_none()
                             .h(px(24.))
-                            .px_3()
+                            .px_2()
                             .flex()
                             .items_center()
                             .border_b_1()
                             .border_color(p.divider)
                             .text_xs()
-                            .text_color(if active { p.text } else { p.text_secondary })
+                            .text_color(color)
                             .overflow_hidden()
                             .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(text)
+                            .when_some(title, |d, t| d.px_3().text_ellipsis().child(t))
+                            .children(steps.into_iter().enumerate().map(|(i, (name, dir))| {
+                                let view = view.clone();
+                                h_flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .when(i > 0, |d| d.child(div().px_0p5().text_color(p.text_tertiary).child("›")))
+                                    .child(
+                                        div()
+                                            .id(("pane-step", usize::from(is_right) * 4096 + i))
+                                            .px_1()
+                                            .rounded(px(3.))
+                                            .when(i == last, |d| d.font_weight(FontWeight::MEDIUM))
+                                            .when(i < last, |d| d.cursor_pointer().hover(|s| s.bg(p.hover)))
+                                            .child(name)
+                                            .when(i < last, |d| {
+                                                d.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                                                    view.update(cx, |v, cx| v.go_up_to(Location::Path(dir.clone()), cx));
+                                                }))
+                                            }),
+                                    )
+                            }))
                     });
                     div()
                         // the first pane has its share, the second what is left
