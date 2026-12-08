@@ -3069,6 +3069,13 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         Some(t!("Önizleme seçilen klasörün boyutunu kendiliğinden hesaplamaz; altındaki Boyutu hesapla düğmesine basılınca hesaplar")),
         sw("preview-folder-size", p, s.preview_folder_size_on_request, |s, v| s.preview_folder_size_on_request = v),
     )));
+    v.push((ag(AppearanceGroup::Preview), card(
+        p,
+        L::Play,
+        t!("Önizlemede yerleşik video oynatıcı"),
+        Some(t!("Önizleme panelinde, geniş önizlemede ve Hızlı Bakış'ta videoları Windows Media Foundation yerine yerleşik oynatıcıyla oynatır")),
+        sw("preview-rf-player", p, s.preview_rf_player, |s, v| s.preview_rf_player = v),
+    )));
     // the sidebar's rows with Windows' own pictures, as the Explorer look has them (issue 1211); that look has them anyway
     if !s.windows_file_explorer_theme {
         v.push((ag(AppearanceGroup::Sidebar), card(

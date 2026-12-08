@@ -1205,6 +1205,8 @@ pub struct Settings {
     /// The preview pane measures a selected folder's size only when its "Calculate size" button is pressed (off: at once). Discussion
     /// 1127: selecting a big folder or a network one walked all of it.
     pub preview_folder_size_on_request: bool,
+    /// Play preview pane, wide preview, and Quick Look videos with the built-in `rf-player` instead of Media Foundation (off by default).
+    pub preview_rf_player: bool,
     /// Folder sizes also on network drives and shares (a discussion of 2026-11-30: off keeps the network quiet while local folders
     /// are measured). Only counts while `calculate_folder_sizes` is on.
     pub folder_sizes_on_network: bool,
@@ -1794,6 +1796,7 @@ impl Default for Settings {
             binary_prefixes: false,
             calculate_folder_sizes: false,
             preview_folder_size_on_request: false,
+            preview_rf_player: false,
             folder_sizes_on_network: true,
             folder_sizes_everything: false,
             folder_size_on_disk: false,

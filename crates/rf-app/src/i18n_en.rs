@@ -2913,4 +2913,6 @@ pub const EN: &[(&str, &str)] = &[
     ("Küçük resimlerde uygulamanın simgesi", "The app's icon on thumbnails"),
     ("Izgarada küçük resmin köşesinde, dosyayı açan uygulamanın küçük simgesi", "In the grid, the small icon of the app that opens the file, in the corner of its thumbnail"),
     ("Yeni sekme  (Ctrl+T) · sağ tık: tüm sekmeler", "New tab  (Ctrl+T) · right-click: all tabs"),
+    ("Önizlemede yerleşik video oynatıcı", "Built-in video player in preview"),
+    ("Önizleme panelinde, geniş önizlemede ve Hızlı Bakış'ta videoları Windows Media Foundation yerine yerleşik oynatıcıyla oynatır", "Plays videos in the preview pane, wide preview, and Quick Look with the built-in player instead of Windows Media Foundation"),
 ];
