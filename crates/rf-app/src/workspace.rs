@@ -1955,6 +1955,12 @@ impl Workspace {
     }
 
     fn close_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // The index comes from the tab strip as it was last drawn: a second quick click on a close button (or a middle click) can arrive
+        // before the strip is drawn again, naming a tab that is already gone ("removal index (is 2) should be < len (is 2)", a panic in
+        // discussion 1478). Such a click closes nothing.
+        if ix >= self.tabs.len() {
+            return;
+        }
         // a pinned tab is closed only after it is unpinned (Ctrl+W, a middle click and the menu all come through here)
         if self.tabs.get(ix).is_some_and(|t| t.pinned) {
             return;
