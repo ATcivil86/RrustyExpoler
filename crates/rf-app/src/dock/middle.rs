@@ -426,7 +426,18 @@ impl MiddleIsland {
             }
         }
         self.slots = model::slots(&self.items);
-        self.icon_srcs = icon_sources(&self.items);
+        let icon_srcs = icon_sources(&self.items);
+        // An app whose chain changed what the icon can come from (a lone window became a group, a pin's picture gave way to the
+        // running program) is asked for again. The key is the app's own and does not change with that, so the change is noticed here;
+        // the old picture stays on show until the new one arrives (the icon cache keeps a stale picture).
+        let shapes: std::collections::HashMap<&str, (Option<&IconSource>, usize, isize)> =
+            self.icon_srcs.iter().flatten().map(|(k, s)| (k.as_str(), icon_shape(s))).collect();
+        for (key, srcs) in icon_srcs.iter().flatten() {
+            if shapes.get(key.as_str()).is_some_and(|shape| *shape != icon_shape(srcs)) {
+                self.icons.mark_stale_key(key);
+            }
+        }
+        self.icon_srcs = icon_srcs;
         self.prune_icons(cx);
         self.load_icons(cx);
         let w = self.width();
@@ -1272,6 +1283,21 @@ fn icon_sources(items: &[DockItem]) -> Vec<Option<(String, Vec<IconSource>)>> {
         .collect()
 }
 
+/// What a chain's icon can depend on, apart from the cache key: the source it starts with and the windows that can supply one. A group
+/// of several windows is pictured after the app whatever its order; a lone window may bring its own. Pure.
+fn icon_shape(srcs: &[IconSource]) -> (Option<&IconSource>, usize, isize) {
+    let windows: Vec<isize> = srcs.iter().filter_map(|s| match s {
+        IconSource::Window(h) => Some(*h),
+        _ => None,
+    })
+    .collect();
+    match windows.as_slice() {
+        [one] => (srcs.first(), 1, *one),
+        [] => (srcs.first(), 0, 0),
+        _ => (srcs.first(), 2, 0),
+    }
+}
+
 /// The identity every item's feedback is kept under (empty for the separator and the places), in the items' order.
 fn feel_keys(items: &[DockItem]) -> Vec<String> {
     items.iter().map(|i| if let DockItem::App(a) = i { feedback::key_of(a) } else { String::new() }).collect()
@@ -1788,7 +1814,22 @@ mod tests {
         assert!(items.iter().any(|i| matches!(i, DockItem::App(a) if a.key == "b")), "b runs: it stays in the middle");
         assert!(!items.iter().any(|i| matches!(i, DockItem::App(a) if a.key == "a")));
     }
-    use super::{BASELINE, L, vol_hud_look, DOT_DROP, DockItem, ICON_REST, MIN_MOVE, Place, Slot, Task, icon_count, icon_sources, item_icons, look, magnify, model, move_needs_frame, plan};
+    use super::{BASELINE, L, vol_hud_look, DOT_DROP, DockItem, ICON_REST, MIN_MOVE, Place, Slot, Task, icon_count, icon_shape, icon_sources, item_icons, look, magnify, model, move_needs_frame, plan};
+
+    #[test]
+    fn an_icons_shape_tells_a_lone_window_from_a_group() {
+        use rf_win::dock::IconSource;
+        let f = |p: &str| IconSource::File(p.into());
+        let lone = |h| [f("a.exe"), IconSource::Window(h)];
+        assert_ne!(icon_shape(&lone(1)), icon_shape(&lone(2)), "another lone window is another picture");
+        assert_eq!(
+            icon_shape(&[f("a.exe"), IconSource::Window(1), IconSource::Window(2)]),
+            icon_shape(&[f("a.exe"), IconSource::Window(2), IconSource::Window(1)]),
+            "a group's windows stand in no order"
+        );
+        assert_ne!(icon_shape(&lone(1)), icon_shape(&[f("a.exe"), IconSource::Window(1), IconSource::Window(2)]), "a group is not a lone window");
+        assert_ne!(icon_shape(&lone(1)), icon_shape(&[f("b.exe"), IconSource::Window(1)]), "another first source is another picture");
+    }
 
     #[test]
     fn two_apps_that_share_a_program_file_keep_their_icons_apart() {

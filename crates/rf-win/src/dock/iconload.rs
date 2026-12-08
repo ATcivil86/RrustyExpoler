@@ -11,10 +11,11 @@
 //!    frame as it is and stays what it was.
 //! 3. the shell, for places and for everything the above cannot read.
 //! 4. the icon a window has set itself, LAST: it is the 32 px `WM_GETICON` picture of a program that may have a big one in its file.
-//!    It LEADS when it is not the program's picture: Windows' taskbar draws the window's icon, and some programs host a whole other
-//!    app in a window of their runtime (a WeChat mini program's own logo is set on the WeChat web engine's window; its file's icon is
-//!    the generic engine one the dock used to draw). The two are compared at a small size: equal pictures keep the program's frames
-//!    above, which have more pixels than a window's 32 px icon.
+//!    It LEADS when it is not the program's picture and the app has one window: Windows' taskbar draws the window's icon, and some
+//!    programs host a whole other app in a window of their runtime (a WeChat mini program's own logo is set on the WeChat web engine's
+//!    window; its file's icon is the generic engine one the dock used to draw). A group of several windows is pictured after the app,
+//!    as the taskbar's group button is. The two are compared at a small size: equal pictures keep the program's frames above, which
+//!    have more pixels than a window's 32 px icon.
 //!
 //! Blocking (the disk, the shell): a worker thread only.
 
@@ -119,17 +120,23 @@ pub fn order(srcs: &[IconSource]) -> Vec<usize> {
     order
 }
 
-/// The first window in `srcs` whose icon is not the app's program picture, when the chain starts with the program itself. A pin's
-/// chosen picture (issue 785) and a package's logo keep their place, and a web app's own icon resource is what its window sets too.
+/// The window in `srcs` whose icon is not the app's program picture, when the chain starts with the program itself and the app has
+/// one window. A group of several windows is pictured after the app, as the taskbar's group button is: the window in front must not
+/// stand for the rest (QQ's mini programs and its mini-program center would each lend their icon to QQ's button as they took the
+/// focus), while a lone window can be another app in a runtime's window (a WeChat mini program). A pin's chosen picture (issue 785)
+/// and a package's logo keep their place, and a web app's own icon resource is what its window sets too.
 fn own_window_icon(srcs: &[IconSource]) -> Option<usize> {
+    let windows: Vec<usize> = srcs.iter().enumerate().filter_map(|(i, s)| matches!(s, IconSource::Window(_)).then_some(i)).collect();
+    let [window] = windows.as_slice() else { return None };
     let program = match srcs.first() {
         Some(IconSource::File(p)) if is_program(p) => p,
         _ => return None,
     };
-    srcs.iter().enumerate().find_map(|(i, s)| match s {
-        IconSource::Window(h) if window_icon_differs(program, *h) => Some(i),
-        _ => None,
-    })
+    let h = match &srcs[*window] {
+        IconSource::Window(h) => *h,
+        _ => return None,
+    };
+    window_icon_differs(program, h).then_some(*window)
 }
 
 /// Whether the icon a window sets for itself is a different picture from its program's. A window with no icon of its own, or a
@@ -630,6 +637,14 @@ mod tests {
         assert_eq!(order(&picture), vec![0, 1]);
         let package = [IconSource::Packaged("p_x!a".into()), IconSource::Window(1)];
         assert_eq!(order(&package), vec![0, 1]);
+    }
+
+    #[test]
+    fn a_group_of_several_windows_keeps_the_app_s_icon() {
+        // (QQ: the main window, the mini-program center and each mini program set different icons; the group stands for QQ, so the
+        // program's icon is drawn whatever is in front)
+        let srcs = [IconSource::File(r"C:\Windows\explorer.exe".into()), IconSource::Window(1), IconSource::Window(2)];
+        assert_eq!(order(&srcs), vec![0, 1, 2], "the program first: no window of a group lends its icon to the whole");
     }
 
     #[test]
