@@ -73,7 +73,8 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     /// row to row. A 30 px row gets a capsule (glass.rs `LensShape::Row`).
     private let listLens = LensView(cornerRadius: Metrics.rowHeight / 2)
 
-    private(set) var folder: Folder?
+    private var displayedFolder: Folder?
+    var folder: Folder? { card.blocksFileInteraction ? nil : displayedFolder }
     private(set) var url: URL?
     /// The archive and the folder in it, while one is shown.
     private(set) var archive: ArchiveView?
@@ -616,9 +617,10 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
 
     /// The selected rows of whichever view is showing.
     var selectedRows: IndexSet {
+        guard !card.blocksFileInteraction else { return [] }
         switch viewMode {
-        case .details, .columns: table.selectedRowIndexes
-        case .tiles, .cards, .list: IndexSet(tiles.selectionIndexPaths.map(gridRow))
+        case .details, .columns: return table.selectedRowIndexes
+        case .tiles, .cards, .list: return IndexSet(tiles.selectionIndexPaths.map(gridRow))
         }
     }
 
@@ -702,9 +704,10 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     }
 
     func showSettings(page: SettingsPage? = nil) {
+        setLoadingHold(false)
         selectFirstIn = nil
         renaming = nil
-        folder = nil
+        displayedFolder = nil
         url = nil
         homeView?.isHidden = true
         diskView?.isHidden = true
@@ -723,8 +726,9 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
 
     /// The Home page fills the card, as Settings does.
     func showHome() {
+        setLoadingHold(false)
         selectFirstIn = nil
-        folder = nil
+        displayedFolder = nil
         url = nil
         archive = nil
         settingsView?.isHidden = true
@@ -748,8 +752,9 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
 
     /// The disk usage page for `root` fills the card; returns the walk (the tab keeps it).
     func showDiskUsage(_ root: URL, scan: DiskScan?, onRescan: @escaping (DiskScan) -> Void) -> DiskScan {
+        setLoadingHold(false)
         selectFirstIn = nil
-        folder = nil
+        displayedFolder = nil
         url = nil
         archive = nil
         settingsView?.isHidden = true
@@ -852,10 +857,11 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     // MARK: showing a folder
 
     func show(_ folder: Folder, at url: URL, selecting names: [String], scrollTo y: CGFloat? = nil, archive: ArchiveView? = nil) {
+        setLoadingHold(false)
         let same = self.url == url
         // another folder: a rename left open here is over (its cell is reset when reused)
         if !same { renaming = nil }
-        self.folder = folder
+        displayedFolder = folder
         self.url = url
         self.archive = archive
         if isGathered != columnsGathered { rebuildColumns() }
@@ -907,18 +913,56 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         return b
     }()
 
+    /// Keep drawing the old rows, but stop exposing their model to commands immediately.
+    func holdWhileLoading() {
+        guard !card.blocksFileInteraction else { return }
+        setLoadingHold(true)
+        url = nil
+        archive = nil
+        endRename(commit: false)
+        cancelClickRename()
+        updateCommands()
+        refreshQuickLook()
+        updatePreview()
+    }
+
+    private func setLoadingHold(_ held: Bool) {
+        card.blocksFileInteraction = held
+        card.alphaValue = held ? 0.7 : 1
+    }
+
+    func showLoading() {
+        setLoadingHold(false)
+        // Preserve selectFirstIn for the requested folder once its contents arrive.
+        renaming = nil
+        displayedFolder = nil
+        archive = nil
+        self.url = nil
+        hideSettings()
+        reloadItems()
+        (millerLeft + [millerNext]).forEach { $0.show(nil, showHidden: showHidden) }
+        if card.subviews.contains(privacyButton) { privacyButton.isHidden = true }
+        status.performance = ""
+        message.stringValue = String(localized: "Loading…")
+        message.isHidden = false
+        card.needsLayout = true
+        selectionChanged()
+    }
+
     func show(error text: String, at url: URL, needsAccess: Bool) {
+        setLoadingHold(false)
         selectFirstIn = nil
         defer {
             privacyButton.isHidden = !needsAccess
             privacyButton.sizeToFit()
             privacyButton.frame.origin = NSPoint(x: (card.bounds.width - privacyButton.frame.width) / 2, y: message.frame.maxY + 8)
         }
-        folder = nil
+        displayedFolder = nil
         archive = nil
         self.url = url
         hideSettings()
         reloadItems()
+        (millerLeft + [millerNext]).forEach { $0.show(nil, showHidden: showHidden) }
         message.stringValue = text
         message.isHidden = false
         selectionChanged()
@@ -1354,7 +1398,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     /// joins the selection, with ⇧ the selection runs from the last one to it (Explorer's
     /// "point to select", Windows issue 101).
     func hoverSelect(_ row: Int) {
-        guard !foldedRows.contains(row), !selectedRows.contains(row) else { return }
+        guard !card.blocksFileInteraction, !foldedRows.contains(row), !selectedRows.contains(row) else { return }
         let mods = NSEvent.modifierFlags
         var rows = IndexSet(integer: row)
         if mods.contains(.shift), let anchor = hoverAnchor ?? selectedRows.first {
@@ -1789,6 +1833,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     }
 
     func contextMenu() -> NSMenu {
+        if card.blocksFileInteraction { return NSMenu() }
         if let archive { return archiveMenu(archive) }
         return selectedRows.isEmpty ? backgroundMenu() : itemsMenu()
     }
@@ -2218,7 +2263,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
 
     // MARK: table data
 
-    func numberOfRows(in tableView: NSTableView) -> Int { Int(folder?.count() ?? 0) }
+    func numberOfRows(in tableView: NSTableView) -> Int { Int(displayedFolder?.count() ?? 0) }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let v = FileRowView()
@@ -2234,7 +2279,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard let folder, let tableColumn, let col = ListColumn(rawValue: tableColumn.identifier.rawValue),
+        guard let folder = displayedFolder, let tableColumn, let col = ListColumn(rawValue: tableColumn.identifier.rawValue),
             let item = folder.item(row: UInt32(row))
         else { return nil }
         if foldedRows.contains(row) { return nil }
@@ -2514,6 +2559,10 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     /// Space toggles Quick Look, Enter opens, F2 renames, Backspace goes back and ⌘⌫ / Delete
     /// moves to the Trash, as in the Windows app (on a Mac keyboard). False: not ours.
     func handleKey(_ event: NSEvent) -> Bool {
+        if card.blocksFileInteraction {
+            if event.charactersIgnoringModifiers == "\u{7f}", event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty { onBack?() }
+            return true
+        }
         cancelClickRename()
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let chars = event.charactersIgnoringModifiers ?? ""
@@ -2545,7 +2594,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     func numberOfSections(in collectionView: NSCollectionView) -> Int { max(gridStarts.count, 1) }
 
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
-        let n = Int(folder?.count() ?? 0)
+        let n = Int(displayedFolder?.count() ?? 0)
         guard gridStarts.indices.contains(section) else { return section == 0 ? n : 0 }
         // a folded group shows its header alone
         if gridTitles.indices.contains(section), collapsedGroups.contains(gridTitles[section]) { return 0 }
@@ -2603,7 +2652,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         if listWidths == nil || listWidths?.rows != rows || listWidths?.count != n {
             var widths: [CGFloat] = []
             let font = Metrics.textSm
-            if let folder, n <= 4000 {
+            if let folder = displayedFolder, n <= 4000 {
                 var start = 0
                 while start < n {
                     var most: CGFloat = 0
@@ -2666,7 +2715,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
         let item = collectionView.makeItem(withIdentifier: TileItem.id, for: indexPath) as! TileItem
         let row = gridRow(indexPath)
-        guard let folder, let entry = folder.item(row: UInt32(row)), let path = folder.childPath(row: UInt32(row)) else {
+        guard let folder = displayedFolder, let entry = folder.item(row: UInt32(row)), let path = folder.childPath(row: UInt32(row)) else {
             return item
         }
         item.path = path
