@@ -37,6 +37,7 @@ use crate::theme::{self, Palette};
 
 const READONLY: u32 = 0x1;
 const HIDDEN: u32 = 0x2;
+const SYSTEM: u32 = 0x4;
 
 thread_local! {
     /// The Properties windows that are open: the items each one shows (see [`same_items`]), whether it is locked, its window.
@@ -252,11 +253,12 @@ struct Attrs {
     indexed: Flag,
     compressed: Flag,
     encrypted: Flag,
+    system: Flag,
 }
 
 impl Attrs {
-    fn all(&mut self) -> [&mut Flag; 6] {
-        [&mut self.readonly, &mut self.hidden, &mut self.archive, &mut self.indexed, &mut self.compressed, &mut self.encrypted]
+    fn all(&mut self) -> [&mut Flag; 7] {
+        [&mut self.readonly, &mut self.hidden, &mut self.archive, &mut self.indexed, &mut self.compressed, &mut self.encrypted, &mut self.system]
     }
     fn changed(&self) -> bool {
         let mut c = *self;
@@ -270,7 +272,7 @@ impl Attrs {
 }
 
 /// Folds one item's attribute bits into the selection's tri-states.
-fn merge_attrs(acc: &mut [Option<bool>; 6], attrs: u32, first: bool) {
+fn merge_attrs(acc: &mut [Option<bool>; 7], attrs: u32, first: bool) {
     let bits = [
         attrs & READONLY != 0,
         attrs & HIDDEN != 0,
@@ -278,13 +280,14 @@ fn merge_attrs(acc: &mut [Option<bool>; 6], attrs: u32, first: bool) {
         attrs & NOT_INDEXED == 0,
         attrs & COMPRESSED != 0,
         attrs & ENCRYPTED != 0,
+        attrs & SYSTEM != 0,
     ];
     for (a, b) in acc.iter_mut().zip(bits) {
         *a = if first || *a == Some(b) { Some(b) } else { None };
     }
 }
 
-fn attrs_from(v: [Option<bool>; 6]) -> Attrs {
+fn attrs_from(v: [Option<bool>; 7]) -> Attrs {
     Attrs {
         readonly: Flag::load(v[0]),
         hidden: Flag::load(v[1]),
@@ -292,6 +295,7 @@ fn attrs_from(v: [Option<bool>; 6]) -> Attrs {
         indexed: Flag::load(v[3]),
         compressed: Flag::load(v[4]),
         encrypted: Flag::load(v[5]),
+        system: Flag::load(v[6]),
     }
 }
 
@@ -573,7 +577,7 @@ impl PropsView {
                         v.link = Some(d);
                     }
                     if let Some(Ok(i)) = &l.info {
-                        let mut acc = [None; 6];
+                        let mut acc = [None; 7];
                         merge_attrs(&mut acc, i.attrs, true);
                         v.attrs = attrs_from(acc);
                         if v.drive.is_none() {
@@ -599,13 +603,13 @@ impl PropsView {
                 })
                 .detach();
             }
-            let (tx, mut rx) = futures::channel::mpsc::unbounded::<(Totals, [Option<bool>; 6])>();
+            let (tx, mut rx) = futures::channel::mpsc::unbounded::<(Totals, [Option<bool>; 7])>();
             std::thread::Builder::new()
                 .name("rf-props".into())
                 .spawn(move || {
                     let cache = crate::preview::size_cache();
                     let mut t = Totals::default();
-                    let mut acc = [None; 6];
+                    let mut acc = [None; 7];
                     let mut first_file = true;
                     for (i, p) in paths.iter().enumerate() {
                         if cancel.load(Ordering::Relaxed) {
@@ -812,7 +816,7 @@ impl PropsView {
         // attribute bits to set / clear, compression and encryption to switch
         let a = self.attrs;
         let (mut set, mut clear) = (0u32, 0u32);
-        for (flag, bit, inverted) in [(a.readonly, READONLY, false), (a.hidden, HIDDEN, false), (a.archive, ARCHIVE, false), (a.indexed, NOT_INDEXED, true)] {
+        for (flag, bit, inverted) in [(a.readonly, READONLY, false), (a.hidden, HIDDEN, false), (a.system, SYSTEM, false), (a.archive, ARCHIVE, false), (a.indexed, NOT_INDEXED, true)] {
             if let (true, Some(on)) = (flag.changed(), flag.now) {
                 if on != inverted {
                     set |= bit;
@@ -1229,6 +1233,7 @@ impl PropsView {
             section(p, t!("Öznitelikler")),
             flag("ro", if dir { t!("Salt okunur (yalnızca klasördeki dosyalar için geçerlidir)") } else { t!("Salt okunur") }, a.readonly, |a| &mut a.readonly, cx),
             flag("hid", t!("Gizli"), a.hidden, |a| &mut a.hidden, cx),
+            flag("sys", t!("Sistem özniteliği"), a.system, |a| &mut a.system, cx),
         ];
         let open = self.advanced_open;
         rows.push(
@@ -2380,7 +2385,7 @@ mod tests {
 
     #[test]
     fn attribute_tristates_merge() {
-        let mut acc = [None; 6];
+        let mut acc = [None; 7];
         merge_attrs(&mut acc, READONLY | ARCHIVE, true);
         merge_attrs(&mut acc, ARCHIVE | NOT_INDEXED, false);
         // read-only mixed, hidden off, archive on, indexed mixed
@@ -2391,6 +2396,23 @@ mod tests {
         assert!(a.changed());
         a.commit();
         assert!(!a.changed());
+    }
+
+    #[test]
+    fn system_attribute_is_independent_and_tracks_mixed_selections() {
+        let mut acc = [None; 7];
+        merge_attrs(&mut acc, super::SYSTEM, true);
+        merge_attrs(&mut acc, super::SYSTEM | super::HIDDEN, false);
+        assert_eq!(acc[6], Some(true));
+        assert_eq!(acc[1], None);
+        let mut a = attrs_from(acc);
+        a.system.toggle();
+        assert!(a.changed());
+        assert!(!a.hidden.changed());
+        a.commit();
+        assert!(!a.changed());
+        merge_attrs(&mut acc, 0, false);
+        assert_eq!(acc[6], None);
     }
 
     #[test]
