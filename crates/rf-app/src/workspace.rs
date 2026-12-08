@@ -5210,6 +5210,7 @@ impl Workspace {
     ) -> impl IntoElement + use<> {
         let target2 = target.clone();
         let target3 = target.clone();
+        let spring_to = target.clone();
         let drop_dir = target.path().map(Path::to_path_buf);
         let drop_bg = p.selection;
         let drop_border = p.accent;
@@ -5507,9 +5508,25 @@ impl Workspace {
             )
             .when_some(drop_dir, |d, dir| {
                 let row = dir.clone();
+                let cue_dir = dir.clone();
+                let spring_dir = dir.clone();
                 // (at a pin's edge the row is not the drop's target: no highlight, the line says where the pin goes)
-                d.drag_over::<ExternalPaths>(move |s, _, _, _| if insert_here.is_some() { s } else { s.bg(drop_bg).border_1().border_color(drop_border) })
+                d.drag_over::<ExternalPaths>(move |s, _, _, cx| if insert_here.is_some() { s } else { s.bg(crate::spring_load::cue(&cue_dir, drop_bg, drop_border, cx)).border_1().border_color(drop_border) })
                     .on_drag_move::<ExternalPaths>(crate::folder_view::drop_effect_over(dir.clone()))
+                    // files held over a place (a pinned folder, a drive, a folder of the list of places) open it in the tab in front
+                    .on_drag_move::<ExternalPaths>({
+                        let ws = cx.entity().downgrade();
+                        move |ev, window, cx| {
+                            let open = {
+                                let (ws, to) = (ws.clone(), spring_to.clone());
+                                move |window: &mut Window, cx: &mut App| {
+                                    let _ = ws.update(cx, |ws, cx| ws.navigate(to.clone(), window, cx));
+                                }
+                            };
+                            let inside = ev.bounds.contains(&ev.event.position) && insert_here.is_none();
+                            crate::spring_load::hover(&spring_dir, ev, inside, window, cx, &open);
+                        }
+                    })
                     .when(pin_row, |d| {
                         d.on_drag_move::<ExternalPaths>(cx.listener(move |this, ev: &DragMoveEvent<ExternalPaths>, _, cx| this.pin_insert_over(&row, ev, cx)))
                     })

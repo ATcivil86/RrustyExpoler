@@ -1751,7 +1751,7 @@ impl FolderView {
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| this.on_row_right_down(vi, None, window, cx)),
                     )
                     .on_mouse_down(MouseButton::Middle, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.middle_open(vi, ev.modifiers.shift, cx)))
-                    .when_some(self.path_of(ei), |d, path| file_drop_target(d, path, is_dir, &p))
+                    .when_some(self.path_of(ei), |d, path| file_drop_target(d, path, is_dir, &p, Some(cx.entity().downgrade())))
                     .on_hover(cx.listener(move |this, on: &bool, window, cx| {
                         this.item_hover(vi, *on, window, cx);
                         if hover_select {
@@ -4790,7 +4790,7 @@ impl FolderView {
                 cx.listener(move |this, ev: &MouseDownEvent, window, cx| this.on_row_right_down(vi, Some(ev.position), window, cx)),
             )
             .on_mouse_down(MouseButton::Middle, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.middle_open(vi, ev.modifiers.shift, cx)))
-            .when_some(self.path_of(ei), |d, path| file_drop_target(d, path, e.is_dir(), &p))
+            .when_some(self.path_of(ei), |d, path| file_drop_target(d, path, e.is_dir(), &p, Some(cx.entity().downgrade())))
             // Settings → "Select files and folders on hover"; in a sliced row the tile's fill follows the whole tile.
             .on_hover(cx.listener(move |this, on: &bool, window, cx| {
                 let sliced = part.is_some();
@@ -7330,7 +7330,7 @@ impl FolderView {
                     MouseButton::Right,
                     cx.listener(move |this, ev: &MouseDownEvent, window, cx| this.on_row_right_down(vi, Some(ev.position), window, cx)),
                 )
-                .when_some(self.path_of(ei), |d, path| file_drop_target(d, path, e.is_dir(), &p))
+                .when_some(self.path_of(ei), |d, path| file_drop_target(d, path, e.is_dir(), &p, Some(cx.entity().downgrade())))
                 .on_mouse_down(MouseButton::Middle, cx.listener(move |this, ev: &MouseDownEvent, _, cx| this.middle_open(vi, ev.modifiers.shift, cx)))
                 .child(
                     h_flex()
@@ -8740,7 +8740,7 @@ fn static_column(
                                     view.update(cx, |v, cx| v.column_row_click(dir.clone(), name.clone(), is_dir, second, cx));
                                 }
                             });
-                        file_drop_target(row, drop_path, is_dir, &pal).into_any_element()
+                        file_drop_target(row, drop_path, is_dir, &pal, None).into_any_element()
                     })
                     .collect::<Vec<_>>()
             })
@@ -10090,20 +10090,33 @@ mod same_type_tests {
 }
 
 /// Use the rendered path, so a refresh during a drag cannot retarget it by shifting row indices.
-fn file_drop_target(row: Stateful<Div>, target: PathBuf, is_dir: bool, p: &Palette) -> Stateful<Div> {
+///
+/// `spring`: the view that opens the folder when files rest on it (`spring_load`, Settings); `None` where a folder row is not a place
+/// to go to (the Miller columns, where a folder is a selection of its column).
+fn file_drop_target(row: Stateful<Div>, target: PathBuf, is_dir: bool, p: &Palette, spring: Option<WeakEntity<FolderView>>) -> Stateful<Div> {
     let program = !is_dir && crate::program_launch::accepts_program(&target);
     if !is_dir && !program && !crate::program_launch::takes_drops(&target) {
         return row;
     }
     let (color, border) = (p.selection, p.accent);
     let hover_target = target.clone();
-    row.drag_over::<ExternalPaths>(move |s, paths, _, _| {
-        if valid_item_drop(paths.paths(), &hover_target, is_dir) { s.bg(color).border_1().border_color(border) } else { s }
+    row.drag_over::<ExternalPaths>(move |s, paths, _, cx| {
+        if valid_item_drop(paths.paths(), &hover_target, is_dir) { s.bg(crate::spring_load::cue(&hover_target, color, border, cx)).border_1().border_color(border) } else { s }
     })
     .on_drag_move::<ExternalPaths>({
         let target = target.clone();
-        move |ev, _, cx| {
-            if !ev.bounds.contains(&ev.event.position) {
+        move |ev, window, cx| {
+            let inside = ev.bounds.contains(&ev.event.position);
+            if is_dir && let Some(view) = &spring {
+                let open = {
+                    let (view, dir) = (view.clone(), target.clone());
+                    move |_: &mut Window, cx: &mut App| {
+                        let _ = view.update(cx, |v, cx| v.navigate(Location::Path(dir.clone()), cx));
+                    }
+                };
+                crate::spring_load::hover(&target, ev, inside, window, cx, &open);
+            }
+            if !inside {
                 return;
             }
             if is_dir {

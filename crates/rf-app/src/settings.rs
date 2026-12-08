@@ -1289,6 +1289,9 @@ pub struct Settings {
     pub quick_extract: QuickExtract,
     /// What a drag without Ctrl or Shift does (issue 466).
     pub plain_drag: PlainDrag,
+    /// Files dragged over a folder and held there for a moment open that folder (a list row, a sidebar place, a tree row), as in
+    /// Finder, so the drop can go deeper (`spring_load`).
+    pub spring_folders: bool,
     /// Thumbnails of camera JPEGs and RAW files from the preview inside the file (`rf_win::embedded_thumb`) instead of the shell's
     /// decode of the whole picture. On unless the settings file says `own_thumbnails = false` (no switch in Settings: it is the
     /// way back to the shell's thumbnails should a camera's files come out wrong).
@@ -1822,6 +1825,7 @@ impl Default for Settings {
             quick_compress: QuickCompress::Zip,
             quick_extract: QuickExtract::Named,
             plain_drag: PlainDrag::Auto,
+            spring_folders: false,
             own_thumbnails: true,
             archives_open_in: ArchiveOpen::Here,
             open_after_extract: false,

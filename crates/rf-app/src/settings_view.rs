@@ -3926,6 +3926,13 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 |s, v| s.plain_drag = v,
             ),
         ));
+        v.push(card(
+            p,
+            L::Move,
+            t!("Sürüklerken üzerinde bekletilen klasör açılsın"),
+            Some(t!("Dosyaları bir klasörün (listede, kenar çubuğunda ya da ağaçta) üzerinde bir an tutunca o klasör açılır; bırakma daha derine yapılabilir")),
+            sw("spring-folders", p, s.spring_folders, |s, v| s.spring_folders = v),
+        ));
         use crate::settings::QuickExtract as X;
         let options = vec![
             (X::Menu, t!("Yalnızca menüyü aç").to_string()),

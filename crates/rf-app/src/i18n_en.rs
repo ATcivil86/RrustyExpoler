@@ -2299,6 +2299,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Ctrl+tekerlek düzeni değiştirsin", "Ctrl+wheel changes the layout"),
     ("Açıkken Ctrl+tekerlek düzenler arasında gezer (Ayrıntılar, Liste, Kartlar, Izgara, Sütunlar), Ctrl+Shift+tekerlek o düzenin boyutunu değiştirir. Kapalıyken Explorer'daki gibi yakınlaştırır.", "When on, Ctrl+wheel steps through the layouts (Details, List, Cards, Grid, Columns) and Ctrl+Shift+wheel through the sizes of the one shown. When off, it zooms as in Explorer."),
     ("Sürükleyip bırakınca", "Dragging and dropping"),
+    ("Sürüklerken üzerinde bekletilen klasör açılsın", "Open a folder when a drag rests on it"),
+    ("Dosyaları bir klasörün (listede, kenar çubuğunda ya da ağaçta) üzerinde bir an tutunca o klasör açılır; bırakma daha derine yapılabilir", "Holding files over a folder (in the list, the sidebar or the tree) for a moment opens it, so the drop can go deeper"),
     ("Ctrl'siz ve Shift'siz bir sürükleme ne yapsın. Ctrl her zaman kopyalar, Shift her zaman taşır.", "What a drag without Ctrl or Shift does. Ctrl always copies, Shift always moves."),
     ("Windows gibi: aynı sürücüde taşı, başka sürücüye kopyala", "As Windows does: move on the same drive, copy to another"),
     ("Her zaman taşı", "Always move"),
