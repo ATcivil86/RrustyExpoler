@@ -166,9 +166,6 @@ pub fn call<R: Send + 'static>(limit: std::time::Duration, f: impl FnOnce() -> R
     rx.recv_timeout(limit).ok()
 }
 
-#[allow(dead_code)]
-fn _unused(_: WINDOW_EX_STYLE) {}
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
