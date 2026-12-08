@@ -586,6 +586,15 @@ pub fn download_source(source: Source, dir: PathBuf, cx: &mut gpui_kit::App) {
                     .and_then(|p| p.file_name())
                     .map(|n| n.to_string_lossy().into_owned())
                     .or_else(|| v.pointer("/bittorrent/info/name").and_then(Value::as_str).map(str::to_string));
+                // a magnet still getting its file list says so, instead of standing at 0 with nothing going on
+                let name = if crate::downloads_view::is_searching(&v) {
+                    Some(match name {
+                        Some(n) if !n.is_empty() => format!("{n} · {}", crate::t!("Eşler aranıyor…")),
+                        _ => crate::t!("Eşler aranıyor…").to_string(),
+                    })
+                } else {
+                    name
+                };
                 (t.on_progress)(1, 0, name);
                 // a torrent whose file list waits for the user's choice
                 if s.status == "waiting" && v.get("hdChoice").and_then(Value::as_bool) == Some(true) && !asked {

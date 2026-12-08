@@ -259,6 +259,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Geri dönüşüm kutusu bunu almıyor:", "The Recycle Bin won't take this:"),
     ("Geri Dönüşüm Kutusu ve HyperDownload listede", "Recycle Bin and HyperDownload in the list"),
     ("Eklenti güncelleniyor:", "Updating add-on:"),
+    ("Eşler aranıyor…", "Looking for peers…"),
     ("Eklentileri kendiliğinden güncelle", "Update add-ons automatically"),
     ("Yeni sürüm çıkınca kendiliğinden kurulur; HyperDownload bir şey indiriyorsa indirme bitene kadar bekler. Kapalıyken yeni sürüm durum çubuğunda haber verilir.", "A new version is installed by itself; while HyperDownload is downloading something, it waits until the download ends. When off, the status bar tells you a new version is there."),
     ("Eklentinin yeni sürümünü kur", "Install the add-on's new version"),

@@ -67,6 +67,18 @@ pub struct Live {
     pub seeding: bool,
     pub uploaded: u64,
     pub eta: Option<u64>,
+    /// A magnet whose file list is still asked of the peers (nothing to show in numbers yet).
+    pub searching: bool,
+}
+
+/// Whether a download is a magnet still getting its file list from the peers: a torrent waiting, with no size yet, no choice to make
+/// and no error (HyperDownload reports it so until the list arrives). Pure.
+pub fn is_searching(v: &Value) -> bool {
+    v.get("hdKind").and_then(Value::as_str) == Some("torrent")
+        && v.get("status").and_then(Value::as_str) == Some("waiting")
+        && num(v, "totalLength") == 0
+        && v.get("hdChoice").and_then(Value::as_bool) != Some(true)
+        && v.get("errorMessage").and_then(Value::as_str).is_none_or(str::is_empty)
 }
 
 fn num(v: &Value, k: &str) -> u64 {
@@ -105,7 +117,22 @@ pub fn live_of(v: &Value) -> Live {
         seeding: v.get("hdSeeding").and_then(Value::as_bool) == Some(true),
         uploaded: num(v, "uploadLength"),
         eta,
+        searching: is_searching(v),
     }
+}
+
+/// The bar of a magnet still looking for its peers: a stripe that goes along it (still, with animations off), in place of an empty
+/// "0 %" (the user, 2026-12-08: a magnet stood at "%0, 0 bayt" with no sign that anything was going on).
+pub fn searching_bar(id: impl Into<ElementId>, p: &Palette) -> AnyElement {
+    let stripe = div().absolute().top_0().h_full().w(relative(0.3)).rounded_full().bg(ember().opacity(0.7));
+    let stripe = if crate::settings::animations() {
+        stripe
+            .with_animation(id, Animation::new(Duration::from_millis(1400)).repeat().with_easing(ease_in_out), |el, t| el.left(relative(t * 1.3 - 0.3)))
+            .into_any_element()
+    } else {
+        stripe.left(relative(0.35)).into_any_element()
+    };
+    div().relative().h(px(6.)).w_full().rounded_full().overflow_hidden().bg(p.divider).child(stripe).into_any_element()
 }
 
 /// One look at the add-on: its downloads (torrents with their piece maps), or `None` when it is not running.
@@ -456,7 +483,13 @@ fn col(w: f32, text: impl Into<SharedString>, color: Hsla) -> Div {
 fn live_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyElement {
     let paused = d.status == "paused";
     let failed = d.status == "error";
-    let sizes = if d.total > 0 { format!("{} / {}", format::size(d.done), format::size(d.total)) } else { format::size(d.done) };
+    let sizes = if d.searching {
+        String::new()
+    } else if d.total > 0 {
+        format!("{} / {}", format::size(d.done), format::size(d.total))
+    } else {
+        format::size(d.done)
+    };
     let speed = if paused {
         t!("Duraklatıldı").to_string()
     } else if d.seeding {
@@ -467,7 +500,9 @@ fn live_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyElement 
         String::new()
     };
     let eta = d.eta.filter(|_| !paused && d.speed > 0).map(eta_text).unwrap_or_default();
-    let caption = if d.choosing {
+    let caption = if d.searching {
+        t!("Eşler aranıyor…").to_string()
+    } else if d.choosing {
         t!("Dosyaların seçilmesi bekleniyor").to_string()
     } else if d.seeding {
         // what it gave back, and the share of the download that is
@@ -480,7 +515,13 @@ fn live_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyElement 
     } else {
         format!("{} {}", d.links, t!("bağlantı"))
     };
-    let bar = if d.torrent { map_bar(&d.map, d.total, d.done, p) } else { segment_bar(&d.segments, d.total, d.done, p) };
+    let bar = if d.searching {
+        searching_bar(("dl-search", hash_of(&d.gid)), p)
+    } else if d.torrent {
+        map_bar(&d.map, d.total, d.done, p)
+    } else {
+        segment_bar(&d.segments, d.total, d.done, p)
+    };
     let (g1, g2, m1, m2) = (d.gid.clone(), d.gid.clone(), me.clone(), me);
     let toggle = icon_button(("dl-toggle", hash_of(&d.gid)), if paused || failed { L::Play } else { L::Pause }, if paused || failed { t!("Sürdür") } else { t!("Duraklat") }, p).on_click(move |_, _, cx| {
         let method = if paused || failed { "aria2.unpause" } else { "aria2.pause" };
@@ -678,8 +719,22 @@ mod tests {
         assert_eq!(l.eta, Some(6));
         let t = live_of(&json!({ "gid": "x", "status": "paused", "hdKind": "torrent", "hdTitle": "Film (2026)", "bittorrent": { "info": { "name": "Film.2026.1080p" } }, "hdEta": 40 }));
         assert!(t.torrent);
+        assert!(!t.searching);
         assert_eq!(t.name, "Film (2026)");
         assert_eq!(t.eta, Some(40));
+    }
+
+    /// A magnet still asking its peers for the file list is shown as searching; one waiting for the user's choice, or failed, is not.
+    #[test]
+    fn a_magnet_without_its_file_list_is_searching() {
+        let adding = json!({ "gid": "x", "status": "waiting", "totalLength": "0", "completedLength": "0", "hdKind": "torrent", "hdChoice": false, "errorMessage": "" });
+        assert!(live_of(&adding).searching);
+        let choosing = json!({ "gid": "x", "status": "waiting", "totalLength": "0", "hdKind": "torrent", "hdChoice": true });
+        assert!(!live_of(&choosing).searching);
+        let failed = json!({ "gid": "x", "status": "error", "totalLength": "0", "hdKind": "torrent", "errorMessage": "no peers" });
+        assert!(!live_of(&failed).searching);
+        let http = json!({ "gid": "x", "status": "waiting", "totalLength": "0", "hdKind": "http" });
+        assert!(!live_of(&http).searching);
     }
 }
 
