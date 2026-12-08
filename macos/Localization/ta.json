@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "இரட்டைப் பலகம்: ஒவ்வொரு பலகமும் அதன் பாதையைக் காட்டும்",
 "Closing the last tab": "கடைசி தாவலை மூடும்போது",
 "Closes the window": "சாளரத்தை மூடும்",
-"Keeps the window and shows Home": "சாளரத்தை வைத்து முகப்பைக் காட்டும்"
+"Keeps the window and shows Home": "சாளரத்தை வைத்து முகப்பைக் காட்டும்",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "சில மவுஸ்கள் (Logitech MX Master போன்றவை) பக்கப் பொத்தான்களின் நேரடி நிகழ்வுகளுக்குப் பதிலாக ஸ்வைப் நிகழ்வுகளை அனுப்புகின்றன. பக்கப் பொத்தான்கள் செயல்படவில்லை என்றால், இந்த விருப்பத்தை இயக்கவும்."
 }

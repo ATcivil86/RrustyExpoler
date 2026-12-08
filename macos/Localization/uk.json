@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Дві панелі: кожна панель показує свій шлях",
 "Closing the last tab": "Закриття останньої вкладки",
 "Closes the window": "Закриває вікно",
-"Keeps the window and shows Home": "Залишає вікно й показує домашню папку"
+"Keeps the window and shows Home": "Залишає вікно й показує домашню папку",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Деякі миші (наприклад, Logitech MX Master) надсилають події змахування замість вихідних подій бічних кнопок. Якщо бічні кнопки не працюють, увімкніть цей параметр."
 }

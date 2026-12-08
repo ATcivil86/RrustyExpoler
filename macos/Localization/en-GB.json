@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Dual pane: each pane shows its path",
 "Closing the last tab": "Closing the last tab",
 "Closes the window": "Closes the window",
-"Keeps the window and shows Home": "Keeps the window and shows Home"
+"Keeps the window and shows Home": "Keeps the window and shows Home",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option."
 }

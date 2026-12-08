@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Dubbel paneel: elk paneel toont zijn pad",
 "Closing the last tab": "Het laatste tabblad sluiten",
 "Closes the window": "Sluit het venster",
-"Keeps the window and shows Home": "Houdt het venster en toont Start"
+"Keeps the window and shows Home": "Houdt het venster en toont Start",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Sommige muizen (zoals de Logitech MX Master) sturen veeggebeurtenissen in plaats van onbewerkte gebeurtenissen van de zijknoppen. Schakel deze optie in als de zijknoppen niet werken."
 }

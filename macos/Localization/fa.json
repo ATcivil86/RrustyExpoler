@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "دو پنجره‌ای: هر پنل مسیر خود را نشان می‌دهد",
 "Closing the last tab": "بستن آخرین زبانه",
 "Closes the window": "پنجره را می‌بندد",
-"Keeps the window and shows Home": "پنجره را نگه می‌دارد و خانه را نشان می‌دهد"
+"Keeps the window and shows Home": "پنجره را نگه می‌دارد و خانه را نشان می‌دهد",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "بعضی ماوس‌ها (مانند Logitech MX Master) به‌جای رویدادهای خام دکمه‌های کناری، رویدادهای کشیدن ارسال می‌کنند. اگر دکمه‌های کناری کار نمی‌کنند، این گزینه را روشن کنید."
 }

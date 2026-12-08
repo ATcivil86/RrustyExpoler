@@ -377,11 +377,6 @@ extension SettingsContent {
                 title: String(localized: "Double-click empty space to go up"), detail: nil, icon: "arrow-up",
                 control: .toggle(get: { AppSettings.doubleClickEmptyGoesUp }, set: { AppSettings.doubleClickEmptyGoesUp = $0 })),
             .card(
-                title: String(localized: "Swipe to go back and forward"),
-                detail: String(localized: "Two fingers left or right on the trackpad, as in Finder. Follows Trackpad › Swipe between pages in System Settings."),
-                icon: "move-horizontal",
-                control: .toggle(get: { AppSettings.swipeNavigation }, set: { AppSettings.swipeNavigation = $0 })),
-            .card(
                 title: String(localized: "Rename with a slow second click"), detail: String(localized: "A click on the name of the item already selected starts renaming it, as in Finder."), icon: "text-cursor-input",
                 control: .toggle(get: { AppSettings.slowClickRename }, set: { AppSettings.slowClickRename = $0 })),
             .card(

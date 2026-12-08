@@ -1079,5 +1079,6 @@
 "Dual pane: each pane shows its path": "Çift bölme: her bölme kendi yolunu gösterir",
 "Closing the last tab": "Son sekme kapatılırken",
 "Closes the window": "Pencereyi kapatır",
-"Keeps the window and shows Home": "Pencereyi tutar ve Giriş’i gösterir"
+"Keeps the window and shows Home": "Pencereyi tutar ve Giriş’i gösterir",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Bazı fareler (Logitech MX Master gibi) ham yan düğme olayları yerine kaydırma olayları gönderir. Yan düğmeler çalışmıyorsa bu seçeneği açın."
 }

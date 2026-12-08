@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Panel dwi: setiap panel menunjukkan laluannya",
 "Closing the last tab": "Menutup tab terakhir",
 "Closes the window": "Menutup tetingkap",
-"Keeps the window and shows Home": "Mengekalkan tetingkap dan menunjukkan Rumah"
+"Keeps the window and shows Home": "Mengekalkan tetingkap dan menunjukkan Rumah",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Sesetengah tetikus (seperti Logitech MX Master) menghantar peristiwa leretan dan bukannya peristiwa asal butang sisi. Jika butang sisi tidak berfungsi, hidupkan pilihan ini."
 }

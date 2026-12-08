@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Dubbelvenster: elke venster wys sy pad",
 "Closing the last tab": "Wanneer die laaste oortjie gesluit word",
 "Closes the window": "Sluit die venster",
-"Keeps the window and shows Home": "Hou die venster en wys Tuis"
+"Keeps the window and shows Home": "Hou die venster en wys Tuis",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Sommige muise (soos Logitech MX Master) stuur swiepgebeurtenisse in plaas van rou syknoppiegebeurtenisse. Skakel dié opsie aan as jou syknoppies nie werk nie."
 }

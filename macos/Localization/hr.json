@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Dvostruka ploča: svaka ploča prikazuje svoj put",
 "Closing the last tab": "Zatvaranje zadnje kartice",
 "Closes the window": "Zatvara prozor",
-"Keeps the window and shows Home": "Zadržava prozor i prikazuje Početno"
+"Keeps the window and shows Home": "Zadržava prozor i prikazuje Početno",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Neki miševi (poput Logitech MX Mastera) šalju događaje povlačenja umjesto izvornih događaja bočnih tipki. Ako bočne tipke ne rade, uključite ovu opciju."
 }

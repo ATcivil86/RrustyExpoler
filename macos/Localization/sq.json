@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Dy panele: çdo panel shfaq shtegun e vet",
 "Closing the last tab": "Mbyllja e skedës së fundit",
 "Closes the window": "Mbyll dritaren",
-"Keeps the window and shows Home": "E mban dritaren dhe shfaq Shtëpinë"
+"Keeps the window and shows Home": "E mban dritaren dhe shfaq Shtëpinë",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Disa mausë (si Logitech MX Master) dërgojnë ngjarje rrëshqitjeje në vend të ngjarjeve origjinale të butonave anësorë. Nëse butonat anësorë nuk funksionojnë, aktivizojeni këtë mundësi."
 }

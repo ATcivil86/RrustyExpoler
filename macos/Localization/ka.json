@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "ორმაგი პანელი: თითოეული პანელი თავის ბილიკს აჩვენებს",
 "Closing the last tab": "ბოლო ჩანართის დახურვისას",
 "Closes the window": "ხურავს ფანჯარას",
-"Keeps the window and shows Home": "ტოვებს ფანჯარას და აჩვენებს მთავარს"
+"Keeps the window and shows Home": "ტოვებს ფანჯარას და აჩვენებს მთავარს",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "ზოგიერთი მაუსი (მაგალითად, Logitech MX Master) გვერდითი ღილაკების დაუმუშავებელი მოვლენების ნაცვლად გადასმის მოვლენებს აგზავნის. თუ გვერდითი ღილაკები არ მუშაობს, ჩართეთ ეს პარამეტრი."
 }

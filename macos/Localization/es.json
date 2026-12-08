@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Doble panel: cada panel muestra su ruta",
 "Closing the last tab": "Al cerrar la última pestaña",
 "Closes the window": "Cierra la ventana",
-"Keeps the window and shows Home": "Mantiene la ventana y muestra Inicio"
+"Keeps the window and shows Home": "Mantiene la ventana y muestra Inicio",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Algunos ratones (como el Logitech MX Master) envían eventos de deslizamiento en lugar de los eventos originales de los botones laterales. Si los botones laterales no funcionan, activa esta opción."
 }

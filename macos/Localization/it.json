@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Doppio pannello: ogni pannello mostra il proprio percorso",
 "Closing the last tab": "Chiusura dell’ultima scheda",
 "Closes the window": "Chiude la finestra",
-"Keeps the window and shows Home": "Mantiene la finestra e mostra Home"
+"Keeps the window and shows Home": "Mantiene la finestra e mostra Home",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Alcuni mouse (come Logitech MX Master) inviano eventi di scorrimento invece degli eventi originali dei pulsanti laterali. Se i pulsanti laterali non funzionano, attiva questa opzione."
 }

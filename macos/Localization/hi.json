@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "दोहरा पैन: हर पैन अपना पाथ दिखाता है",
 "Closing the last tab": "आखिरी टैब बंद करना",
 "Closes the window": "विंडो बंद करता है",
-"Keeps the window and shows Home": "विंडो रखता है और मुख पृष्ठ दिखाता है"
+"Keeps the window and shows Home": "विंडो रखता है और मुख पृष्ठ दिखाता है",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "कुछ माउस (जैसे Logitech MX Master) साइड बटन के मूल इवेंट के बजाय स्वाइप इवेंट भेजते हैं। यदि साइड बटन काम नहीं करते हैं, तो यह विकल्प चालू करें।"
 }

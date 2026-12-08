@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Διπλό πάνελ: κάθε πάνελ δείχνει τη διαδρομή του",
 "Closing the last tab": "Κλείσιμο της τελευταίας καρτέλας",
 "Closes the window": "Κλείνει το παράθυρο",
-"Keeps the window and shows Home": "Κρατά το παράθυρο και εμφανίζει την Αρχική"
+"Keeps the window and shows Home": "Κρατά το παράθυρο και εμφανίζει την Αρχική",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Ορισμένα ποντίκια (όπως το Logitech MX Master) στέλνουν συμβάντα σάρωσης αντί για τα αρχικά συμβάντα των πλευρικών κουμπιών. Αν τα πλευρικά κουμπιά δεν λειτουργούν, ενεργοποιήστε αυτήν την επιλογή."
 }

@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Dobbeltrude: hver rude viser sin sti",
 "Closing the last tab": "Når den sidste fane lukkes",
 "Closes the window": "Lukker vinduet",
-"Keeps the window and shows Home": "Beholder vinduet og viser Hjem"
+"Keeps the window and shows Home": "Beholder vinduet og viser Hjem",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Nogle mus (f.eks. Logitech MX Master) sender strygehændelser i stedet for rå hændelser fra sideknapperne. Slå denne indstilling til, hvis sideknapperne ikke virker."
 }

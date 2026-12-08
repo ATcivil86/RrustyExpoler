@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "ផ្នែកទ្វេ៖ ផ្នែកនីមួយៗបង្ហាញផ្លូវរបស់វា",
 "Closing the last tab": "ពេលបិទថេបចុងក្រោយ",
 "Closes the window": "បិទបង្អួច",
-"Keeps the window and shows Home": "រក្សាបង្អួច ហើយបង្ហាញទំព័រដើម"
+"Keeps the window and shows Home": "រក្សាបង្អួច ហើយបង្ហាញទំព័រដើម",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "កណ្ដុរមួយចំនួន (ដូចជា Logitech MX Master) ផ្ញើព្រឹត្តិការណ៍អូស ជំនួសឱ្យព្រឹត្តិការណ៍ប៊ូតុងចំហៀងដើម។ បើប៊ូតុងចំហៀងមិនដំណើរការ សូមបើកជម្រើសនេះ។"
 }

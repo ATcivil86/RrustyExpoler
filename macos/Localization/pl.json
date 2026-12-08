@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Podwójny widok: każdy panel pokazuje swoją ścieżkę",
 "Closing the last tab": "Zamknięcie ostatniej karty",
 "Closes the window": "Zamyka okno",
-"Keeps the window and shows Home": "Zostawia okno i pokazuje Stronę główną"
+"Keeps the window and shows Home": "Zostawia okno i pokazuje Stronę główną",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Niektóre myszy (np. Logitech MX Master) wysyłają zdarzenia gestów przesunięcia zamiast surowych zdarzeń przycisków bocznych. Jeśli przyciski boczne nie działają, włącz tę opcję."
 }

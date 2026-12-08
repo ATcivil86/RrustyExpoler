@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "สองช่อง: แต่ละช่องแสดงพาธของตัวเอง",
 "Closing the last tab": "เมื่อปิดแท็บสุดท้าย",
 "Closes the window": "ปิดหน้าต่าง",
-"Keeps the window and shows Home": "คงหน้าต่างไว้และแสดงโฮม"
+"Keeps the window and shows Home": "คงหน้าต่างไว้และแสดงโฮม",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "เมาส์บางรุ่น (เช่น Logitech MX Master) ส่งเหตุการณ์การปัดแทนเหตุการณ์ดิบจากปุ่มด้านข้าง หากปุ่มด้านข้างไม่ทำงาน ให้เปิดตัวเลือกนี้"
 }

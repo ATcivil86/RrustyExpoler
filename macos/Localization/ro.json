@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Panou dublu: fiecare panou își arată calea",
 "Closing the last tab": "La închiderea ultimei file",
 "Closes the window": "Închide fereastra",
-"Keeps the window and shows Home": "Păstrează fereastra și afișează Pornire"
+"Keeps the window and shows Home": "Păstrează fereastra și afișează Pornire",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Unele mouse-uri (cum ar fi Logitech MX Master) trimit evenimente de glisare în locul evenimentelor brute ale butoanelor laterale. Dacă butoanele laterale nu funcționează, activați această opțiune."
 }

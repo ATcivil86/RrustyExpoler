@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Dva panely: každý zobrazuje svou cestu",
 "Closing the last tab": "Zavření poslední karty",
 "Closes the window": "Zavře okno",
-"Keeps the window and shows Home": "Ponechá okno a zobrazí Domů"
+"Keeps the window and shows Home": "Ponechá okno a zobrazí Domů",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Některé myši (například Logitech MX Master) posílají události přejetí místo nezpracovaných událostí bočních tlačítek. Pokud boční tlačítka nefungují, zapněte tuto volbu."
 }

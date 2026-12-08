@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Dubbla paneler: varje panel visar sin sökväg",
 "Closing the last tab": "När den sista fliken stängs",
 "Closes the window": "Stänger fönstret",
-"Keeps the window and shows Home": "Behåller fönstret och visar Hem"
+"Keeps the window and shows Home": "Behåller fönstret och visar Hem",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Vissa möss (till exempel Logitech MX Master) skickar svephändelser i stället för råa sidoknappshändelser. Aktivera det här alternativet om sidoknapparna inte fungerar."
 }

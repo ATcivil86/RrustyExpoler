@@ -1078,5 +1078,6 @@
 "Dual pane: each pane shows its path": "Kettős panel: minden panel a saját útvonalát mutatja",
 "Closing the last tab": "Az utolsó lap bezárása",
 "Closes the window": "Bezárja az ablakot",
-"Keeps the window and shows Home": "Megtartja az ablakot, és a Kezdőlapot mutatja"
+"Keeps the window and shows Home": "Megtartja az ablakot, és a Kezdőlapot mutatja",
+"Some mice (such as the Logitech MX Master) send swipe events instead of raw side-button events. If your side buttons don’t work, turn on this option.": "Egyes egerek (például a Logitech MX Master) nyers oldalgombesemények helyett lapozási eseményeket küldenek. Ha az oldalgombok nem működnek, kapcsold be ezt a beállítást."
 }
