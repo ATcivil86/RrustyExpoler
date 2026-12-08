@@ -64,7 +64,7 @@ pub(crate) fn classic_extra_shown(id: u32, background: bool, mp: &crate::setting
 /// (as their own close buttons would: they may ask to save) and Cancel. A program that is still there after that (it has no window of
 /// its own, or did not close) is offered for Force close the next time round; Windows' own shell, this program and the system's are
 /// never offered (`lockers::can_close`). Returns whether to try the operation again.
-pub(crate) async fn settle_in_use(paths: Vec<PathBuf>, why: &'static str, handle: AnyWindowHandle, cx: &mut AsyncApp) -> bool {
+pub(crate) async fn settle_in_use(paths: Vec<PathBuf>, why: &'static str, skip: bool, handle: AnyWindowHandle, cx: &mut AsyncApp) -> bool {
     use crate::prompt::Kind;
     use rf_win::lockers;
     // the programs were asked to close and some are still there: the button forces them
@@ -80,7 +80,9 @@ pub(crate) async fn settle_in_use(paths: Vec<PathBuf>, why: &'static str, handle
             labels.push(if force { (t!("Zorla kapat").into(), Kind::Danger) } else { (t!("Programları kapat").into(), Kind::Normal) });
             labels.len() - 1
         });
-        labels.push((t!("İptal").into(), Kind::Normal));
+        // A delete or a move has done everything else before it asks: leaving these is a skip, not a cancel (a Discord report). A
+        // rename has done nothing yet: there it is a cancel.
+        labels.push((if skip { t!("Atla") } else { t!("İptal") }.into(), Kind::Normal));
         let Ok(rx) = handle.update(cx, |_, window, cx| crate::prompt::pick_rich(t!("Kullanımda"), msg, Some(rich), labels, window, cx)) else { return false };
         let Ok(ix) = rx.await else { return false };
         if ix == 0 {
@@ -1099,7 +1101,7 @@ impl FolderView {
                         let r = rx.await;
                         // another program holds it: our own "in use" window (it was Windows' own), see `settle_in_use`
                         if matches!(&r, Ok(Err(e)) if e.is::<fileops::InUse>())
-                            && settle_in_use(vec![f2.clone()], crate::t!("Başka bir programda açık olduğu için yeniden adlandırılamıyor."), handle, cx).await
+                            && settle_in_use(vec![f2.clone()], crate::t!("Başka bir programda açık olduğu için yeniden adlandırılamıyor."), false, handle, cx).await
                         {
                             continue;
                         }

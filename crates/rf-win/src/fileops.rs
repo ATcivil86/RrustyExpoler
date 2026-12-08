@@ -173,7 +173,13 @@ fn quietly(
                     items = left;
                     continue;
                 }
-                return Ok(false);
+                // Skipped: the rest is done already (the engine did everything it could before the question), so this is no
+                // cancel. Said as it is (a Discord report: the card said "Cancelled" although the rest had been deleted). The card's own
+                // Stop meanwhile is a cancel still.
+                if tracker.cancel.load(Ordering::Relaxed) {
+                    return Ok(false);
+                }
+                return Err(HeldSkipped { held, left }.into());
             }
         }
         return run(&left, 0, tracker);
@@ -399,6 +405,23 @@ pub struct Tracker {
     /// that Windows does as a permanent delete (issue 1442).
     pub retitle: Option<Box<dyn Fn(String) + Send + Sync>>,
 }
+
+/// A delete or a move whose items another program held were skipped in the app's "in use" window: everything else was done.
+#[derive(Debug, Clone)]
+pub struct HeldSkipped {
+    pub held: Held,
+    /// The items left where they were.
+    pub left: Vec<PathBuf>,
+}
+
+impl std::fmt::Display for HeldSkipped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let verb = if self.held == Held::Delete { "deleted" } else { "moved" };
+        write!(f, "{} item(s) skipped because another program has them open; the rest was {verb}", self.left.len())
+    }
+}
+
+impl std::error::Error for HeldSkipped {}
 
 /// What a delete or a move was doing when an item turned out to be held by another program (for the app's "in use" window).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
