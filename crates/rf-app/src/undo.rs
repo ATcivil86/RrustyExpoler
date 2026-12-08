@@ -141,6 +141,7 @@ fn undo_op(op: UndoOp, cx: &mut App) {
                 }
             }
             for (dir, items) in groups {
+                let _ = std::fs::create_dir_all(&dir);
                 crate::status_center::transfer_ex(cx, Transfer::Move, items, dir, false);
             }
         }
