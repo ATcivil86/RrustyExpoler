@@ -1178,6 +1178,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Kartlar", "Cards"),
     ("Kart görünümü", "Cards view"),
     ("Liste görünümü", "List view"),
+    ("Fotoğraf görünümü", "Photos view"),
+    ("Fotoğraflar", "Photos"),
     ("Biçim", "Format"),
     ("Sıkıştırma düzeyi", "Compression level"),
     ("Hızlı", "Fast"),
