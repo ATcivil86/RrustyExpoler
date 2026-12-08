@@ -408,7 +408,11 @@ impl DockSystem {
         let band = edge_band().or(shared.band).or(own_band());
         // The active band may still belong to the previous edge during a change.
         let edge = band.map_or(shared.edge, |b| if b.width() < b.height() { DockEdge::Right } else { DockEdge::Bottom });
-        Some((m, placement_area_on_edge(m.work, band, m.rect, edge)))
+        let taskbar_hidden = unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible};
+            FindWindowW(windows::core::w!("Shell_TrayWnd"), None).ok().is_some_and(|h| !IsWindowVisible(h).as_bool())
+        };
+        Some((m, super::layout::placement_area_on_edge_with_taskbar(m.work, band, m.rect, edge, taskbar_hidden)))
     }
 
     /// The last known state of the full-screen check (kept up to date by the watch).
