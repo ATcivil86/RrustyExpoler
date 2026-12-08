@@ -1413,6 +1413,11 @@ impl FolderView {
             }
         }
         if let Location::Path(p) = self.location() {
+            // a drive's root: its name as the sidebar has it, "Backup (D:)" or "Local Disk (C:)", not "D:\" (issue 1432; from the
+            // drive list already read, nothing is asked of the drive here)
+            if let Some(name) = self.places.read(cx).drives.iter().find(|d| same_root(&d.root, p)).map(crate::places::drive_name) {
+                return name;
+            }
             // (the cache only: reading the folder's attributes here would hold the window on a place that has to wake up first;
             // `warm_labels` fills the cache from a worker)
             if let Some(l) = rf_win::localized::label_if_known(p) {
@@ -8832,6 +8837,13 @@ const DEFAULT_ROW_SIZE: u8 = 1;
 
 const SLOW_LOAD: std::time::Duration = std::time::Duration::from_millis(400);
 
+/// Whether `path` is the drive root `root` ("D:\"), written with or without its backslash, in either case. Pure.
+fn same_root(root: &Path, path: &Path) -> bool {
+    let norm = |p: &Path| p.to_string_lossy().trim_end_matches('\\').to_ascii_uppercase();
+    let r = norm(root);
+    r.len() == 2 && r.ends_with(':') && r == norm(path)
+}
+
 fn empty_state(p: &Palette, icon: L, title: String, sub: &'static str) -> impl IntoElement {
     v_flex()
         .flex_1()
@@ -10314,5 +10326,20 @@ mod location_way_tests {
         assert_eq!(location_way(true, false), LocationWay::NewTab);
         assert_eq!(location_way(false, true), LocationWay::NewWindow);
         assert_eq!(location_way(true, true), LocationWay::NewWindow, "Shift wins");
+    }
+}
+
+#[cfg(test)]
+mod drive_title_tests {
+    use super::same_root;
+    use std::path::Path;
+
+    /// Issue 1432: a tab at a drive's root takes the drive's name; only the root itself, not a folder on it.
+    #[test]
+    fn only_a_drive_root_is_named_after_its_drive() {
+        assert!(same_root(Path::new(r"D:\"), Path::new(r"D:\")));
+        assert!(same_root(Path::new(r"D:\"), Path::new("d:")));
+        assert!(!same_root(Path::new(r"D:\"), Path::new(r"D:\Backup")));
+        assert!(!same_root(Path::new(r"D:\"), Path::new(r"E:\")));
     }
 }
