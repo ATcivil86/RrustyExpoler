@@ -1403,6 +1403,9 @@ pub struct Settings {
     pub dock_calendar_url: String,
     /// The dock's islands on a solid fill instead of the glass (off; issue 113).
     pub dock_opaque: bool,
+    /// Optional opacity override for the dock islands (`0..=100%`). `None` keeps the shipped defaults (100% opaque in solid mode, default HyperGlass tint in glass mode).
+    #[serde(default)]
+    pub dock_opacity: Option<u8>,
     /// The glass's tone follows what is behind it (on): light glass with dark text over a bright page. Off: the theme alone decides,
     /// glass or not (issue 388: "the dark theme randomly resets to light" over a bright window).
     pub dock_adaptive_tone: bool,
@@ -1853,6 +1856,7 @@ impl Default for Settings {
             dock_start_main_only: false,
             dock_calendar_url: String::new(),
             dock_opaque: false,
+            dock_opacity: None,
             dock_adaptive_tone: true,
             dock_performance: false,
             dock_show_desktop: false,
@@ -2410,6 +2414,9 @@ impl Settings {
         // HyperGlass: the engine redraws every glass window once when the look changes, and does nothing for the same look again
         HG_SURFACE.store(self.hg_surface.min(100), Ordering::Relaxed);
         rf_win::glass::set_look(self.hyperglass_look());
+        if crate::background::DOCK_PROCESS.load(Ordering::Relaxed) {
+            rf_win::glass::set_tint_opacity_override(self.dock_opacity.map(|v| f32::from(v.min(100)) / 100.0));
+        }
         rf_win::glass::set_freeze_when_behind(self.hg_freeze_behind);
         gpui_windows::SMOOTH_SCROLL.store(self.smooth_scroll, Ordering::Relaxed);
         WINDOWS_FILE_EXPLORER_THEME.store(self.windows_file_explorer_theme, Ordering::Relaxed);

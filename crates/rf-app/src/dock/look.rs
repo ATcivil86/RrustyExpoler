@@ -146,13 +146,34 @@ pub fn set_plain(on: bool) {
     PLAIN.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// The island's own fill, painted only while the glass is not running (starting, failed): dark 0x1C1C1E at 72 %, light 0xF5F5F7 at
-/// 78 %, so the dock is never invisible.
+const OPACITY_UNSET: u8 = u8::MAX;
+static OPACITY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(OPACITY_UNSET);
+
+/// Optional dock island opacity override (`0..=100`, or `None` when untouched).
+pub fn opacity() -> Option<u8> {
+    let v = OPACITY.load(std::sync::atomic::Ordering::Relaxed);
+    (v != OPACITY_UNSET).then_some(v.min(100))
+}
+
+pub fn set_opacity(v: Option<u8>) {
+    let raw = v.map_or(OPACITY_UNSET, |n| n.min(100));
+    OPACITY.store(raw, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn fallback_fill_for(dark: bool, glass_available: bool, plain: bool, opacity: Option<u8>) -> Tint {
+    let rgb = if dark { 0x1C1C1E } else { 0xF5F5F7 };
+    if plain {
+        let alpha = opacity.map_or(1.0, |v| f32::from(v.min(100)) / 100.0);
+        return Tint::new(rgb, alpha);
+    }
+    let alpha = if !glass_available { 1.0 } else if dark { 0.72 } else { 0.78 };
+    Tint::new(rgb, alpha)
+}
+
+/// The island's own fill, painted while the glass is not running (starting, failed) or "solid background" is on.
+/// Keeps "solid background" fully opaque unless the user explicitly adjusted the opacity slider.
 pub fn fallback_fill(dark: bool) -> Tint {
-    // (when glass is turned off via `RUSTYFILES_NO_BACKDROP` or the "solid background" switch this fill is the island's look for good,
-    // so make it opaque)
-    let plain = !crate::settings::glass_available() || plain();
-    if dark { Tint::new(0x1C1C1E, if plain { 1.0 } else { 0.72 }) } else { Tint::new(0xF5F5F7, if plain { 1.0 } else { 0.78 }) }
+    fallback_fill_for(dark, crate::settings::glass_available(), plain(), opacity())
 }
 
 pub fn text(dark: bool) -> Tint {
@@ -229,6 +250,15 @@ mod tests {
     fn the_fallback_fill_is_the_one_the_design_names() {
         assert_eq!(fallback_fill(true), Tint::new(0x1C1C1E, 0.72));
         assert_eq!(fallback_fill(false), Tint::new(0xF5F5F7, 0.78));
+    }
+
+    #[test]
+    fn solid_background_stays_opaque_until_opacity_is_set() {
+        assert_eq!(fallback_fill_for(true, true, true, None), Tint::new(0x1C1C1E, 1.0));
+        assert_eq!(fallback_fill_for(false, true, true, None), Tint::new(0xF5F5F7, 1.0));
+        assert_eq!(fallback_fill_for(true, true, true, Some(40)), Tint::new(0x1C1C1E, 0.40));
+        assert_eq!(fallback_fill_for(false, true, true, Some(0)), Tint::new(0xF5F5F7, 0.0));
+        assert_eq!(fallback_fill_for(true, false, false, None), Tint::new(0x1C1C1E, 1.0));
     }
 
     #[test]
