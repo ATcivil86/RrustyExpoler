@@ -1599,8 +1599,12 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
 
     /// Files › Open items with a single click: a plain click (no ⌘ or ⇧) opens.
     @objc private func singleClicked(_ sender: Any?) {
-        let row = table.clickedRow
-        guard row >= 0, AppSettings.singleClick != .never, NSEvent.modifierFlags.intersection([.command, .shift]).isEmpty,
+        singleClickRow(table.clickedRow)
+    }
+
+    /// Opens `row` when Files › Open items with a single click applies (issue 1511).
+    func singleClickRow(_ row: Int, modifiers: NSEvent.ModifierFlags = NSEvent.modifierFlags) {
+        guard row >= 0, AppSettings.singleClick != .never, modifiers.intersection([.command, .shift]).isEmpty,
             let item = folder?.item(row: UInt32(row))
         else { return }
         if AppSettings.singleClick == .always || (item.isDir && !display.isPackage(item)) { openSelected() }
