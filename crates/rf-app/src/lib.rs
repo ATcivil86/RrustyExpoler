@@ -1189,7 +1189,7 @@ pub fn main() {
         installer::set_beta_updates(cx.global::<settings::Settings>().beta_updates);
         installer::spawn_checks(cx, |cx| cx.refresh_windows());
         // add-on updates: looked for in the background, offered in the status bar (or installed, when the user wants that)
-        if std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_none() && !bar_preview {
+        if !bar_preview {
             addons_page::start_checks(cx);
         }
         // HyperDownload's browser registration, when an older rustyfiles wrote it without an extension id this one knows

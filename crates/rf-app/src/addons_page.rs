@@ -136,12 +136,9 @@ pub fn update_waiting() -> Option<String> {
     WAITING.lock().ok()?.first().map(|i| format!("{} {}", i.name, i.version))
 }
 
-/// Starts the background checks for add-on updates (installed copies with their own settings only: a test copy shares the user's
-/// add-ons and must not update them).
+/// Starts the background checks for add-on updates. (A test copy with its own `RUSTYFILES_CONFIG_DIR` has its own add-ons there,
+/// so it checks and updates only those; `RUSTYFILES_ADDONS_MANIFEST` gives it a list of its own.)
 pub fn start_checks(cx: &mut App) {
-    if std::env::var_os("RUSTYFILES_CONFIG_DIR").is_some_and(|d| !d.is_empty()) {
-        return;
-    }
     cx.spawn(async move |cx| {
         cx.background_executor().timer(std::time::Duration::from_secs(30)).await;
         loop {
