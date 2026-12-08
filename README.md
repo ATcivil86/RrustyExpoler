@@ -241,7 +241,8 @@ column by column, as Explorer's does), compact items like Explorer's compact vie
 preview pane, search, colour tags, the Shelf, libraries, network shares and FTP. The Saved views
 menu beside Layout saves the current layout, sorting, grouping and Details columns under a name.
 Apply one to the current folder or its existing subfolders; directory links and junctions are not
-followed. Applying one turns off shared layouts after a confirmation. Named presets are kept in
+followed. Right-click a saved view to save over it or delete it. Applying one turns off shared layouts
+after a confirmation. Named presets are kept in
 `named-views.json` in the configuration folder; deleting it removes the presets, not the layouts
 already applied to folders. A Git status
 column. Folder sizes on demand: click "Calculate size"; they are remembered across restarts and can

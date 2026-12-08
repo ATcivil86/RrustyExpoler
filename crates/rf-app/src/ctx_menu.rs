@@ -1018,6 +1018,7 @@ impl FolderView {
         let new_menu = matches!(&which, BarMenu::New);
         let sort_menu = matches!(&which, BarMenu::Sort);
         let layout_menu = matches!(&which, BarMenu::View { .. });
+        let named_views_menu = matches!(&which, BarMenu::NamedViews);
         let original_icons = explorer_theme && (new_menu || sort_menu || layout_menu);
         let context_style = matches!(&which, BarMenu::More) || original_icons;
         let items = match which {
@@ -1178,6 +1179,8 @@ impl FolderView {
             } else {
                 fluent_menu::show_context(menu, pos, window, cx);
             }
+        } else if named_views_menu {
+            fluent_menu::show_fit(Menu { quick: Vec::new(), items }, pos, window, cx);
         } else {
             fluent_menu::show(Menu { quick: Vec::new(), items }, pos, window, cx);
         }

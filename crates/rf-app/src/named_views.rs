@@ -150,32 +150,36 @@ pub fn menu(view: WeakEntity<FolderView>, available: bool, cx: &mut App) -> Vec<
     };
     let save_view = view.clone();
     let mut items = vec![Item::action(t!("Save current view…"), MenuIcon::Lucide(L::Save), move |window, cx| {
-        save_dialog(save_view.clone(), window, cx);
+        save_dialog(save_view.clone(), String::new(), window, cx);
     }).enabled(available)];
     if !entries.is_empty() {
         items.push(Item::Separator);
     }
-    let mut delete_items = Vec::new();
     for saved in entries {
         let apply = saved.clone();
         let apply_view = view.clone();
         let name = saved.name.clone();
         let delete_name = name.clone();
-        delete_items.push(Item::action(name.clone(), MenuIcon::None, move |window, cx| {
-            delete_dialog(delete_name.clone(), window, cx);
-        }));
+        let save_name = name.clone();
+        let save_view = view.clone();
+        let context = vec![
+            Item::action(name.clone(), MenuIcon::None, |_, _| {}).enabled(false),
+            Item::Separator,
+            Item::action(t!("Kaydet"), MenuIcon::Lucide(L::Save), move |window, cx| {
+                save_dialog(save_view.clone(), save_name.clone(), window, cx);
+            }).enabled(available),
+            Item::action(t!("Sil"), MenuIcon::Lucide(L::Trash), move |window, cx| {
+                delete_dialog(delete_name.clone(), window, cx);
+            }),
+        ];
         items.push(Item::action(name, MenuIcon::None, move |window, cx| {
             apply_dialog(apply_view.clone(), apply.clone(), window, cx);
-        }).enabled(available));
-    }
-    if !delete_items.is_empty() {
-        items.push(Item::Separator);
-        items.push(Item::sub(t!("Delete saved view"), MenuIcon::Lucide(L::Trash), delete_items));
+        }).enabled(available).context(context));
     }
     items
 }
 
-fn save_dialog(view: WeakEntity<FolderView>, window: &mut Window, cx: &mut App) {
+fn save_dialog(view: WeakEntity<FolderView>, name: String, window: &mut Window, cx: &mut App) {
     let Some(view) = view.upgrade() else { return };
     let snapshot = {
         let view = view.read(cx);
@@ -189,7 +193,7 @@ fn save_dialog(view: WeakEntity<FolderView>, window: &mut Window, cx: &mut App) 
     crate::prompt::show(
         t!("Save current view"),
         None,
-        Some((String::new(), t!("View name").to_string())),
+        Some((name, t!("View name").to_string())),
         vec![
             crate::prompt::Button::new(t!("Kaydet"), crate::prompt::Kind::Primary, move |text, window, cx| {
                 let name = text.unwrap_or_default().trim().to_string();
