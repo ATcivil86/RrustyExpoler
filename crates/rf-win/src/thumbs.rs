@@ -11,7 +11,10 @@ use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DIBSECTION, DeleteObject, GetDC, GetDIBits, GetObjectW, HBITMAP,
     HGDIOBJ, ReleaseDC,
 };
-use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_MODE_BACKGROUND_BEGIN};
+use windows::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END, THREAD_PRIORITY_BELOW_NORMAL,
+    THREAD_PRIORITY_NORMAL,
+};
 use windows::Win32::UI::Shell::{
     IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
     SIIGBF_RESIZETOFIT, SIIGBF_THUMBNAILONLY,
@@ -150,6 +153,78 @@ pub fn set_video_thumbnail(f: fn(&Path, u32) -> Option<Bgra>) {
     let _ = VIDEO_THUMBNAIL.set(f);
 }
 
+thread_local! {
+    /// Set on a pool worker while it is making the tiles of a folder that was just opened (`Burst`).
+    static BURST_TILE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn in_burst() -> bool {
+    BURST_TILE.with(|c| c.get())
+}
+
+/// After a folder opens, its first tiles are the ones the user is looking at: for this long they are made at normal
+/// priority instead of the background one (issue 1342). After it the workers are back in background mode, however much
+/// is left in the folder. 48 cold PNGs at 256 px on 8 cores: 2.7 s through the shell in background mode, 0.64 s here.
+const BURST: std::time::Duration = std::time::Duration::from_millis(2000);
+/// The pool counts as quiet after this long with nothing to do: only a folder that was just opened gets a burst, not
+/// a folder being scrolled through for minutes (whose workers never go idle for this long).
+const QUIET: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Whether the workers may run at normal priority right now, and until when.
+struct Burst {
+    until: Mutex<Option<std::time::Instant>>,
+    quiet_since: Mutex<Option<std::time::Instant>>,
+}
+
+impl Default for Burst {
+    fn default() -> Self {
+        // a pool that has just been made is quiet: the first folder opened in the app gets its burst too
+        Self { until: Mutex::new(None), quiet_since: Mutex::new(Some(std::time::Instant::now())) }
+    }
+}
+
+impl Burst {
+    /// Called when a worker finds nothing left to do. The burst is not cut short by it: the grid asks for its tiles a
+    /// frame at a time, so the queue is empty between frames while the folder is still being filled.
+    fn quiet(&self) {
+        let mut q = self.quiet_since.lock();
+        if q.is_none() {
+            *q = Some(std::time::Instant::now());
+        }
+    }
+
+    fn start(&self) {
+        let mut u = self.until.lock();
+        if u.is_none() {
+            *u = Some(std::time::Instant::now() + BURST);
+        }
+    }
+
+    /// Called for every request the pool is given: only the first of a folder that was just opened starts a burst.
+    fn arm(&self) {
+        let mut q = self.quiet_since.lock();
+        let quiet = q.is_some_and(|t| t.elapsed() >= QUIET);
+        *q = None;
+        drop(q);
+        if quiet {
+            self.start();
+        }
+    }
+
+    /// Whether the next picture should be made at normal priority.
+    fn wanted(&self) -> bool {
+        let mut u = self.until.lock();
+        match *u {
+            Some(t) if std::time::Instant::now() < t => true,
+            Some(_) => {
+                *u = None;
+                false
+            }
+            None => false,
+        }
+    }
+}
+
 pub fn get_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
     if matches!(kind, Kind::Thumbnail) {
         if let Some(b) = design_thumbnail(path, size) {
@@ -185,6 +260,19 @@ pub fn get_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
         if crate::psd_thumb::handles(path)
             && let Some(b) = crate::psd_thumb::thumbnail(path, size)
         {
+            return Ok(b);
+        }
+        // An ordinary picture file (JPEG, PNG, BMP, GIF, TIFF, WebP) decoded where the call is made: the shell hands a
+        // thumbnail of such a file over through its thumbnail cache, a handler and another apartment, and with several
+        // tiles asked for at once it is both slower and unsteadier (issue 1342). 48 cold tiles at 256 px, five
+        // alternating runs: PNG 1.4 s through the shell and 0.65 s here (2.2x), progressive JPEG 9.8 s and 3.7 s
+        // (2.6x), baseline JPEG 0.56 s and 0.47 s.
+        //
+        // Read by our own decoder rather than by WIC's: on a 6 MP progressive JPEG zune-jpeg took 130 to 230 ms a tile
+        // where WIC took 200 to 2400 ms, the same picture in the same process. Only while the folder's first tiles are
+        // being made at normal priority (`Burst`): in background mode the shell is the better deal, because it decodes
+        // in another process at its own priority.
+        if in_burst() && crate::pane_picture::handles(path) && let Some(b) = crate::look::decode::own_picture_thumbnail(path, size) {
             return Ok(b);
         }
     }
@@ -531,6 +619,7 @@ pub struct ThumbPool {
     wake: Sender<()>,
     on_done: Arc<dyn Fn(Response) + Send + Sync>,
     lane: std::sync::OnceLock<Lane>,
+    burst: Arc<Burst>,
 }
 
 impl ThumbPool {
@@ -539,23 +628,37 @@ impl ThumbPool {
         let (wake, rx): (Sender<()>, Receiver<()>) = crossbeam_channel::unbounded();
         let on_done: Arc<dyn Fn(Response) + Send + Sync> = Arc::new(on_done);
         keep_gdiplus_alive();
+        let burst = Arc::new(Burst::default());
         for i in 0..workers {
             let stack = stack.clone();
             let rx = rx.clone();
             let on_done = on_done.clone();
+            let burst = burst.clone();
             std::thread::Builder::new()
                 .name(format!("rf-thumb-{i}"))
                 .spawn(move || {
-                    unsafe {
-                        // Background mode lowers CPU *and* I/O priority: never compete with the user's work.
-                        let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
-                        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-                    }
+                    // Background mode lowers CPU *and* I/O priority: never compete with the user's work. Except for the
+                    // first tiles of a folder the user has just opened, which are the ones they are looking at (`Burst`).
+                    let mut normal = false;
+                    let mut set = |want: bool| unsafe {
+                        let _ = SetThreadPriority(GetCurrentThread(), if want { THREAD_MODE_BACKGROUND_END } else { THREAD_MODE_BACKGROUND_BEGIN });
+                        let _ = SetThreadPriority(GetCurrentThread(), if want { THREAD_PRIORITY_NORMAL } else { THREAD_PRIORITY_BELOW_NORMAL });
+                    };
+                    set(false);
                     ensure_com();
                     while rx.recv().is_ok() {
                         loop {
                             let req = stack.lock().pop();
-                            let Some(req) = req else { break };
+                            let Some(req) = req else {
+                                burst.quiet();
+                                break;
+                            };
+                            let want = burst.wanted();
+                            if want != normal {
+                                set(want);
+                                normal = want;
+                                BURST_TILE.with(|c| c.set(want));
+                            }
                             let started = std::time::Instant::now();
                             let image = make_or_read(&req).map(Arc::new);
                             on_done(Response { key: req.key, image, dropped: false, waited: started - req.queued, took: started.elapsed(), urgent: false });
@@ -564,13 +667,14 @@ impl ThumbPool {
                 })
                 .ok();
         }
-        Self { stack, wake, on_done, lane: std::sync::OnceLock::new() }
+        Self { stack, wake, on_done, lane: std::sync::OnceLock::new(), burst }
     }
 
     pub fn request(&self, req: Request) {
         if req.urgent {
             return self.request_urgent(req);
         }
+        self.burst.arm();
         let mut s = self.stack.lock();
         // Bound the backlog: drop the oldest (scrolled-away) requests.
         let dropped: Vec<Request> = if s.len() > 512 { s.drain(0..256).collect() } else { Vec::new() };
@@ -603,11 +707,27 @@ impl ThumbPool {
         if let Some(l) = self.lane.get() {
             l.queue.lock().clear();
         }
+        // Navigating to another folder: what it asks for next is what the user is about to look at (issue 1342).
+        self.burst.start();
     }
 }
 
 #[cfg(test)]
 mod tests {
+    /// Issue 1342: the tiles of a folder just opened are made at normal priority, and asking for them a frame at a time
+    /// (which empties the queue between frames) must not end that early.
+    #[test]
+    fn a_folder_just_opened_keeps_its_tiles_at_normal_priority() {
+        let b = super::Burst::default();
+        assert!(!b.wanted(), "a pool with nothing to do runs in background mode");
+        b.start();
+        assert!(b.wanted(), "an opened folder starts the burst");
+        b.quiet();
+        assert!(b.wanted(), "the queue empty between two frames is not the end of it");
+        b.start();
+        assert!(b.wanted(), "a second clear does not push the end further out");
+    }
+
     /// Issue 1440: a JPG the shell gave no thumbnail for showed its icon. Our own decoders make one from the file alone, at the asked
     /// size, upright, whatever Windows' codecs do; only picture types every PC reads are tried this way.
     #[test]
