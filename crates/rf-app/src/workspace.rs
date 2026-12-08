@@ -1428,7 +1428,7 @@ impl Workspace {
             t.right = None;
             t.right_active = false;
             t.left.update(cx, |v, cx| {
-                v.dual = false;
+                v.leave_split();
                 v.set_picking(patterns.clone(), folders_only, cx);
             });
         }
@@ -1879,7 +1879,7 @@ impl Workspace {
             }
             self.tabs[ix].right = None;
             self.tabs[ix].right_active = false;
-            self.tabs[ix].left.update(cx, |v, _| v.dual = false);
+            self.tabs[ix].left.update(cx, |v, _| v.leave_split());
         } else {
             let loc = self.tabs[ix].left.read(cx).location().clone();
             if !dual_pane_allowed(self.picker.is_some(), matches!(loc, Location::Settings)) {
@@ -1893,6 +1893,59 @@ impl Workspace {
         }
         self.focus_active(window, cx);
         cx.notify();
+    }
+
+    /// Shift+F2: the two panes' folders are compared, or no longer. Each pane marks what the other folder lacks, what is newer or
+    /// older there and what differs (as Total Commander's "Compare directories"). The marks follow the folders as they change. A
+    /// tab with one pane gets its second pane first. Nothing is selected, on and off: the user's selection stays theirs ("Farklı
+    /// olanları seç" selects what is worth copying when asked).
+    fn toggle_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ix = self.active;
+        if self.tabs[ix].right.is_none() {
+            self.toggle_dual_pane(window, cx);
+        }
+        let Tab { left, right, .. } = self.tabs[ix].clone();
+        // (Settings stays a single pane)
+        let Some(right) = right else { return };
+        if left.read(cx).is_compared() {
+            for v in [&left, &right] {
+                v.update(cx, |v, cx| {
+                    v.compare = None;
+                    cx.notify();
+                });
+            }
+        } else {
+            let (first, second) = crate::folder_view::compare::CompareLink::pair(&left, &right);
+            for (v, link) in [(&left, first), (&right, second)] {
+                v.update(cx, |v, cx| {
+                    v.compare = Some(link);
+                    cx.notify();
+                });
+            }
+        }
+        cx.notify();
+    }
+
+    /// "Farklı olanları seç": the active pane selects what is worth copying to the other one, the tab's comparison started first
+    /// if it is not on. The other pane's selection is left as it is.
+    fn select_compare_differences(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.tabs[self.active].left.read(cx).is_compared() {
+            self.toggle_compare(window, cx);
+        }
+        let pane = self.active_tab().clone();
+        pane.update(cx, |v, cx| v.select_compare_differences(cx));
+    }
+
+    /// The files that only their contents can tell apart (same name, size and time in both panes) read and compared, the tab's
+    /// comparison started first if it is not on.
+    fn compare_contents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.tabs[self.active].left.read(cx).is_compared() {
+            self.toggle_compare(window, cx);
+        }
+        let Tab { left, right, .. } = self.tabs[self.active].clone();
+        if let Some(right) = right {
+            crate::folder_view::compare::check_contents(&left, &right, window, cx);
+        }
     }
 
     /// Names the pane that owns the settings page's lens: the focused pane of the shown tab when `owner`, else none.
@@ -2788,7 +2841,7 @@ impl Workspace {
             t.left = right;
         }
         t.right_active = false;
-        t.left.update(cx, |v, _| v.dual = false);
+        t.left.update(cx, |v, _| v.leave_split());
         self.focus_active(window, cx);
         cx.notify();
     }
@@ -6364,6 +6417,27 @@ impl Workspace {
                 has_dur = dur_shown;
                 left = left.child(div().text_color(p.text).child(s));
             }
+            // a compared split tab (Shift+F2): what this pane's marks count, and the way to end the comparison
+            if let Some(marks) = tab.compare_marks(cx) {
+                left = left.child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(Icon::new(L::GitCompareArrows).size(px(12.)))
+                        .children(crate::folder_view::compare::summary_chips(&marks.summary, p))
+                        .child(
+                            div()
+                                .id("cmp-end")
+                                .p_0p5()
+                                .rounded(theme::RADIUS_SM)
+                                .cursor_pointer()
+                                .hover(|s| s.bg(p.hover).text_color(p.text))
+                                .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Karşılaştırmayı bitir")).build(w, cx))
+                                .child(Icon::new(L::X).size(px(12.)))
+                                .on_click(|_, window, cx| window.dispatch_action(Box::new(ComparePanes), cx)),
+                        ),
+                );
+            }
             if loading {
                 // a search says which step it is on (issue 67)
                 let text = tab.search_stage.map_or_else(|| t!("Yükleniyor…").to_string(), |s| s.text().to_string());
@@ -8100,6 +8174,9 @@ impl Render for Workspace {
                 crate::settings::update(cx, |s| s.sidebar_open = v);
             }))
             .on_action(cx.listener(|this, _: &ToggleDualPane, window, cx| this.toggle_dual_pane(window, cx)))
+            .on_action(cx.listener(|this, _: &ComparePanes, window, cx| this.toggle_compare(window, cx)))
+            .on_action(cx.listener(|this, _: &CompareContents, window, cx| this.compare_contents(window, cx)))
+            .on_action(cx.listener(|this, _: &SelectCompareDifferences, window, cx| this.select_compare_differences(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleShelf, _, cx| this.toggle_shelf(cx)))
             .on_action(cx.listener(|_, _: &ToggleFullscreen, window, _| window.toggle_fullscreen()))
             .on_action(cx.listener(|this, _: &ToggleAlwaysOnTop, window, _| this.toggle_always_on_top(window)))
