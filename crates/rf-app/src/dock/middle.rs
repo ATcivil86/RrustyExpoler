@@ -1257,9 +1257,19 @@ fn item_icons(item: &DockItem) -> Option<Vec<IconSource>> {
 }
 
 /// The icon key and sources of every item, in the items' order. Worked out when the items change: the Downloads folder's place is a
-/// call to the shell, and a key is a string, neither of which belongs in a frame. The key is that of the first source, the app's own.
+/// call to the shell, and a key is a string, neither of which belongs in a frame. An app's key is the app's own: two apps can share
+/// their first source and still show different pictures - every WeChat mini program sets its own logo on a window of the same runtime
+/// - and a key per app keeps one applet's picture out of another's. (Before, the key was the first source, which the loader could
+/// then leave for a window's icon: every mini program, and every page of the same engine, shared one cached picture.) A place's key
+/// is that of its first source.
 fn icon_sources(items: &[DockItem]) -> Vec<Option<(String, Vec<IconSource>)>> {
-    items.iter().map(|i| item_icons(i).and_then(|srcs| srcs.first().map(|first| (plan::icon_key(first), srcs.clone())))).collect()
+    items
+        .iter()
+        .map(|i| match i {
+            DockItem::App(a) => Some((format!("app:{}", a.key), a.icon_chain())),
+            _ => item_icons(i).and_then(|srcs| srcs.first().map(|first| (plan::icon_key(first), srcs.clone()))),
+        })
+        .collect()
 }
 
 /// The identity every item's feedback is kept under (empty for the separator and the places), in the items' order.
@@ -1778,7 +1788,39 @@ mod tests {
         assert!(items.iter().any(|i| matches!(i, DockItem::App(a) if a.key == "b")), "b runs: it stays in the middle");
         assert!(!items.iter().any(|i| matches!(i, DockItem::App(a) if a.key == "a")));
     }
-    use super::{BASELINE, L, vol_hud_look, DOT_DROP, DockItem, ICON_REST, MIN_MOVE, Place, Slot, Task, icon_count, item_icons, look, magnify, model, move_needs_frame, plan};
+    use super::{BASELINE, L, vol_hud_look, DOT_DROP, DockItem, ICON_REST, MIN_MOVE, Place, Slot, Task, icon_count, icon_sources, item_icons, look, magnify, model, move_needs_frame, plan};
+
+    #[test]
+    fn two_apps_that_share_a_program_file_keep_their_icons_apart() {
+        use std::path::PathBuf;
+        use rf_win::dock::IconSource;
+        let task = |hwnd: isize, id: &str| Task {
+            hwnd,
+            title: String::new(),
+            pid: hwnd as u32,
+            exe: Some(PathBuf::from(r"C:\wx\WeChatAppEx.exe")),
+            app_id: Some(id.into()),
+            minimized: false,
+            relaunch: None,
+        };
+        let groups = |a: isize, b: isize| {
+            vec![
+                ("tencent.wmpf.wxa_1".to_string(), vec![task(a, "tencent.wmpf.wxa_1")]),
+                ("tencent.wmpf.wxb_2".to_string(), vec![task(b, "tencent.wmpf.wxb_2")]),
+            ]
+        };
+        let keys = |items: &[DockItem]| -> Vec<(String, Vec<IconSource>)> {
+            icon_sources(items).into_iter().flatten().filter(|(k, _)| k.starts_with("app:")).collect()
+        };
+        let apps = model::merge(&[], groups(1, 2), 0);
+        let got = keys(&apps);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].1.first(), got[1].1.first(), "the same first source: the runtime's program file");
+        assert_ne!(got[0].0, got[1].0, "an icon per app: one applet's logo is not drawn for another");
+        // the same app with its windows in another order keeps its key: a cached picture is not asked for again
+        let reordered = model::merge(&[], vec![("tencent.wmpf.wxa_1".to_string(), vec![task(2, "tencent.wmpf.wxa_1"), task(1, "tencent.wmpf.wxa_1")])], 0);
+        assert_eq!(keys(&reordered)[0].0, got[0].0);
+    }
 
     /// Win+1 .. Win+9 count the apps only, as Windows' taskbar counts its buttons.
     #[test]
