@@ -689,6 +689,10 @@ final class SidebarListView: HoverView {
                 let busy = SidebarView.isEjecting(url)
                 b.add(busy ? String(localized: "Ejecting…") : String(localized: "Eject"), "eject", enabled: !busy) { owner.onEject?(url) }
             }
+            if RemovableFormat.mayOffer(url), let window {
+                b.separator()
+                b.add(String(localized: "Format…"), "hard-drive") { RemovableFormat.show(url, in: window) }
+            }
         }
         return b.done()
     }
