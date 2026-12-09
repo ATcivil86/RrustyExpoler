@@ -527,8 +527,7 @@ fn button(id: &'static str, label: &'static str, primary: bool, p: &Palette) -> 
         .tab_index(0)
         .when(primary, |d| d.bg(p.accent).text_color(p.accent_text))
         .when(!primary, |d| d.bg(p.hover).border_1().border_color(p.border))
-        .when(primary, |d| d.hover(|s| s.opacity(0.85)).active(|s| s.opacity(0.8)))
-        .when(!primary, |d| d.hover(|s| s.bg(p.dialog_button_hover())).active(|s| s.bg(p.dialog_button_pressed())))
+        .hover(|s| s.opacity(0.85))
         .child(label)
 }
 

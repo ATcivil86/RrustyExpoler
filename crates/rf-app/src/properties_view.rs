@@ -2297,11 +2297,10 @@ impl Render for PropsView {
                 .justify_center()
                 .rounded(theme::RADIUS_SM)
                 .text_sm()
-                .cursor_pointer()
                 .when(primary, |d| d.bg(p.accent).text_color(p.accent_text))
                 .when(!primary, |d| d.bg(p.hover).border_1().border_color(p.border))
-                .when(primary, |d| d.hover(|s| s.opacity(0.9)).active(|s| s.opacity(0.8)))
-                .when(!primary, |d| d.hover(|s| s.bg(p.dialog_button_hover())).active(|s| s.bg(p.dialog_button_pressed())))
+                .hover(|s| s.opacity(0.9))
+                .active(|s| s.opacity(0.8))
                 .child(label)
         };
         let dirty = self.dirty(cx);

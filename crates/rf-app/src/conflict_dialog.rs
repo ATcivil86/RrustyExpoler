@@ -343,8 +343,7 @@ fn button(p: &Palette, id: &'static str, text: &'static str, primary: bool) -> S
         .bg(if primary { p.accent } else { p.hover })
         .text_color(if primary { p.accent_text } else { p.text })
         .when(!primary, |d| d.border_1().border_color(p.border))
-        .when(primary, |d| d.hover(|s| s.opacity(0.9)).active(|s| s.opacity(0.8)))
-        .when(!primary, |d| d.hover(|s| s.bg(p.dialog_button_hover())).active(|s| s.bg(p.dialog_button_pressed())))
+        .hover(|s| s.opacity(0.9))
         .child(text)
 }
 
