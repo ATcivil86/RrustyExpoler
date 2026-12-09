@@ -403,15 +403,17 @@ pub fn clear_async(dir: Option<PathBuf>) {
         .ok();
 }
 
-/// A request's place in the cache, or `None` when it is not for the cache (off, an icon, too big, a folder, a file that
-/// cannot be asked about). `kind` is 1 for a thumbnail that falls back to an icon and 2 for one that does not.
+/// A request's place in the cache, or `None` when it is not for the cache (off, an icon, too big, something that is neither a
+/// file nor a folder, a path that cannot be asked about). `kind` is 1 for a thumbnail that falls back to an icon, 2 for one that
+/// does not and 3 for a folder's own picture: the shell caches pictures of files only, so a folder of albums was drawn again on
+/// every visit, 43 ms a tile (issue 1342).
 pub fn key_for(path: &Path, px: u32, fit: u32, kind: u8) -> Option<(Arc<Store>, Key)> {
     if px > MAX_PX || fit > MAX_PX {
         return None;
     }
     let store = store()?;
     let m = fs::metadata(path).ok()?;
-    if !m.is_file() {
+    if !m.is_file() && !m.is_dir() {
         return None;
     }
     let mtime = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
@@ -592,7 +594,9 @@ mod tests {
         fs::write(&f, b"three").unwrap();
         let (_, k2) = key_for(&f, 256, 0, 1).unwrap();
         assert_ne!(k1.name(), k2.name(), "a changed file is never shown stale");
-        assert!(key_for(&dir, 256, 0, 1).is_none(), "a folder's preview is not kept");
+        // a folder's own picture is kept as well, under its own kind (issue 1342)
+        let (_, d1) = key_for(&dir, 256, 0, 3).expect("a folder's picture");
+        assert_ne!(d1.name(), k1.name(), "a folder and a file are different tiles");
         assert!(key_for(&f, 1024, 0, 1).is_none(), "a big picture is not kept");
         configure(Some(dir.join("cache")), false, 64);
         assert!(key_for(&f, 256, 0, 1).is_none(), "switched off");
