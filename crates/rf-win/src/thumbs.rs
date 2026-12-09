@@ -262,16 +262,10 @@ pub fn get_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
         {
             return Ok(b);
         }
-        // An ordinary picture file (JPEG, PNG, BMP, GIF, TIFF, WebP) decoded where the call is made: the shell hands a
-        // thumbnail of such a file over through its thumbnail cache, a handler and another apartment, and with several
-        // tiles asked for at once it is both slower and unsteadier (issue 1342). 48 cold tiles at 256 px, five
-        // alternating runs: PNG 1.4 s through the shell and 0.65 s here (2.2x), progressive JPEG 9.8 s and 3.7 s
-        // (2.6x), baseline JPEG 0.56 s and 0.47 s.
-        //
-        // Read by our own decoder rather than by WIC's: on a 6 MP progressive JPEG zune-jpeg took 130 to 230 ms a tile
-        // where WIC took 200 to 2400 ms, the same picture in the same process. Only while the folder's first tiles are
-        // being made at normal priority (`Burst`): in background mode the shell is the better deal, because it decodes
-        // in another process at its own priority.
+        // An ordinary picture file decoded here rather than through the shell, which hands its picture over through a
+        // cache, a handler and another apartment: 1.4 s for 48 cold PNGs at 256 px against 0.65 s here, and unsteadier
+        // with several tiles asked for at once. Only during `Burst`: in background mode the shell decodes in another
+        // process at its own priority, which is the better deal (issue 1342).
         if in_burst() && crate::pane_picture::handles(path) && let Some(b) = crate::look::decode::own_picture_thumbnail(path, size) {
             return Ok(b);
         }
