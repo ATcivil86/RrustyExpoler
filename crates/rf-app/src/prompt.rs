@@ -60,6 +60,7 @@ pub struct DialogView {
     message: Option<SharedString>,
     error: Option<SharedString>,
     input: Option<Entity<InputState>>,
+    fit_input_max: Option<f32>,
     /// The text box hides what is typed (a password): it has an eye button that shows it, and while shown it can be copied (issue
     /// 204: "A button to see what is being typed when extracting or creating a password protected compressed file").
     masked: bool,
@@ -109,6 +110,17 @@ pub fn show(
     show_with(title, message, input, Vec::new(), buttons, window, cx)
 }
 
+pub fn show_fitting_input(
+    title: impl Into<SharedString>,
+    input: (String, String),
+    buttons: Vec<Button>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let max = (f32::from(window.bounds().size.width) - 32.).max(1.);
+    show_inner(title, None, Some(input), false, Vec::new(), Vec::new(), buttons, None, Some(max), window, cx)
+}
+
 /// `show` plus option rows under the text box.
 pub fn show_with(
     title: impl Into<SharedString>,
@@ -119,7 +131,7 @@ pub fn show_with(
     window: &mut Window,
     cx: &mut App,
 ) {
-    show_inner(title, message, input, false, choices, Vec::new(), buttons, None, window, cx)
+    show_inner(title, message, input, false, choices, Vec::new(), buttons, None, None, window, cx)
 }
 
 /// A plain notice with one button.
@@ -176,13 +188,13 @@ pub fn pick_rich(
             })
         })
         .collect();
-    show_inner(title, Some(message), None, false, Vec::new(), Vec::new(), buttons, rich, window, cx);
+    show_inner(title, Some(message), None, false, Vec::new(), Vec::new(), buttons, rich, None, window, cx);
     rx
 }
 
 /// A dialog whose text box hides what is typed (passwords).
 pub fn show_secret(title: impl Into<SharedString>, message: Option<String>, placeholder: String, buttons: Vec<Button>, window: &mut Window, cx: &mut App) {
-    show_inner(title, message, Some((String::new(), placeholder)), true, Vec::new(), Vec::new(), buttons, None, window, cx)
+    show_inner(title, message, Some((String::new(), placeholder)), true, Vec::new(), Vec::new(), buttons, None, None, window, cx)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -195,11 +207,12 @@ fn show_inner(
     checks: Vec<Check>,
     buttons: Vec<Button>,
     rich: Option<Rich>,
+    fit_input_max: Option<f32>,
     window: &mut Window,
     cx: &mut App,
 ) {
     let restore = window.focused(cx);
-    let parts = Parts { title: title.into(), message, input, masked, choices, checks, buttons, rich };
+    let parts = Parts { title: title.into(), message, input, masked, choices, checks, buttons, rich, fit_input_max };
     // on HyperGlass the dialog is a window of its own on the same glass: a dialog drawn inside the window can
     // only be a plain card over it
     let owner_hwnd = crate::look::window::hwnd_of(window);
@@ -224,6 +237,7 @@ struct Parts {
     checks: Vec<Check>,
     buttons: Vec<Button>,
     rich: Option<Rich>,
+    fit_input_max: Option<f32>,
 }
 
 /// The dialog as a window of its own over `window` (its owner: it stays above it and minimizes with it), centred on it, on
@@ -311,7 +325,7 @@ const PLAIN_W: f32 = 440.;
 const RICH_W: f32 = 520.;
 
 fn make_view(parts: Parts, owner: Option<AnyWindowHandle>, window: &mut Window, cx: &mut App) -> Entity<DialogView> {
-    let Parts { title, message, input, masked, choices, checks, buttons, rich } = parts;
+    let Parts { title, message, input, masked, choices, checks, buttons, rich, fit_input_max } = parts;
     cx.new(|cx| {
         let input = input.map(|(initial, placeholder)| {
             cx.new(|cx| {
@@ -325,7 +339,7 @@ fn make_view(parts: Parts, owner: Option<AnyWindowHandle>, window: &mut Window, 
                 if let InputEvent::PressEnter { .. } = ev {
                     this.press_primary(window, cx);
                 } else if let InputEvent::Change = ev {
-                    if this.error.take().is_some() {
+                    if this.error.take().is_some() || this.fit_input_max.is_some() {
                         cx.notify();
                     }
                 }
@@ -339,6 +353,7 @@ fn make_view(parts: Parts, owner: Option<AnyWindowHandle>, window: &mut Window, 
             message: message.map(Into::into),
             error: None,
             input,
+            fit_input_max,
             masked,
             choices,
             checks,
@@ -502,6 +517,14 @@ impl Render for DialogView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window);
         let windowed = self.owner.is_some();
+        let width = if let (Some(max), Some(input)) = (self.fit_input_max, self.input.as_ref()) {
+            let value = input.read(cx).value();
+            let mut style = window.text_style();
+            style.font_family = gpui_kit::component::theme::Theme::global(cx).font_family.clone();
+            let text_width = f32::from(window.text_system().layout_line(value.as_ref(), window.rem_size(), &[style.to_run(value.len())], None).width);
+            let max = if windowed { max } else { max.min((f32::from(window.bounds().size.width) - 32.).max(1.)) };
+            input_dialog_width(text_width, max)
+        } else if self.rich.is_some() { RICH_W } else { PLAIN_W };
         let mut buttons = h_flex().gap_2().justify_end();
         for (ix, b) in self.buttons.iter().enumerate() {
             let (bg, fg) = match b.kind {
@@ -617,12 +640,14 @@ impl Render for DialogView {
             .child(
                 v_flex()
                     .relative()
-                    .w(px(if self.rich.is_some() { RICH_W } else { PLAIN_W }))
+                    .w(px(width))
+                    .when(self.fit_input_max.is_some(), |d| d.flex_shrink_0())
                     .when(!windowed, |d| d.rounded(theme::RADIUS).bg(p.card_bg).border_1().border_color(p.border).shadow_lg())
                     // a window of its own: the glass is its surface, with the popups' wash over it, and it is as tall as this card
                     .when(windowed, |d| {
                         let fill = self.glass.as_ref().map(|g| crate::glass_watch::panel_fill(p.dark, g.fallback())).unwrap_or(p.card_bg);
-                        d.bg(fill).child(canvas(fit_window, |_, _, _, _| {}).absolute().size_full())
+                        let fit_width = self.fit_input_max.is_some();
+                        d.bg(fill).child(canvas(move |card, window, cx| fit_window(card, fit_width, window, cx), |_, _, _, _| {}).absolute().size_full())
                     })
                     .overflow_hidden()
                     .text_color(p.text)
@@ -676,17 +701,24 @@ impl Render for DialogView {
 /// The colour of the big symbol: Windows' warning amber.
 const LOCK_AMBER: Hsla = Hsla { h: 38. / 360., s: 0.95, l: 0.52, a: 1. };
 
-/// A dialog in a window of its own: the window is made as tall as the dialog, keeping its middle where it was. After this paint
-/// (moving a window delivers its new size at once, which must not happen inside the paint).
-fn fit_window(card: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+fn input_dialog_width(text_width: f32, max_width: f32) -> f32 {
+    (text_width + 96.).max(PLAIN_W).min(max_width)
+}
+
+/// A dialog in a window of its own: resize it around its middle after paint, when moving a window is safe.
+fn fit_window(card: Bounds<Pixels>, fit_width: bool, window: &mut Window, cx: &mut App) {
     let hwnd = crate::look::window::hwnd_of(window);
     let k = window.scale_factor();
     let want = (f32::from(card.size.height) * k).round() as i32;
+    let want_width = if fit_width { (f32::from(card.size.width) * k).round() as i32 } else { 0 };
     let Some((r, _)) = rf_win::window::rect(hwnd) else { return };
     let have = r[3] - r[1];
-    if want > 0 && (want - have).abs() > 1 {
+    let have_width = r[2] - r[0];
+    if want > 0 && ((want - have).abs() > 1 || (want_width > 0 && (want_width - have_width).abs() > 1)) {
         let top = r[1] + (have - want) / 2;
-        cx.defer(move |_| rf_win::window::place_quietly(hwnd, [r[0], top, r[2], top + want]));
+        let width = if want_width > 0 { want_width } else { have_width };
+        let left = r[0] + (have_width - width) / 2;
+        cx.defer(move |_| rf_win::window::place_quietly(hwnd, [left, top, left + width, top + want]));
     }
 }
 
@@ -765,7 +797,15 @@ fn main_button(kinds: &[Kind]) -> Option<usize> {
 
 #[cfg(test)]
 mod main_button_tests {
-    use super::{Kind, main_button};
+    use super::{Kind, input_dialog_width, main_button};
+
+    #[test]
+    fn input_dialog_expands_for_text_and_stays_within_its_owner() {
+        assert_eq!(input_dialog_width(100., 900.), 440.);
+        assert_eq!(input_dialog_width(600., 900.), 696.);
+        assert_eq!(input_dialog_width(1000., 900.), 900.);
+        assert_eq!(input_dialog_width(100., 300.), 300.);
+    }
 
     #[test]
     fn the_keyboard_goes_round_the_buttons() {

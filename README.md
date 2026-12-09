@@ -258,7 +258,13 @@ All numbers: one machine (Ryzen 7 9800X3D, 32 GB, NVMe SSD, Windows 11), Novembe
 split panes included, as a named session and open it again later. A new tab opens Home or the folder
 you are in (Settings › General). Dual pane. Details, grid, list and column views (the list can fill
 column by column, as Explorer's does), compact items like Explorer's compact view, grouping, a
-preview pane, search, colour tags, the Shelf, libraries, network shares and FTP. A Git status
+preview pane, search, colour tags, the Shelf, libraries, network shares and FTP. The Saved views
+menu beside Layout saves the current layout, sorting, grouping and Details columns under a name.
+Apply one to the current folder or its existing subfolders; directory links and junctions are not
+followed. Right-click a saved view to save over it, rename it or delete it. Applying one turns off shared layouts
+after a confirmation. Named presets are kept in
+`named-views.json` in the configuration folder; deleting it removes the presets, not the layouts
+already applied to folders. A Git status
 column. Folder sizes on demand: click "Calculate size"; they are remembered across restarts and can
 show size on disk. "Show disk usage" on a folder or drive lists what takes the space, biggest first,
 next to a treemap you can click through. Virtual folders such as Libraries and Gallery open in

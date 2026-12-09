@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{OnceLock, mpsc};
 
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,7 @@ use serde::{Deserialize, Serialize};
 /// path, sync) are written as `sort = "Name"` plus `sort_x = "tag"` etc., so that an OLDER build,
 /// which has no such variants, still parses the whole file and sorts that folder by name; a
 /// layout file written before `sort_x` existed has none and reads as before.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "FolderLayoutFile", into = "FolderLayoutFile")]
 pub struct FolderLayout {
     /// 0 details, 1 grid, 2 columns
@@ -31,6 +32,8 @@ pub struct FolderLayout {
     pub group: u8,
     /// The keys after `sort` when the list is sorted by several columns (Shift+click on headers).
     pub then: rf_core::SortThen,
+    pub sort_property: Option<String>,
+    pub group_property: Option<String>,
 }
 
 /// The shape in the file. `sort` is always a key every build knows; `sort_x` names a newer one.
@@ -53,6 +56,10 @@ struct FolderLayoutFile {
     /// the field and sorts by the first key alone; a file without it reads as no further keys.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     then: Vec<(rf_core::SortKey, rf_core::SortDir)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sort_property: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    group_property: Option<String>,
 }
 
 impl From<FolderLayout> for FolderLayoutFile {
@@ -69,6 +76,8 @@ impl From<FolderLayout> for FolderLayoutFile {
             grid_size: l.grid_size,
             group: l.group,
             then: l.then.to_list(),
+            sort_property: l.sort_property,
+            group_property: l.group_property,
         }
     }
 }
@@ -86,6 +95,8 @@ impl From<FolderLayoutFile> for FolderLayout {
             row_size: f.row_size,
             grid_size: f.grid_size,
             group: f.group,
+            sort_property: f.sort_property,
+            group_property: f.group_property,
         }
     }
 }
@@ -105,7 +116,42 @@ struct Layouts {
 }
 impl Global for Layouts {}
 
-const MAX: usize = 4000;
+enum WriteJob {
+    Layouts(std::path::PathBuf, HashMap<String, FolderLayout>),
+    Columns(std::path::PathBuf, HashMap<String, crate::settings::ColumnPrefs>),
+}
+
+fn write_later(job: WriteJob) {
+    static WRITER: OnceLock<mpsc::Sender<WriteJob>> = OnceLock::new();
+    let writer = WRITER.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<WriteJob>();
+        if let Err(e) = std::thread::Builder::new().name("rf-layout-writer".into()).spawn(move || {
+            for job in rx {
+                let (path, text) = match job {
+                    WriteJob::Layouts(path, map) => (path, serde_json::to_vec(&map)),
+                    WriteJob::Columns(path, map) => (path, serde_json::to_vec(&map)),
+                };
+                let result = text.map_err(std::io::Error::other).and_then(|text| {
+                    if let Some(dir) = path.parent() {
+                        std::fs::create_dir_all(dir)?;
+                    }
+                    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+                    std::fs::write(&tmp, text)?;
+                    std::fs::rename(tmp, &path)
+                });
+                if let Err(e) = result {
+                    log::error!("layout: could not write {}: {e}", path.display());
+                }
+            }
+        }) {
+            log::error!("layout: could not start writer: {e}");
+        }
+        tx
+    });
+    if let Err(e) = writer.send(job) {
+        log::error!("layout: could not queue write: {e}");
+    }
+}
 
 fn file() -> Option<std::path::PathBuf> {
     crate::settings::app_dir().map(|d| d.join("layouts.json"))
@@ -113,6 +159,18 @@ fn file() -> Option<std::path::PathBuf> {
 
 fn key(p: &Path) -> String {
     p.to_string_lossy().trim_end_matches('\\').to_lowercase()
+}
+
+fn put_many<T: Clone + PartialEq>(map: &mut HashMap<String, T>, paths: &[std::path::PathBuf], value: &T) -> bool {
+    let mut changed = false;
+    for path in paths {
+        let k = key(path);
+        if map.get(&k) != Some(value) {
+            map.insert(k, value.clone());
+            changed = true;
+        }
+    }
+    changed
 }
 
 fn store(cx: &mut App) -> &mut Layouts {
@@ -130,24 +188,32 @@ fn store(cx: &mut App) -> &mut Layouts {
 }
 
 pub fn get(path: &Path, cx: &mut App) -> Option<FolderLayout> {
-    store(cx).map.get(&key(path)).copied()
+    store(cx).map.get(&key(path)).cloned()
 }
 
 pub fn set(path: &Path, layout: FolderLayout, cx: &mut App) {
+    set_inner(std::slice::from_ref(&path.to_path_buf()), &layout, true, cx);
+}
+
+pub fn set_many(paths: &[std::path::PathBuf], layout: &FolderLayout, cx: &mut App) {
+    set_inner(paths, layout, false, cx);
+}
+
+fn set_inner(paths: &[std::path::PathBuf], layout: &FolderLayout, debounce: bool, cx: &mut App) {
     let s = store(cx);
-    if s.map.get(&key(path)) == Some(&layout) {
+    if !put_many(&mut s.map, paths, layout) {
         return;
     }
-    if s.map.len() >= MAX {
-        // forget an arbitrary half; layouts are a convenience, not data
-        let drop: Vec<String> = s.map.keys().take(MAX / 2).cloned().collect();
-        for k in drop {
-            s.map.remove(&k);
-        }
-    }
-    s.map.insert(key(path), layout);
     s.dirty_gen += 1;
     let gen_ = s.dirty_gen;
+    if !debounce {
+        if let Some(f) = file() {
+            write_later(WriteJob::Layouts(f, s.map.clone()));
+        } else {
+            log::error!("layout: no configuration directory");
+        }
+        return;
+    }
     // coalesce bursts (sort clicks) into one write
     cx.spawn(async move |cx| {
         cx.background_executor().timer(std::time::Duration::from_millis(800)).await;
@@ -156,17 +222,10 @@ pub fn set(path: &Path, layout: FolderLayout, cx: &mut App) {
             if s.dirty_gen != gen_ {
                 return;
             }
-            let Ok(text) = serde_json::to_string(&s.map) else { return };
             if let Some(f) = file() {
-                std::thread::spawn(move || {
-                    if let Some(d) = f.parent() {
-                        let _ = std::fs::create_dir_all(d);
-                    }
-                    let tmp = f.with_extension("json.tmp");
-                    if std::fs::write(&tmp, text).is_ok() {
-                        let _ = std::fs::rename(&tmp, &f);
-                    }
-                });
+                write_later(WriteJob::Layouts(f, s.map.clone()));
+            } else {
+                log::error!("layout: no configuration directory");
             }
         });
     })
@@ -212,19 +271,28 @@ pub fn columns(path: &Path, cx: &mut App) -> Option<crate::settings::ColumnPrefs
 
 /// Keeps `cols` as `path`'s own columns (written in the background, a burst of changes once).
 pub fn set_columns(path: &Path, cols: crate::settings::ColumnPrefs, cx: &mut App) {
+    set_columns_inner(std::slice::from_ref(&path.to_path_buf()), &cols, true, cx);
+}
+
+pub fn set_columns_many(paths: &[std::path::PathBuf], cols: &crate::settings::ColumnPrefs, cx: &mut App) {
+    set_columns_inner(paths, cols, false, cx);
+}
+
+fn set_columns_inner(paths: &[std::path::PathBuf], cols: &crate::settings::ColumnPrefs, debounce: bool, cx: &mut App) {
     let s = columns_store(cx);
-    if s.map.get(&key(path)) == Some(&cols) {
+    if !put_many(&mut s.map, paths, cols) {
         return;
     }
-    if s.map.len() >= MAX {
-        let drop: Vec<String> = s.map.keys().take(MAX / 2).cloned().collect();
-        for k in drop {
-            s.map.remove(&k);
-        }
-    }
-    s.map.insert(key(path), cols);
     s.dirty_gen += 1;
     let gen_ = s.dirty_gen;
+    if !debounce {
+        if let Some(f) = columns_file() {
+            write_later(WriteJob::Columns(f, s.map.clone()));
+        } else {
+            log::error!("folder columns: no configuration directory");
+        }
+        return;
+    }
     cx.spawn(async move |cx| {
         cx.background_executor().timer(std::time::Duration::from_millis(800)).await;
         let _ = cx.update(|cx| {
@@ -232,17 +300,10 @@ pub fn set_columns(path: &Path, cols: crate::settings::ColumnPrefs, cx: &mut App
             if s.dirty_gen != gen_ {
                 return;
             }
-            let Ok(text) = serde_json::to_string(&s.map) else { return };
             if let Some(f) = columns_file() {
-                std::thread::spawn(move || {
-                    if let Some(d) = f.parent() {
-                        let _ = std::fs::create_dir_all(d);
-                    }
-                    let tmp = f.with_extension("json.tmp");
-                    if std::fs::write(&tmp, text).is_ok() {
-                        let _ = std::fs::rename(&tmp, &f);
-                    }
-                });
+                write_later(WriteJob::Columns(f, s.map.clone()));
+            } else {
+                log::error!("folder columns: no configuration directory");
             }
         });
     })
@@ -257,10 +318,10 @@ mod tests {
     use serde::Deserialize;
 
     // (not `use super::*`: that brings gpui's `test` attribute macro into scope and #[test] then loops)
-    use super::{FolderLayout, default_grid, default_row};
+    use super::{FolderLayout, default_grid, default_row, put_many};
 
     fn layout(sort: SortKey) -> FolderLayout {
-        FolderLayout { view: 0, sort, desc: true, dirs_first: true, files_first: false, row_size: 1, grid_size: 2, group: 0, then: rf_core::SortThen::NONE }
+        FolderLayout { view: 0, sort, desc: true, dirs_first: true, files_first: false, row_size: 1, grid_size: 2, group: 0, then: rf_core::SortThen::NONE, sort_property: None, group_property: None }
     }
 
     /// What an older build's layout looked like: five sort keys, no `sort_x`, unknown fields ignored.
@@ -349,5 +410,29 @@ mod tests {
         let text = r#"{"view":0,"sort":"Modified","sort_x":"owner","desc":false,"dirs_first":true,"group":0}"#;
         let l: FolderLayout = serde_json::from_str(text).unwrap();
         assert_eq!(l.sort, SortKey::Modified);
+    }
+
+    #[test]
+    fn property_sort_and_group_survive_a_round_trip_and_old_readers() {
+        let mut l = layout(SortKey::Modified);
+        l.sort_property = Some("System.Photo.DateTaken".into());
+        l.group_property = Some("System.Music.AlbumTitle".into());
+        let text = serde_json::to_string(&l).unwrap();
+        assert_eq!(serde_json::from_str::<FolderLayout>(&text).unwrap(), l);
+        let old: OldLayout = serde_json::from_str(&text).unwrap();
+        assert_eq!(old.sort, OldKey::Modified);
+    }
+
+    #[test]
+    fn applying_to_many_folders_keeps_every_entry_and_unrelated_layouts() {
+        let mut map = HashMap::new();
+        let original = layout(SortKey::Size);
+        map.insert("c:\\other".to_string(), original.clone());
+        let paths: Vec<_> = (0..4100).map(|i| std::path::PathBuf::from(format!("C:\\Root\\{i}"))).collect();
+        let new_layout = layout(SortKey::Tag);
+        assert!(put_many(&mut map, &paths, &new_layout));
+        assert_eq!(map.len(), 4101);
+        assert_eq!(map["c:\\other"], original);
+        assert!(!put_many(&mut map, &paths, &new_layout));
     }
 }

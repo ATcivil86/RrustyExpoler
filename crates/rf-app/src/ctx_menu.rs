@@ -1005,6 +1005,7 @@ pub enum BarMenu {
     More,
     /// Layout + view toggles; the flags are workspace state shown as check marks.
     View { dual: bool, shelf: bool },
+    NamedViews,
     /// The optional Compress button: the "Sıkıştır" submenu for the selection (discussion 677).
     Compress,
     /// The optional Extract button: the "Çıkar" submenu for the selected archives (discussion 677).
@@ -1018,6 +1019,7 @@ impl FolderView {
         let new_menu = matches!(&which, BarMenu::New);
         let sort_menu = matches!(&which, BarMenu::Sort);
         let layout_menu = matches!(&which, BarMenu::View { .. });
+        let named_views_menu = matches!(&which, BarMenu::NamedViews);
         let original_icons = explorer_theme && (new_menu || sort_menu || layout_menu);
         let context_style = matches!(&which, BarMenu::More) || original_icons;
         let items = match which {
@@ -1169,6 +1171,7 @@ impl FolderView {
                 v.push(Item::action(t!("Raf"), icon(L::Inbox), |w, cx| w.dispatch_action(Box::new(crate::actions::ToggleShelf), cx)).checked(shelf));
                 v
             }
+            BarMenu::NamedViews => crate::named_views::menu(me, matches!(self.location(), Location::Path(_)), cx),
         };
         if context_style {
             let menu = Menu { quick: Vec::new(), items };
@@ -1177,6 +1180,8 @@ impl FolderView {
             } else {
                 fluent_menu::show_context(menu, pos, window, cx);
             }
+        } else if named_views_menu {
+            fluent_menu::show_fit(Menu { quick: Vec::new(), items }, pos, window, cx);
         } else {
             fluent_menu::show(Menu { quick: Vec::new(), items }, pos, window, cx);
         }

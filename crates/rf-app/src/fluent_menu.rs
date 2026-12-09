@@ -73,6 +73,7 @@ pub enum Item {
         checked: bool,
         run: Run,
         side: Option<Side>,
+        context: Option<Rc<Vec<Item>>>,
     },
     Sub {
         /// Shown at the row's end, where an action shows its shortcut ("Shift" on "Show more options" in a short menu).
@@ -110,7 +111,13 @@ impl Half {
 
 impl Item {
     pub fn action(label: impl Into<SharedString>, icon: MenuIcon, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        Item::Action { label: label.into(), icon, hint: None, mnemonic: None, enabled: true, checked: false, run: Rc::new(run), side: None }
+        Item::Action { label: label.into(), icon, hint: None, mnemonic: None, enabled: true, checked: false, run: Rc::new(run), side: None, context: None }
+    }
+    pub fn context(mut self, items: Vec<Item>) -> Self {
+        if let Item::Action { context, .. } = &mut self {
+            *context = Some(Rc::new(items));
+        }
+        self
     }
     /// The row gets a small button at its leading edge (see [`Side`]); the level makes room for it in every row.
     pub fn side(mut self, icon: L, tip: impl Into<SharedString>, magic: bool, run: impl Fn(&mut Window, &mut App) + 'static) -> Self {
@@ -338,6 +345,23 @@ pub fn show_on_glass(menu: Menu, pos: Point<Pixels>, window: &mut Window, cx: &m
 /// the usual width would cut short. Its submenus are as wide.
 pub fn show_wide(menu: Menu, pos: Point<Pixels>, width: f32, window: &mut Window, cx: &mut App) -> Entity<MenuView> {
     show_ex(menu, pos, None, false, false, None, width, window, cx)
+}
+
+pub fn show_fit(menu: Menu, pos: Point<Pixels>, window: &mut Window, cx: &mut App) -> Entity<MenuView> {
+    let mut style = window.text_style();
+    style.font_family = gpui_kit::component::theme::Theme::global(cx).font_family.clone();
+    let size = if crate::settings::compact_menus() { px(12.) } else { px(f32::from(window.rem_size()) * 0.875) };
+    let widest = menu.items.iter().filter_map(|item| match item {
+        Item::Action { label, .. } | Item::Sub { label, .. } => Some(label),
+        _ => None,
+    }).map(|label| {
+        f32::from(window.text_system().layout_line(label.as_ref(), size, &[style.to_run(label.len())], None).width)
+    }).fold(0., f32::max);
+    show_wide(menu, pos, widest + 80., window, cx)
+}
+
+fn fit_width(width: f32, area_width: f32) -> f32 {
+    width.min((area_width - 2. * EDGE).max(0.))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1301,9 +1325,10 @@ impl MenuView {
                 .items_center()
                 .child(div().h(px(1.)).flex_1().mx(px(m.sep_inset)).bg(p.divider))
                 .into_any_element(),
-            Item::Action { label, icon, hint, enabled, checked, side, .. } => {
+            Item::Action { label, icon, hint, enabled, checked, side, context, .. } => {
                 let enabled = *enabled;
                 let side = side_col.then(|| side.as_ref().filter(|_| enabled).map(|s| side_button(level, ix, s, p, cx)));
+                let context = context.clone();
                 let content = if self.liquid {
                     // the tick is in the leading column and the icon keeps its place after it
                     row_content(
@@ -1346,6 +1371,15 @@ impl MenuView {
                         }
                     }))
                     .when(enabled, |d| d.on_click(cx.listener(move |m, _, window, cx| m.activate(level, ix, window, cx))))
+                    .when_some(context, |d, items| d.on_mouse_down(MouseButton::Right, move |ev: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        let screen = window.bounds().origin + ev.position;
+                        let items = items.clone();
+                        run_in_main(Rc::new(move |window, cx| {
+                            let pos = screen - window.bounds().origin;
+                            show_fit(Menu { quick: Vec::new(), items: (*items).clone() }, pos, window, cx);
+                        }), window, cx);
+                    }))
                     .child(content)
                     .into_any_element()
             }
@@ -1442,7 +1476,7 @@ fn explorer_icon_color(icon: L, dark: bool) -> Option<Hsla> {
 }
 
 fn placeholder(text: &str) -> Item {
-    Item::Action { label: text.to_string().into(), icon: MenuIcon::None, hint: None, mnemonic: None, enabled: false, checked: false, run: Rc::new(|_, _| {}), side: None }
+    Item::Action { label: text.to_string().into(), icon: MenuIcon::None, hint: None, mnemonic: None, enabled: false, checked: false, run: Rc::new(|_, _| {}), side: None, context: None }
 }
 
 /// Every side button as a row of its own, right under its row (Settings › General › "Variants as buttons beside their command" off), in
@@ -1451,14 +1485,14 @@ fn expand_sides(items: Vec<Item>) -> Vec<Item> {
     let mut out = Vec::with_capacity(items.len() + 2);
     for item in items {
         match item {
-            Item::Action { label, icon, hint, mnemonic, enabled, checked, run, side: Some(s) } => {
-                out.push(Item::Action { label, icon, hint, mnemonic, enabled, checked, run, side: None });
-                out.push(Item::Action { label: s.tip, icon: MenuIcon::Lucide(s.icon), hint: s.keys, mnemonic: None, enabled, checked: false, run: s.run, side: None });
+            Item::Action { label, icon, hint, mnemonic, enabled, checked, run, side: Some(s), context } => {
+                out.push(Item::Action { label, icon, hint, mnemonic, enabled, checked, run, side: None, context });
+                out.push(Item::Action { label: s.tip, icon: MenuIcon::Lucide(s.icon), hint: s.keys, mnemonic: None, enabled, checked: false, run: s.run, side: None, context: None });
             }
             // (a pair row's halves are rows of their own too: the right one first, as they stood before)
             Item::Pair { left, right } => {
-                out.push(Item::Action { label: right.label, icon: MenuIcon::Lucide(right.icon), hint: None, mnemonic: None, enabled: true, checked: false, run: right.run, side: None });
-                out.push(Item::Action { label: left.label, icon: MenuIcon::Lucide(left.icon), hint: None, mnemonic: None, enabled: true, checked: false, run: left.run, side: None });
+                out.push(Item::Action { label: right.label, icon: MenuIcon::Lucide(right.icon), hint: None, mnemonic: None, enabled: true, checked: false, run: right.run, side: None, context: None });
+                out.push(Item::Action { label: left.label, icon: MenuIcon::Lucide(left.icon), hint: None, mnemonic: None, enabled: true, checked: false, run: left.run, side: None, context: None });
             }
             Item::Sub { hint, mnemonic, label, icon, items: Sub::Items(inner), click } => {
                 out.push(Item::Sub { hint, mnemonic, label, icon, items: Sub::Items(Rc::new(expand_sides((*inner).clone()))), click })
@@ -1632,6 +1666,7 @@ impl MenuView {
         let m = liquid::metrics(self.liquid);
         let (ax, ay) = (f32::from(area.origin.x), f32::from(area.origin.y));
         let (right, bottom) = (ax + f32::from(area.size.width), ay + f32::from(area.size.height));
+        let width = if self.min_w > 0. { fit_width(self.width(), f32::from(area.size.width)) } else { self.width() };
         let max_h = (bottom - ay - 2. * EDGE).max(m.row_h);
         let mut out: Vec<Bounds<Pixels>> = Vec::new();
         for (lv, items) in levels.iter().enumerate() {
@@ -1640,8 +1675,8 @@ impl MenuView {
             let (x, y) = match out.last() {
                 None => {
                     let (px_, py_) = (f32::from(anchor.x), f32::from(anchor.y));
-                    let mut x = if px_ + self.width() > right - EDGE { px_ - self.width() } else { px_ };
-                    x = x.clamp(ax + EDGE, (right - EDGE - self.width()).max(ax + EDGE));
+                    let mut x = if px_ + width > right - EDGE { px_ - width } else { px_ };
+                    x = x.clamp(ax + EDGE, (right - EDGE - width).max(ax + EDGE));
                     let mut y = if py_ + h > bottom - EDGE { py_ - h } else { py_ };
                     if y < ay + EDGE {
                         y = (bottom - EDGE - h).max(ay + EDGE);
@@ -1656,9 +1691,9 @@ impl MenuView {
                     // (a parent that scrolls: where the row is now; the offset is 0 or below)
                     let scrolled = f32::from(self.scroll_of(lv - 1).offset().y);
                     let row_y = py0 + m.pad_y + if parent_quick { quick_h() } else { 0. } + parent[..ix].iter().map(|i| i.height(&m)).sum::<f32>() + scrolled;
-                    let mut x = px0 + self.width() - 2.;
-                    if x + self.width() > right - EDGE {
-                        x = px0 - self.width() + 2.;
+                    let mut x = px0 + width - 2.;
+                    if x + width > right - EDGE {
+                        x = px0 - width + 2.;
                     }
                     x = x.max(ax + EDGE);
                     let mut y = row_y - m.pad_y;
@@ -1671,7 +1706,7 @@ impl MenuView {
                     (x, y)
                 }
             };
-            out.push(Bounds::new(point(px(x), px(y)), size(px(self.width()), px(h))));
+            out.push(Bounds::new(point(px(x), px(y)), size(px(width), px(h))));
         }
         out
     }
@@ -1746,7 +1781,7 @@ impl Render for MenuView {
                     .absolute()
                     .left(px(x))
                     .top(px(y))
-                    .w(px(self.width()))
+                    .w(r.size.width)
                     .rounded(theme::RADIUS)
                     .bg(p.card_bg)
                     .border_1()
@@ -1843,7 +1878,14 @@ fn mnemonic_match(items: &[Item], current_hl: Option<usize>, ch: char) -> Mnemon
 
 #[cfg(test)]
 mod tests {
-    use super::{AfterClose, Capsule, Item, MenuIcon, MnemonicMatch, after_close, capsule_target, expand_sides, level_height, mnemonic_candidates, mnemonic_match, should_reactivate_menu_owner, without_stray_separators};
+    use super::{AfterClose, Capsule, Item, MenuIcon, MnemonicMatch, after_close, capsule_target, expand_sides, fit_width, level_height, mnemonic_candidates, mnemonic_match, should_reactivate_menu_owner, without_stray_separators};
+
+    #[test]
+    fn wide_menus_fit_within_the_available_area() {
+        assert_eq!(fit_width(420., 1000.), 420.);
+        assert_eq!(fit_width(1200., 800.), 784.);
+        assert_eq!(fit_width(300., 200.), 184.);
+    }
 
     /// Issue 1400: with the side buttons shown as rows, "Copy in quotation marks (Ctrl+Alt+C)" was the row's name; the shortcut
     /// belongs in the row's shortcut column, as the row above it has its own.
@@ -1859,6 +1901,18 @@ mod tests {
             })
             .collect();
         assert_eq!(shown, [("Copy item path".to_string(), None), ("Copy in quotation marks".to_string(), Some("Ctrl+Alt+C".to_string()))]);
+    }
+
+    #[test]
+    fn expanding_side_buttons_keeps_the_rows_context_menu() {
+        let context = vec![Item::action("Save", MenuIcon::None, |_, _| {}), Item::action("Delete", MenuIcon::None, |_, _| {})];
+        let row = Item::action("View", MenuIcon::None, |_, _| {})
+            .side(gpui_kit::assets::IconName::Save, "Side", false, |_, _| {})
+            .context(context);
+        let rows = expand_sides(vec![row]);
+        let Item::Action { context: Some(items), .. } = &rows[0] else { panic!("context menu was lost") };
+        assert_eq!(items.len(), 2);
+        assert!(matches!(&rows[1], Item::Action { context: None, .. }));
     }
 
     #[test]
