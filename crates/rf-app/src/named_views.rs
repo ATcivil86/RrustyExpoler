@@ -352,7 +352,7 @@ mod tests {
             name: "Pictures".into(),
             layout: FolderLayout {
                 view: 3, sort: rf_core::SortKey::Modified, desc: true, dirs_first: false, files_first: true,
-                row_size: 2, grid_size: 4, group: 3, sort_property: Some("System.Photo.DateTaken".into()), group_property: None,
+                row_size: 2, grid_size: 4, group: 3, then: rf_core::SortThen::NONE, sort_property: Some("System.Photo.DateTaken".into()), group_property: None,
             },
             columns: ColumnPrefs { created: true, ..Default::default() },
         };
@@ -366,7 +366,7 @@ mod tests {
             name: "Älbum".into(),
             layout: FolderLayout {
                 view: 0, sort: rf_core::SortKey::Name, desc: false, dirs_first: true, files_first: false,
-                row_size: 1, grid_size: 2, group: 0, sort_property: None, group_property: None,
+                row_size: 1, grid_size: 2, group: 0, then: rf_core::SortThen::NONE, sort_property: None, group_property: None,
             },
             columns: ColumnPrefs::default(),
         };
@@ -399,7 +399,7 @@ mod tests {
             name: "One".into(),
             layout: FolderLayout {
                 view: 0, sort: rf_core::SortKey::Name, desc: false, dirs_first: true, files_first: false,
-                row_size: 1, grid_size: 2, group: 0, sort_property: None, group_property: None,
+                row_size: 1, grid_size: 2, group: 0, then: rf_core::SortThen::NONE, sort_property: None, group_property: None,
             },
             columns: ColumnPrefs::default(),
         };

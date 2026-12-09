@@ -30,6 +30,8 @@ pub struct FolderLayout {
     pub grid_size: u8,
     /// 0 none, 1 name, 2 type, 3 modified, 4 size
     pub group: u8,
+    /// The keys after `sort` when the list is sorted by several columns (Shift+click on headers).
+    pub then: rf_core::SortThen,
     pub sort_property: Option<String>,
     pub group_property: Option<String>,
 }
@@ -50,6 +52,10 @@ struct FolderLayoutFile {
     #[serde(default = "default_grid")]
     grid_size: u8,
     group: u8,
+    /// The keys after `sort` (Details sorted by several columns). An older build does not know
+    /// the field and sorts by the first key alone; a file without it reads as no further keys.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    then: Vec<(rf_core::SortKey, rf_core::SortDir)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sort_property: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,6 +75,7 @@ impl From<FolderLayout> for FolderLayoutFile {
             row_size: l.row_size,
             grid_size: l.grid_size,
             group: l.group,
+            then: l.then.to_list(),
             sort_property: l.sort_property,
             group_property: l.group_property,
         }
@@ -77,9 +84,11 @@ impl From<FolderLayout> for FolderLayoutFile {
 
 impl From<FolderLayoutFile> for FolderLayout {
     fn from(f: FolderLayoutFile) -> Self {
+        let sort = rf_core::SortKey::from_stored(f.sort, f.sort_x.as_deref());
         FolderLayout {
             view: f.view,
-            sort: rf_core::SortKey::from_stored(f.sort, f.sort_x.as_deref()),
+            sort,
+            then: rf_core::SortThen::from_list(sort, &f.then),
             desc: f.desc,
             dirs_first: f.dirs_first,
             files_first: f.files_first,
@@ -312,7 +321,7 @@ mod tests {
     use super::{FolderLayout, default_grid, default_row, put_many};
 
     fn layout(sort: SortKey) -> FolderLayout {
-        FolderLayout { view: 0, sort, desc: true, dirs_first: true, files_first: false, row_size: 1, grid_size: 2, group: 0, sort_property: None, group_property: None }
+        FolderLayout { view: 0, sort, desc: true, dirs_first: true, files_first: false, row_size: 1, grid_size: 2, group: 0, then: rf_core::SortThen::NONE, sort_property: None, group_property: None }
     }
 
     /// What an older build's layout looked like: five sort keys, no `sort_x`, unknown fields ignored.
@@ -374,6 +383,26 @@ mod tests {
         assert_eq!(old["c:\\s"].sort, OldKey::Size);
         // and the file of an older key carries no new field at all
         assert!(!serde_json::to_string(&layout(SortKey::Size)).unwrap().contains("sort_x"));
+    }
+
+    #[test]
+    fn the_keys_after_the_first_are_kept_per_folder_and_an_old_file_has_none() {
+        use rf_core::{SortDir, SortThen};
+        let then = SortThen::from_list(SortKey::Name, &[(SortKey::Size, SortDir::Desc), (SortKey::Type, SortDir::Asc)]);
+        let with = FolderLayout { then, ..layout(SortKey::Name) };
+        let text = serde_json::to_string(&with).unwrap();
+        let back: FolderLayout = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.then.to_list(), vec![(SortKey::Size, SortDir::Desc), (SortKey::Type, SortDir::Asc)]);
+        // an older build ignores the field and sorts by the first key alone
+        let old: OldLayout = serde_json::from_str(&text).expect("an older build parses it");
+        assert_eq!(old.sort, OldKey::Name);
+        // no chain: nothing is written, and a file without the field reads as none
+        assert!(!serde_json::to_string(&layout(SortKey::Size)).unwrap().contains("then"));
+        let old_file = r#"{"view":0,"sort":"Size","desc":true,"dirs_first":true,"group":0}"#;
+        assert!(serde_json::from_str::<FolderLayout>(old_file).unwrap().then.is_empty());
+        // a key that cannot follow, or repeats the first, is dropped on reading
+        let odd = r#"{"view":0,"sort":"Size","desc":true,"dirs_first":true,"group":0,"then":[["Size","Asc"],["Tag","Asc"],["Name","Desc"]]}"#;
+        assert_eq!(serde_json::from_str::<FolderLayout>(odd).unwrap().then.to_list(), vec![(SortKey::Name, SortDir::Desc)]);
     }
 
     #[test]

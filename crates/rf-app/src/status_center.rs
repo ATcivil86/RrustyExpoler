@@ -772,7 +772,7 @@ pub fn start_with_id(
                     rf_win::fileops::Held::Move => t!("Başka bir programda açık olduğu için taşınamıyor."),
                 };
                 cx.spawn(async move |cx| {
-                    let again = crate::ops::settle_in_use(items, why, w, cx).await;
+                    let again = crate::ops::settle_in_use(items, why, true, w, cx).await;
                     let _ = reply.send(again);
                 })
                 .detach();
@@ -2675,9 +2675,12 @@ fn panel(ops: &Entity<Ops>, p: &Palette, cx: &App) -> Div {
 /// is ready (`None` otherwise).
 fn update_row(p: &Palette) -> Option<AnyElement> {
     use crate::installer::State;
+    let store = matches!(crate::installer::state(), State::StoreUpdate);
     let (title, detail, pct, ready) = match crate::installer::state() {
         State::Downloading(v, pct) => (t!("rustyfiles {v} indiriliyor").replace("{v}", &v), crate::i18n::pct(pct as f32), Some(pct), false),
         State::Ready(v) => (t!("rustyfiles {v} hazır").replace("{v}", &v), t!("Yeniden başlatınca kurulur").to_string(), None, true),
+        // (the Store edition: told here too; its button opens the Store page instead of restarting)
+        State::StoreUpdate => (t!("Microsoft Store'da yeni sürüm var.").to_string(), String::new(), None, true),
         _ => return None,
     };
     Some(
@@ -2716,9 +2719,13 @@ fn update_row(p: &Palette) -> Option<AnyElement> {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .cursor_pointer()
                                 .hover(|s| s.opacity(0.9))
-                                .child(t!("Yeniden başlat"))
-                                .on_click(|_, _, _| {
-                                    std::thread::spawn(crate::installer::restart_to_update);
+                                .child(if store { t!("Microsoft Store'da aç") } else { t!("Yeniden başlat") })
+                                .on_click(move |_, _, cx| {
+                                    if store {
+                                        cx.open_url(crate::settings_view::STORE_PAGE);
+                                    } else {
+                                        std::thread::spawn(crate::installer::restart_to_update);
+                                    }
                                 }),
                         )
                     }),

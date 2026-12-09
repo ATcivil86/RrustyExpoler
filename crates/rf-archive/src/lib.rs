@@ -1532,7 +1532,8 @@ fn split_into_volumes(part: &Path, final_path: &Path, size: u64, cancelled: &dyn
         let mut n = 1u32;
         while done < total {
             let path = name(n);
-            let mut out = File::create(&path).with_context(|| crate::tr::tr("Arşiv kaydedilemedi: {path}").replace("{path}", &path.display().to_string()))?;
+            // (a name picked as free a moment ago: made new, never opened through something put there since, as `create_part`)
+            let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&path).with_context(|| crate::tr::tr("Arşiv kaydedilemedi: {path}").replace("{path}", &path.display().to_string()))?;
             written.push(path);
             let mut left = size.min(total - done);
             while left > 0 {
@@ -1615,7 +1616,7 @@ fn write_zip(items: &[Item], part: &Path, level: u32, password: Option<&str>, ct
     if password.is_none() {
         return zipwrite::write(items, part, level, ctx, false);
     }
-    let mut zw = zip::ZipWriter::new(BufWriter::with_capacity(CHUNK, File::create(part)?));
+    let mut zw = zip::ZipWriter::new(BufWriter::with_capacity(CHUNK, create_part(part)?));
     for item in items {
         zip_put(&mut zw, item, level, password, ctx)?;
     }
@@ -1727,9 +1728,20 @@ pub const DICT_MAX: u64 = 1 << 30;
 /// means decoding everything.
 const SOLID_BLOCK: u64 = 1 << 30;
 
+/// Opens the file an archive is written into before it is renamed into place (`<archive>.part`). Its name can be known in advance, so
+/// whoever can write to the folder could put a link there between our removal of a leftover and the open, and a plain create would
+/// follow it and write over the file it points to (a private security report: a folder shared with others). A leftover (a crashed run's, or
+/// such a link: removing a link removes the link, not what it points to) is removed, then the file is made new: an open that finds
+/// anything at the name fails instead of following it.
+pub(crate) fn create_part(part: &Path) -> std::io::Result<File> {
+    let _ = fs::remove_file(part);
+    fs::OpenOptions::new().write(true).create_new(true).open(part)
+}
+
 fn write_7z(items: &[Item], part: &Path, level: u32, password: Option<&str>, dict: Option<u64>, ctx: &mut CompressCtx) -> Result<()> {
     use sevenz_rust2::{ArchiveEntry, SourceReader};
-    let mut sw = sevenz_rust2::ArchiveWriter::create(part).map_err(|e| anyhow::Error::new(e).context(crate::tr::tr("7z oluşturulamadı")))?;
+    let file = create_part(part).with_context(|| crate::tr::tr("7z oluşturulamadı"))?;
+    let mut sw = sevenz_rust2::ArchiveWriter::new(file).map_err(|e| anyhow::Error::new(e).context(crate::tr::tr("7z oluşturulamadı")))?;
     sw.set_content_methods(sz_content_methods_mt(level, password, true, dict));
     // folders and empty files carry no data
     for item in items.iter().filter(|i| i.is_dir || i.size == 0) {
@@ -1789,7 +1801,7 @@ fn tar_put<W: Write>(tb: &mut tar::Builder<W>, item: &Item, ctx: &mut CompressCt
 }
 
 fn write_tar_zst(items: &[Item], part: &Path, level: u32, ctx: &mut CompressCtx) -> Result<()> {
-    let mut enc = zstd::Encoder::new(BufWriter::with_capacity(CHUNK, File::create(part)?), zstd_level(level))?;
+    let mut enc = zstd::Encoder::new(BufWriter::with_capacity(CHUNK, create_part(part)?), zstd_level(level))?;
     let _ = enc.long_distance_matching(level >= 7);
     // zstd's own worker threads (it compresses jobs of ~a few MB in parallel)
     let _ = enc.multithread(std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 16) as u32);
@@ -1803,7 +1815,7 @@ fn write_tar_zst(items: &[Item], part: &Path, level: u32, ctx: &mut CompressCtx)
 }
 
 fn write_tar(items: &[Item], part: &Path, ctx: &mut CompressCtx) -> Result<()> {
-    let mut tb = tar::Builder::new(BufWriter::with_capacity(CHUNK, File::create(part)?));
+    let mut tb = tar::Builder::new(BufWriter::with_capacity(CHUNK, create_part(part)?));
     for item in items {
         tar_put(&mut tb, item, ctx)?;
     }
@@ -1812,7 +1824,7 @@ fn write_tar(items: &[Item], part: &Path, ctx: &mut CompressCtx) -> Result<()> {
 }
 
 fn write_tar_gz(items: &[Item], part: &Path, level: u32, ctx: &mut CompressCtx) -> Result<()> {
-    let enc = flate2::write::GzEncoder::new(BufWriter::with_capacity(CHUNK, File::create(part)?), flate2::Compression::new(level.min(9)));
+    let enc = flate2::write::GzEncoder::new(BufWriter::with_capacity(CHUNK, create_part(part)?), flate2::Compression::new(level.min(9)));
     let mut tb = tar::Builder::new(enc);
     for item in items {
         tar_put(&mut tb, item, ctx)?;
@@ -1825,6 +1837,34 @@ fn write_tar_gz(items: &[Item], part: &Path, level: u32, ctx: &mut CompressCtx) 
 
 #[cfg(test)]
 mod tests {
+    /// A private security report: a link someone put at the `.part` name is never written through, and a name that is taken when the file is
+    /// made fails instead of being opened (what closes the window between the removal and the open).
+    #[test]
+    fn the_part_file_never_writes_through_a_link_put_at_its_name() {
+        let dir = std::env::temp_dir().join(format!("rf-part-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let victim = dir.join("victim.txt");
+        fs::write(&victim, b"keep me").unwrap();
+        let part = dir.join("a.zip.part");
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(&victim, &part).is_ok();
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&victim, &part).is_ok();
+        // (making links needs Developer Mode on Windows: without it the first half has nothing to try)
+        if linked {
+            let mut f = create_part(&part).unwrap();
+            std::io::Write::write_all(&mut f, b"archive").unwrap();
+            drop(f);
+            assert_eq!(fs::read(&victim).unwrap(), b"keep me", "the link's target is untouched");
+            assert!(!fs::symlink_metadata(&part).unwrap().file_type().is_symlink(), "the part file is a file of its own");
+        }
+        // anything at the name when it is made: an error, never an open
+        fs::write(dir.join("taken"), b"x").unwrap();
+        assert!(fs::OpenOptions::new().write(true).create_new(true).open(dir.join("taken")).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     fn ent(path: &str, is_dir: bool) -> ArchiveEntry {
         ArchiveEntry { path: path.into(), size: 1, packed: 0, is_dir, modified_ms: 0, encrypted: false }
     }
