@@ -2243,11 +2243,41 @@ fn is_shells_send_to(it: &ShellItem, ours: &[String]) -> bool {
 }
 
 #[cfg(test)]
+mod extension_row_tests {
+    use super::{ShellItem, extension_row};
+    use rf_win::ctxmenu::ShellIcon;
+
+    fn row(id: u32, label: &str) -> ShellItem {
+        let icon = ShellIcon { width: 16, height: 16, bgra: vec![255; 16 * 16 * 4], monochrome: false };
+        ShellItem { id, label: label.into(), hint: None, mnemonic: None, verb: String::new(), icon: Some(icon), enabled: true, separator: false, children: vec![], deferred: None, picture: None, drawn: Vec::new() }
+    }
+
+    // a row its extension paints itself
+    fn painted(id: u32) -> ShellItem {
+        let r = row(id, "");
+        ShellItem { picture: r.icon.clone(), icon: None, ..r }
+    }
+
+    #[test]
+    fn a_painted_row_takes_the_icon_of_its_extensions_rows_whose_ids_are_just_below() {
+        // Bandizip's preview of an archive, as the menu has it: Honeyview's row (the next run of ids) is as near above it
+        let items = [row(129, "Extract all"), row(128, "View with Honeyview"), row(121, "Extract here"), row(124, "Extract to another folder"), painted(126), row(113, "Scan with ESET")];
+        assert_eq!(extension_row(&items, 126).map(|r| r.label.as_str()), Some("Extract to another folder"));
+        // Honeyview's thumbnail of a picture, right after its own row
+        let items = [row(127, "Cast to device"), row(125, "Transform with Honeyview"), painted(126), row(122, "Compress to zip")];
+        assert_eq!(extension_row(&items, 126).map(|r| r.label.as_str()), Some("Transform with Honeyview"));
+        // nothing below: the nearest
+        let items = [row(140, "Far"), row(131, "Near"), painted(130)];
+        assert_eq!(extension_row(&items, 130).map(|r| r.label.as_str()), Some("Near"));
+    }
+}
+
+#[cfg(test)]
 mod send_to_tests {
     use super::{ShellItem, is_shells_send_to};
 
     fn item(label: &str, verb: &str, children: Vec<ShellItem>) -> ShellItem {
-        ShellItem { id: 0, label: label.into(), hint: None, mnemonic: None, verb: verb.into(), icon: None, enabled: true, separator: false, children, deferred: None }
+        ShellItem { id: 0, label: label.into(), hint: None, mnemonic: None, verb: verb.into(), icon: None, enabled: true, separator: false, children, deferred: None, picture: None, drawn: Vec::new() }
     }
 
     #[test]
@@ -2383,12 +2413,38 @@ pub fn load_shell_more(menu: WeakEntity<fluent_menu::MenuView>, target: ShellTar
     .detach();
 }
 
+/// A row of the extension that painted row `id` itself, with a colour icon: Windows hands each extension a run of ids from where
+/// the one before it ended, so its rows have the ids just below its painted row's. The row with the nearest id below, else the
+/// nearest (Bandizip's preview is 126, its "Extract here" rows 121 to 124 and Honeyview's row, from the next run, 128).
+fn extension_row(items: &[ShellItem], id: u32) -> Option<&ShellItem> {
+    let with_icon = || items.iter().filter(|o| o.picture.is_none() && o.id > 0 && o.icon.as_ref().is_some_and(|i| !i.monochrome));
+    with_icon().filter(|o| o.id < id).max_by_key(|o| o.id).or_else(|| with_icon().min_by_key(|o| (i64::from(o.id) - i64::from(id)).abs()))
+}
+
 fn to_items(me: &Me, session: u64, items: &[ShellItem], cx: &mut App) -> Vec<Item> {
     items
         .iter()
         .map(|it| {
             if it.separator {
                 return Item::Separator;
+            }
+            // a row its shell extension painted: its picture, in the menu's pixels
+            if let Some(picture) = &it.picture
+                // the icon a line without one gets: the extension's own, from a row of its own
+                && let fallback = extension_row(items, it.id).and_then(|o| o.icon.as_ref()).and_then(|i| fluent_menu::shell_icon(i, cx))
+                && let Some(pic) = fluent_menu::Picture::of(picture, &it.drawn, fallback, cx)
+            {
+                let cell: fluent_menu::PictureCell = Rc::new(std::cell::RefCell::new(pic));
+                watch_picture(session, it.id, cell.clone(), picture_sig(picture), cx);
+                let icon = MenuIcon::Picture(cell);
+                let (id, me) = (it.id, me.clone());
+                // (named, for hiding it, after what it says first when it has no name: "Archive preview")
+                let label = if it.label.is_empty() {
+                    it.drawn.iter().find_map(|d| if let rf_win::menu_look::Drawn::Text { text, .. } = d { Some(text.trim().to_string()) } else { None }).unwrap_or_default()
+                } else {
+                    it.label.clone()
+                };
+                return Item::action(label, icon, move |_, cx| invoke_shell(&me, session, id, cx)).enabled(it.enabled && id > 0).mnemonic(it.mnemonic);
             }
             let icon = it.icon.as_ref().map(|i| fluent_menu::shell_menu_icon(i, cx)).unwrap_or(MenuIcon::None);
             // a submenu the worker fills a moment later ("Cast to device"): "Loading…" if it is opened before
@@ -2406,6 +2462,83 @@ fn to_items(me: &Me, session: u64, items: &[ShellItem], cx: &mut App) -> Vec<Ite
             item
         })
         .collect()
+}
+
+/// How often, and for how long after it was built, the rows extensions paint are painted again while the menu is open: often at
+/// first (Bandizip had the list of a 167 MB archive 0.66 s after the menu was built, and Explorer's menu shows it at once, as
+/// Bandizip asks it to; a painting costs under a millisecond), then less.
+const REPAINT_FIRST: std::time::Duration = std::time::Duration::from_millis(40);
+const REPAINT_FIRST_FOR: std::time::Duration = std::time::Duration::from_secs(5);
+const REPAINT_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+const REPAINT_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+thread_local! {
+    /// The picture rows of each live menu session: (command id, its picture, a signature of its pixels).
+    static PICTURE_ROWS: std::cell::RefCell<std::collections::HashMap<u64, Vec<(u32, fluent_menu::PictureCell, u64)>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn picture_sig(p: &rf_win::ctxmenu::ShellIcon) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (p.width, p.height).hash(&mut h);
+    p.bgra.hash(&mut h);
+    h.finish()
+}
+
+/// Keeps picture row `id` of menu `session` up to date: while the menu is open its extension is asked to paint it again every
+/// `REPAINT_EVERY`, for `REPAINT_FOR`, and a new painting takes its place. An extension may paint before what it shows is ready
+/// (Bandizip's preview of a big archive says "Opening…" while it reads it, a few seconds) and, in Explorer's menu, ask for the row
+/// to be painted again when it is; rustyfiles' menu is not the window it asks.
+fn watch_picture(session: u64, id: u32, cell: fluent_menu::PictureCell, sig: u64, cx: &mut App) {
+    let first = PICTURE_ROWS.with(|r| {
+        let mut r = r.borrow_mut();
+        let rows = r.entry(session).or_default();
+        let first = rows.is_empty();
+        rows.retain(|(i, _, _)| *i != id);
+        rows.push((id, cell, sig));
+        first
+    });
+    if !first {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        let started = std::time::Instant::now();
+        while started.elapsed() < REPAINT_FOR {
+            cx.background_executor().timer(if started.elapsed() < REPAINT_FIRST_FOR { REPAINT_FIRST } else { REPAINT_EVERY }).await;
+            if !cx.update(|cx| fluent_menu::is_open(cx)) {
+                continue;
+            }
+            let (tx, rx) = oneshot::channel();
+            rf_win::sta::run(move |_| {
+                let _ = tx.send(rf_win::ctxmenu::repaint_owner_drawn(session));
+            });
+            let Ok(Ok(painted)) = rx.await else { break };
+            cx.update(|cx| {
+                let mut changed = false;
+                for (id, picture, drawn) in painted {
+                    let sig = picture_sig(&picture);
+                    let cell = PICTURE_ROWS.with(|r| {
+                        let mut r = r.borrow_mut();
+                        let row = r.get_mut(&session)?.iter_mut().find(|(i, _, s)| *i == id && *s != sig)?;
+                        row.2 = sig;
+                        Some(row.1.clone())
+                    });
+                    let Some(cell) = cell else { continue };
+                    let fallback = cell.borrow().fallback_icon.clone();
+                    if let Some(pic) = fluent_menu::Picture::of(&picture, &drawn, fallback, cx) {
+                        *cell.borrow_mut() = pic;
+                        changed = true;
+                    }
+                }
+                if changed {
+                    fluent_menu::refresh_open(cx);
+                }
+            });
+        }
+        PICTURE_ROWS.with(|r| r.borrow_mut().remove(&session));
+    })
+    .detach();
 }
 
 fn invoke_shell(me: &Me, session: u64, id: u32, cx: &mut App) {
