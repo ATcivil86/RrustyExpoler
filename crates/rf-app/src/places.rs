@@ -443,20 +443,26 @@ pub struct Places {
 
 impl Places {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        // A window of an app already running starts with the lists its last reading found, and reads them again behind: the sidebar
+        // of a new window filled in a frame after the list, and that window was still changing ~25 ms after its rows were there
+        // (the speed test of 2026-12-08). The first window of a start has none and reads as before.
+        let last = LAST_READ.lock().ok().and_then(|g| g.clone());
+        let seeded = last.is_some();
+        let (pinned, user_folders, drives, libraries, network, cloud) = last.unwrap_or_default();
         let mut this =
             Self {
-                drives: Vec::new(),
-                cloud: Vec::new(),
-                pinned: Vec::new(),
-                user_folders: Vec::new(),
+                drives,
+                cloud,
+                pinned,
+                user_folders,
                 recent: Vec::new(),
                 recent_off: false,
-                libraries: Vec::new(),
-                network: Vec::new(),
+                libraries,
+                network,
                 devices: Vec::new(),
                 recycle_full: None,
                 recycle_icon_hovered: false,
-                loaded: false,
+                loaded: seeded,
                 extras_loaded: false,
                 _task: None,
                 _recycle_task: None,
@@ -687,6 +693,7 @@ impl Places {
                 p.libraries = libraries;
                 p.network = network;
                 p.loaded = true;
+                p.remember_read();
                 cx.notify();
             });
             let (recent, tracking, cloud) = extras.await;
@@ -699,6 +706,7 @@ impl Places {
                 }
                 p.cloud = cloud;
                 p.extras_loaded = true;
+                p.remember_read();
                 cx.notify();
             });
             if pin_names.await > 0 {
@@ -706,6 +714,19 @@ impl Places {
                 let _ = this.update(cx, |_, cx| cx.notify());
             }
         }));
+    }
+}
+
+/// What the last reading of the places found (pins, user folders, drives, libraries, network shortcuts, cloud folders), for a
+/// window opened later to start with (see [`Places::new`]).
+type LastRead = (Vec<Pinned>, Vec<(KnownFolder, Pinned)>, Vec<Drive>, Vec<rf_win::libraries::Library>, Vec<(String, PathBuf)>, Vec<Pinned>);
+static LAST_READ: std::sync::Mutex<Option<LastRead>> = std::sync::Mutex::new(None);
+
+impl Places {
+    fn remember_read(&self) {
+        if let Ok(mut g) = LAST_READ.lock() {
+            *g = Some((self.pinned.clone(), self.user_folders.clone(), self.drives.clone(), self.libraries.clone(), self.network.clone(), self.cloud.clone()));
+        }
     }
 }
 
