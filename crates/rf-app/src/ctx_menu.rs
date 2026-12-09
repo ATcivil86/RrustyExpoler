@@ -779,7 +779,7 @@ impl FolderView {
         let mut v: Vec<Item> = Vec::new();
         v.push(Item::sub(t!("Sayfa düzeni"), icon(L::LayoutGrid), layout_items(me, mode, self.grid_style, cx)));
         v.push(Item::sub(t!("Sırala"), icon(L::ArrowUpDown), sort_items(me, sort, self.sort_offers(cx), self.property_sort_items(me, cx))));
-        let mut group_menu = group_items(me, group);
+        let mut group_menu = group_items(me, group, self.items_have_paths());
         group_menu.extend(self.property_group_items(me, cx));
         v.push(Item::sub(t!("Gruplandır"), icon(L::ListTree), group_menu));
         if mp.refresh {
@@ -979,21 +979,47 @@ fn order_items(me: &Me, sort: rf_core::SortSpec) -> Vec<Item> {
     ]
 }
 
-fn group_items(me: &Me, group: GroupBy) -> Vec<Item> {
-    let grp = |label: &str, g: GroupBy| Item::action(label.to_string(), MenuIcon::None, act(me, move |v, _, cx| v.set_group(g, cx))).checked(group == g);
-    vec![
-        grp(t!("Yok"), GroupBy::None),
-        grp(t!("Ad"), GroupBy::Name),
-        grp(t!("Tür"), GroupBy::Type),
-        grp(t!("Değiştirme tarihi"), GroupBy::Modified),
-        grp(t!("Yıl"), GroupBy::Year),
-        grp(t!("Ay"), GroupBy::Month),
-        grp(t!("Gün"), GroupBy::Day),
-        grp(t!("Oluşturma tarihi"), GroupBy::Created),
-        grp(t!("Boyut"), GroupBy::Size),
-        grp(t!("Etiket"), GroupBy::Tag),
-        grp(t!("Klasör"), GroupBy::Folder),
-    ]
+/// Which fixed group keys the Group menu offers. Tag and Folder need file-system paths, so a shell folder without paths (a connected
+/// phone, Network; issue 1084) leaves them out unless one is already active and needs to show its check mark.
+fn group_keys(group: GroupBy, has_paths: bool) -> Vec<GroupBy> {
+    let mut v = vec![
+        GroupBy::None,
+        GroupBy::Name,
+        GroupBy::Type,
+        GroupBy::Modified,
+        GroupBy::Year,
+        GroupBy::Month,
+        GroupBy::Day,
+        GroupBy::Created,
+        GroupBy::Size,
+    ];
+    if has_paths || group == GroupBy::Tag {
+        v.push(GroupBy::Tag);
+    }
+    if has_paths || group == GroupBy::Folder {
+        v.push(GroupBy::Folder);
+    }
+    v
+}
+
+fn group_items(me: &Me, group: GroupBy, has_paths: bool) -> Vec<Item> {
+    let label_of = |g: GroupBy| match g {
+        GroupBy::None => t!("Yok"),
+        GroupBy::Name => t!("Ad"),
+        GroupBy::Type => t!("Tür"),
+        GroupBy::Modified => t!("Değiştirme tarihi"),
+        GroupBy::Year => t!("Yıl"),
+        GroupBy::Month => t!("Ay"),
+        GroupBy::Day => t!("Gün"),
+        GroupBy::Created => t!("Oluşturma tarihi"),
+        GroupBy::Size => t!("Boyut"),
+        GroupBy::Tag => t!("Etiket"),
+        GroupBy::Folder | GroupBy::Property => t!("Klasör"),
+    };
+    group_keys(group, has_paths)
+        .into_iter()
+        .map(|g| Item::action(label_of(g).to_string(), MenuIcon::None, act(me, move |v, _, cx| v.set_group(g, cx))).checked(group == g))
+        .collect()
 }
 
 /// Drop-down menus of the command bar.
@@ -1134,14 +1160,14 @@ impl FolderView {
                     Item::sub(t!("Sırala"), icon(L::ArrowUpDown), sort_items(&me, self.sort, self.sort_offers(cx), self.property_sort_items(&me, cx))),
                     Item::sub(t!("Gruplandır"), icon(L::ListTree), {
                         // (the chosen property columns follow the fixed keys; none chosen: nothing is added)
-                        let mut g = group_items(&me, self.group);
+                        let mut g = group_items(&me, self.group, self.items_have_paths());
                         g.extend(self.property_group_items(&me, cx));
                         g
                     }),
                     Item::Separator,
                 ];
                 v.extend(order_items(&me, self.sort));
-                if !cx.global::<crate::settings::Settings>().sync_layout && matches!(self.location(), Location::Path(_)) {
+                if !cx.global::<crate::settings::Settings>().sync_layout && matches!(self.location(), Location::Path(_) | Location::Shell { .. }) {
                     v.push(Item::Separator);
                     v.push(Item::action(t!("Tüm klasörler için varsayılan yap"), icon(L::CopyCheck), act(&me, |v, _, cx| v.make_layout_default(cx))));
                 }
@@ -2466,13 +2492,39 @@ impl FolderView {
         let mut menu = Menu::default();
         if !background {
             menu.quick.push(Quick::new(L::Copy, t!("Kopyala  (Ctrl+C)"), true, act(&me, |v, w, cx| v.copy_to_clipboard(Transfer::Copy, w, cx))));
-        }
-        menu.items.push(Item::Sub { hint: None, mnemonic: None, label: t!("Diğer seçenekleri göster").into(), icon: icon(L::Ellipsis), items: Sub::Pending { key: "more", fallback: None }, click: None });
-        if background {
+            menu.items.push(Item::Sub { hint: None, mnemonic: None, label: t!("Diğer seçenekleri göster").into(), icon: icon(L::Ellipsis), items: Sub::Pending { key: "more", fallback: None }, click: None });
+        } else {
+            // view, sort and group on the folder background, as in a disk folder (issue 1084: a phone's folder had no way to sort)
+            let mp = cx.global::<crate::settings::Settings>().menu.clone();
+            menu.items.push(Item::sub(t!("Sayfa düzeni"), icon(L::LayoutGrid), layout_items(&me, self.view_mode, self.grid_style, cx)));
+            menu.items.push(Item::sub(t!("Sırala"), icon(L::ArrowUpDown), sort_items(&me, self.sort, self.sort_offers(cx), self.property_sort_items(&me, cx))));
+            let mut group_menu = group_items(&me, self.group, self.items_have_paths());
+            group_menu.extend(self.property_group_items(&me, cx));
+            menu.items.push(Item::sub(t!("Gruplandır"), icon(L::ListTree), group_menu));
+            if mp.refresh {
+                menu.items.push(Item::action(t!("Yenile"), icon(L::RotateCw), act(&me, |v, _, cx| v.refresh(cx))).hint(crate::keymap_editor::menu_keys("Ctrl+R", cx)));
+            }
+            if mp.select {
+                menu.items.push(Item::sub(t!("Seç"), icon(L::SquareCheck), select_items(&me, !self.selected.is_empty(), cx)));
+            }
+            if mp.show_hidden {
+                menu.items.push(
+                    Item::action(t!("Gizli öğeleri göster"), icon(L::Eye), act(&me, |v, _, cx| v.toggle_hidden(cx)))
+                        .checked(self.filter.show_hidden)
+                        .hint(crate::keymap_editor::menu_keys("Ctrl+H", cx)),
+                );
+            }
             menu.items.push(Item::Separator);
-            menu.items.push(Item::action(t!("Yenile"), icon(L::RotateCw), act(&me, |v, _, cx| v.refresh(cx))).hint(crate::keymap_editor::menu_keys("Ctrl+R", cx)));
+            menu.items.push(Item::Sub { hint: None, mnemonic: None, label: t!("Diğer seçenekleri göster").into(), icon: icon(L::Ellipsis), items: Sub::Pending { key: "more", fallback: None }, click: None });
+            own_access_keys(&mut menu.items);
         }
-        let menu_view = fluent_menu::show_context(menu, window.mouse_position(), window, cx);
+        // on the background "more" is held back until non-empty shell verbs arrive, so virtual folders with no background menu never
+        // flash "Show more options" or leave a failed placeholder at the end (issues 368, 1084)
+        let menu_view = if background {
+            fluent_menu::show_context_holding(menu, window.mouse_position(), "more", window, cx)
+        } else {
+            fluent_menu::show_context(menu, window.mouse_position(), window, cx)
+        };
         let target = match items.as_slice() {
             [] => ShellTarget::Background(PathBuf::from(&parsing)),
             [one] => ShellTarget::One(one.clone()),
@@ -2695,5 +2747,30 @@ mod pin_tests {
         assert_eq!(pin_kind(&p(r"C:\Users\me\Desktop\Projects.LNK"), false), Some(true));
         assert_eq!(pin_kind(&p(r"C:\Users\me\Desktop\notes.txt"), false), None);
         assert_eq!(pin_kind(&[PathBuf::from("a.lnk"), PathBuf::from("b.lnk")], false), None);
+    }
+}
+
+#[cfg(test)]
+mod shell_group_menu_tests {
+    use super::group_keys;
+    use crate::folder_view::GroupBy;
+
+    /// Issue 1084: shell items without a file-system path leave out Tag and Folder grouping unless already active.
+    #[test]
+    fn group_menu_hides_path_only_keys_without_paths() {
+        let shell = group_keys(GroupBy::None, false);
+        assert!(shell.contains(&GroupBy::Modified));
+        assert!(shell.contains(&GroupBy::Created));
+        assert!(!shell.contains(&GroupBy::Tag));
+        assert!(!shell.contains(&GroupBy::Folder));
+
+        let local = group_keys(GroupBy::None, true);
+        assert!(local.contains(&GroupBy::Tag));
+        assert!(local.contains(&GroupBy::Folder));
+
+        // an active grouping stays visible so its check mark shows and the user can switch off it
+        assert!(group_keys(GroupBy::Tag, false).contains(&GroupBy::Tag));
+        assert!(!group_keys(GroupBy::Tag, false).contains(&GroupBy::Folder));
+        assert!(group_keys(GroupBy::Folder, false).contains(&GroupBy::Folder));
     }
 }

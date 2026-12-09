@@ -1616,7 +1616,7 @@ impl FolderView {
             // Settings → "Select the previous folder when going up"; in the columns layout always, as Left there walks back the way
             // one came (issue 73: "Back (left arrow) always takes you to top of parent folder")
             if self.view_mode == ViewMode::Columns || cx.global::<crate::settings::Settings>().select_previous_on_up {
-                self.reselect = cur.path().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
+                self.reselect = up_reselect_name(&cur, &parent, self.shell_title.as_deref());
             }
             self.return_to_place(&parent);
             self.navigate(parent, cx);
@@ -2479,7 +2479,7 @@ impl FolderView {
                             .iter()
                             .map(|c| {
                                 let kind = if c.is_folder { rf_core::EntryKind::Dir } else { rf_core::EntryKind::File };
-                                Entry::new(&c.name, kind, c.size.unwrap_or(0), c.modified_ms.unwrap_or(0), 0, 0)
+                                Entry::new(&c.name, kind, c.size.unwrap_or(0), c.modified_ms.unwrap_or(0), c.created_ms.unwrap_or(0), 0)
                             })
                             .collect()
                     };
@@ -3207,7 +3207,12 @@ impl FolderView {
                         .and_then(|p| tags.get(&p).cloned().or_else(|| win.get(&p).map(|t| (u32::MAX - 1, t.clone()))))
                         .unwrap_or((u32::MAX, "Etiketsiz".into())),
                     GroupBy::Property => self.props_group_key(i),
-                    _ => (0, self.parent_of(i).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()),
+                    _ => (
+                        0,
+                        self.parent_of(i)
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| self.shell_title.clone().unwrap_or_else(|| self.location().title())),
+                    ),
                 }
             };
             let extra: Extra = if group.needs_extra() { Some(&key) } else { None };
@@ -3466,7 +3471,7 @@ impl FolderView {
             }
             return;
         }
-        let Location::Path(p) = self.location().clone() else { return };
+        let Some(p) = own_layout_key(self.location()) else { return };
         if crate::layouts::get(&p, cx).is_some() {
             return;
         }
@@ -3488,6 +3493,11 @@ impl FolderView {
             Location::Path(p) => {
                 let l = self.layout_now();
                 crate::layouts::set(&p, l, cx);
+            }
+            // each shell folder (a phone's DCIM, Camera…) keeps its own sort and layout too (issue 1084)
+            Location::Shell { parsing, .. } if !parsing.is_empty() => {
+                let l = self.layout_now();
+                crate::layouts::set(std::path::Path::new(&parsing), l, cx);
             }
             // every search shares one (issue 165: "Would be nice if it remembered the last time I searched I asked for the results to
             // be sorted by date")
@@ -3514,23 +3524,21 @@ impl FolderView {
         // Another layout chosen from the menu leaves it, and the remembered layouts are used again from there. Only while walking:
         // a jump elsewhere (another drive, a place in the sidebar) gets that folder's own layout, else a folder's chosen layout was
         // lost on the way back (issue 254).
-        let here = self.location().path().map(Path::to_path_buf);
-        let walking = match (&self.layout_dir, &here) {
-            (Some(was), Some(now)) => was.starts_with(now) || now.starts_with(was),
-            _ => false,
-        };
+        let here = own_layout_key(self.location());
+        let walking = columns_walk_continues(self.layout_dir.as_deref(), here.as_deref());
         self.layout_dir = here;
         if was_columns && walking {
             self.view_mode = ViewMode::Columns;
+            self.adaptive_pending = false;
         }
     }
 
     fn apply_folder_layout_inner(&mut self, cx: &mut Context<Self>) {
-        // the folder's own Details columns, when it keeps its own layout (issue 755)
-        self.own_cols = match self.location().clone() {
-            Location::Path(p) if !cx.global::<crate::settings::Settings>().sync_layout => crate::layouts::columns(&p, cx),
-            _ => None,
-        };
+        // the folder's own Details columns, when it keeps its own layout (issues 755, 1084)
+        self.own_cols = (!cx.global::<crate::settings::Settings>().sync_layout)
+            .then(|| own_layout_key(self.location()))
+            .flatten()
+            .and_then(|p| crate::layouts::columns(&p, cx));
         let s = cx.global::<crate::settings::Settings>().clone();
         let first = !std::mem::replace(&mut self.layout_seeded, true);
         if s.sync_layout {
@@ -3560,7 +3568,7 @@ impl FolderView {
             }
             return;
         }
-        let Location::Path(p) = self.location().clone() else { return };
+        let Some(p) = own_layout_key(self.location()) else { return };
         let (l, adaptive) = folder_layout_for(&p, &s, cx);
         self.apply_layout_values(l, adaptive, cx);
     }
@@ -5955,8 +5963,11 @@ impl FolderView {
             let s = cx.global::<crate::settings::Settings>();
             (s.type_to_search, s.type_to_filter)
         };
-        if !ch.is_empty() && (to_search || to_filter) && self.location().path().is_some() && !self.picking {
-            cx.emit(if to_search { FolderEvent::StartSearch(ch.clone()) } else { FolderEvent::StartFilter(ch.clone()) });
+        let in_shell = matches!(self.location(), Location::Shell { .. });
+        if !ch.is_empty()
+            && let Some(search) = typing_starts_search(to_search, to_filter, self.location().path().is_some(), in_shell, self.picking)
+        {
+            cx.emit(if search { FolderEvent::StartSearch(ch.clone()) } else { FolderEvent::StartFilter(ch.clone()) });
             cx.stop_propagation();
             return;
         }
@@ -6294,6 +6305,12 @@ impl FolderView {
     /// Results from many folders (search, tag): entries carry their own parent folder.
     pub fn is_search(&self) -> bool {
         matches!(self.location(), Location::Search { .. } | Location::Tag(_) | Location::Library { .. })
+    }
+
+    /// Whether the listed items carry file-system paths (a folder, search hits, a tag's or library's page, or a shell namespace whose
+    /// items resolve to files on disk; not a phone or Network, issue 1084).
+    pub(crate) fn items_have_paths(&self) -> bool {
+        self.is_search() || self.location().path().is_some() || shell_items_have_paths(&self.shell_items)
     }
 
     /// Folder containing entry `ei` (differs per entry in search results).
@@ -6897,8 +6914,8 @@ impl FolderView {
         let modified = take(c.modified, w[0]);
         let kind = take(c.kind, f32::from(self.type_col_w(cx)));
         let git = take(c.git && self.git.is_some(), w[5]);
-        // (the tag column only where an item has a tag, as the Git column only inside a repository)
-        let tags = take(c.tags && !self.is_search() && self.auto_cols.tags_any, w[4]);
+        // (the tag column only where an item has a tag, as the Git column only inside a repository; not in shell folders, issue 1084)
+        let tags = take(tags_col_shown(c.tags, self.is_search(), self.location().path().is_some(), self.auto_cols.tags_any), w[4]);
         let sync = take(cloud, w[6]);
         let created = take(c.created && !self.is_search(), w[1]);
         let repo = self.git.is_some() && !self.is_search();
@@ -7237,10 +7254,7 @@ impl FolderView {
     /// Changes the Details columns: with each folder keeping its own layout, those of this folder (from Settings' the first time);
     /// with one layout everywhere, or where the place is not a folder (a search, a tag), those of Settings.
     pub(crate) fn update_cols(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut crate::settings::ColumnPrefs)) {
-        let own = match self.location() {
-            Location::Path(p) if !cx.global::<crate::settings::Settings>().sync_layout => Some(p.clone()),
-            _ => None,
-        };
+        let own = (!cx.global::<crate::settings::Settings>().sync_layout).then(|| own_layout_key(self.location())).flatten();
         match own {
             Some(dir) => {
                 let mut c = self.col_prefs(cx).clone();
@@ -8920,6 +8934,152 @@ mod tile_tests {
             }
         }
     }
+
+    /// Shell items (a connected phone, issue 1084) sort, group and filter on all five entry keys, including Date created when the
+    /// device supplies `PKEY_DateCreated` and undated fallback when it does not.
+    #[test]
+    fn shell_entries_sort_group_and_filter_with_creation_dates() {
+        use super::{GroupBy, Row, compute_view};
+        use chrono::TimeZone;
+        use rf_core::{Entry, EntryKind, entry::Filter, sort::{SortDir, SortKey, SortSpec}};
+        let at = |y: i32, m: u32, d: u32| chrono::Local.with_ymd_and_hms(y, m, d, 12, 0, 0).unwrap().timestamp_millis();
+        let today = chrono::Local::now().timestamp_millis();
+        let entries = vec![
+            Entry::new("Camera", EntryKind::Dir, 0, at(2025, 1, 10), 0, 0),
+            Entry::new("IMG_0002.jpg", EntryKind::File, 4_200_000, at(2026, 5, 2), today, 0),
+            Entry::new("IMG_0001.jpg", EntryKind::File, 1_800_000, at(2026, 6, 1), at(2024, 2, 1), 0),
+            Entry::new("VID_0003.mp4", EntryKind::File, 9_500_000, at(2026, 4, 1), 0, 0),
+        ];
+        // Ungrouped sort by Date created newest first: folders first, then newest created, then undated
+        let by_created = SortSpec { key: SortKey::Created, dir: SortDir::Desc, ..Default::default() };
+        let ungrouped = compute_view(&entries, &Filter::default(), by_created, rf_core::SortThen::NONE, GroupBy::None, None);
+        let ungrouped_names: Vec<&str> = ungrouped.visible.iter().map(|&i| &*entries[i as usize].name).collect();
+        assert_eq!(ungrouped_names, ["Camera", "IMG_0002.jpg", "IMG_0001.jpg", "VID_0003.mp4"]);
+
+        // Grouped by Date created: Today (IMG_0002), Older (IMG_0001), Undated (Camera before VID_0003)
+        let view = compute_view(&entries, &Filter::default(), by_created, rf_core::SortThen::NONE, GroupBy::Created, None);
+        let ordered: Vec<&str> = view.visible.iter().map(|&i| &*entries[i as usize].name).collect();
+        assert_eq!(ordered, ["IMG_0002.jpg", "IMG_0001.jpg", "Camera", "VID_0003.mp4"]);
+        let groups: Vec<(String, usize)> = view
+            .rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Header(l, n) => Some((l.to_string(), *n)),
+                Row::Item(_) => None,
+            })
+            .collect();
+        // Today (IMG_0002), Older (IMG_0001), Undated (Camera + VID_0003 whose created_ms is 0)
+        assert_eq!(groups.len(), 3, "{groups:?}");
+        assert_eq!(groups[0].1, 1);
+        assert_eq!(groups[1].1, 1);
+        assert_eq!(groups[2].1, 2);
+
+        // Name filter on top of Modified sort
+        let filter = Filter { query: "img".into(), ..Default::default() };
+        let by_mod = SortSpec { key: SortKey::Modified, dir: SortDir::Desc, ..Default::default() };
+        let filtered = compute_view(&entries, &filter, by_mod, rf_core::SortThen::NONE, GroupBy::None, None);
+        let names: Vec<&str> = filtered.visible.iter().map(|&i| &*entries[i as usize].name).collect();
+        assert_eq!(names, ["IMG_0001.jpg", "IMG_0002.jpg"]);
+    }
+
+    #[test]
+    fn shell_layout_keys_and_item_paths() {
+        use super::{Location, columns_walk_continues, own_layout_key, shell_items_have_paths, tags_col_shown, typing_starts_search, up_reselect_name};
+        use rf_win::shellfolder::ShellChild;
+        use std::path::PathBuf;
+
+        let dcim = Location::Shell { parsing: r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\\?\usb#phone\SID-1\{0009}".into(), name: "DCIM".into() };
+        let cam = Location::Shell { parsing: r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\\?\usb#phone\SID-1\{0009}\{003B}".into(), name: "Camera".into() };
+        assert_eq!(own_layout_key(&cam), Some(PathBuf::from(r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\\?\usb#phone\SID-1\{0009}\{003B}")));
+        assert_eq!(own_layout_key(&Location::Shell { parsing: String::new(), name: String::new() }), None);
+        assert_eq!(own_layout_key(&Location::Path(PathBuf::from(r"C:\Photos"))), Some(PathBuf::from(r"C:\Photos")));
+        assert_eq!(own_layout_key(&Location::Home), None);
+        assert_eq!(own_layout_key(&Location::Search { root: PathBuf::from(r"C:\Photos"), query: "jpg".into() }), None);
+
+        // Columns view stays on while walking down and up a phone's folder tree, and ends when jumping elsewhere
+        let (dcim_k, cam_k) = (own_layout_key(&dcim), own_layout_key(&cam));
+        assert!(columns_walk_continues(dcim_k.as_deref(), cam_k.as_deref()));
+        assert!(columns_walk_continues(cam_k.as_deref(), dcim_k.as_deref()));
+        assert!(!columns_walk_continues(cam_k.as_deref(), Some(std::path::Path::new(r"C:\Photos"))));
+        assert!(!columns_walk_continues(cam_k.as_deref(), None));
+
+        // Going up in a shell tree reselects the folder left behind (from its resolved shell title or its location name)
+        let unnamed_dcim = Location::Shell { parsing: r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\\?\usb#phone\SID-1\{0009}".into(), name: String::new() };
+        let storage = Location::Shell { parsing: r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\\?\usb#phone\SID-1".into(), name: String::new() };
+        assert_eq!(up_reselect_name(&cam, &unnamed_dcim, Some("Camera")), Some("Camera".into()));
+        assert_eq!(up_reselect_name(&cam, &unnamed_dcim, None), Some("Camera".into()));
+        assert_eq!(up_reselect_name(&unnamed_dcim, &storage, Some("DCIM")), Some("DCIM".into()));
+        assert_eq!(up_reselect_name(&storage, &Location::Home, Some("Internal shared storage")), None);
+
+        // Both typing modes ("search box" and "filter bar") open the filter strip in shell folders
+        assert_eq!(typing_starts_search(true, false, true, false, false), Some(true));
+        assert_eq!(typing_starts_search(false, true, true, false, false), Some(false));
+        assert_eq!(typing_starts_search(true, false, false, true, false), Some(false));
+        assert_eq!(typing_starts_search(false, true, false, true, false), Some(false));
+        assert_eq!(typing_starts_search(false, false, false, true, false), None);
+        assert_eq!(typing_starts_search(true, true, false, true, true), None);
+        assert_eq!(typing_starts_search(true, true, false, false, false), None);
+
+        let mtp_item = ShellChild { name: "IMG_1.jpg".into(), parsing: "::{x}\\1".into(), is_folder: false, fs_path: None, size: Some(1), modified_ms: Some(1), created_ms: None };
+        assert!(!shell_items_have_paths(&[]));
+        assert!(!shell_items_have_paths(std::slice::from_ref(&mtp_item)));
+        let disk_backed = ShellChild { fs_path: Some(PathBuf::from(r"C:\Users\me\Pictures\IMG_1.jpg")), ..mtp_item.clone() };
+        assert!(shell_items_have_paths(&[mtp_item, disk_backed]));
+
+        // `auto_cols` sets `tags_any = true` when `location().path()` is `None`; shell folders still hide the File tag column
+        assert!(!tags_col_shown(true, false, cam.path().is_some(), true));
+        assert!(tags_col_shown(true, false, true, true));
+        assert!(!tags_col_shown(true, false, true, false));
+        assert!(!tags_col_shown(true, true, true, true));
+    }
+}
+
+/// Key under which a folder keeps its own layout and Details columns (`layouts.json`, `folder-columns.json`; issue 1084).
+fn own_layout_key(loc: &Location) -> Option<PathBuf> {
+    match loc {
+        Location::Path(p) => Some(p.clone()),
+        Location::Shell { parsing, .. } if !parsing.is_empty() => Some(PathBuf::from(parsing)),
+        _ => None,
+    }
+}
+
+fn columns_walk_continues(was: Option<&Path>, now: Option<&Path>) -> bool {
+    match (was, now) {
+        (Some(was), Some(now)) => was.starts_with(now) || now.starts_with(was),
+        _ => false,
+    }
+}
+
+fn up_reselect_name(cur: &Location, parent: &Location, shell_title: Option<&str>) -> Option<String> {
+    if let Some(p) = cur.path() {
+        return p.file_name().map(|n| n.to_string_lossy().into_owned());
+    }
+    match (cur, parent) {
+        (Location::Shell { name, .. }, Location::Shell { .. }) => {
+            shell_title.filter(|s| !s.is_empty()).map(str::to_owned).or_else(|| (!name.is_empty()).then(|| name.clone()))
+        }
+        _ => None,
+    }
+}
+
+/// Where typing in the file list sends its first character (`Some(true)` = search box, `Some(false)` = filter strip, `None` =
+/// typeahead selection). A shell folder such as a connected phone has no recursive path search, so both typing modes open the
+/// filter strip there instead of falling back to typeahead (issue 1084).
+fn typing_starts_search(to_search: bool, to_filter: bool, has_path: bool, in_shell: bool, picking: bool) -> Option<bool> {
+    if picking || (!to_search && !to_filter) || (!has_path && !in_shell) {
+        return None;
+    }
+    Some(to_search && !in_shell)
+}
+
+fn shell_items_have_paths(items: &[rf_win::shellfolder::ShellChild]) -> bool {
+    items.iter().any(|c| c.fs_path.is_some())
+}
+
+/// Whether the Details `File tag` column applies here: only in a disk folder where at least one item has a tag (shell folders have
+/// `dir.is_none()` in `auto_cols`, which left `tags_any` true and exposed a dead Tag column header on phones and Network; issue 1084).
+fn tags_col_shown(pref_on: bool, is_search: bool, has_path: bool, tags_any: bool) -> bool {
+    pref_on && !is_search && has_path && tags_any
 }
 
 #[cfg(test)]
