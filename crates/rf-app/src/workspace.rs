@@ -4588,6 +4588,7 @@ impl Workspace {
             && tab.selection_paths().iter().all(|p| rf_archive::is_supported(p));
         // a phone's folder takes a cut, a delete and a paste through Windows' engine (issue 221); its items are not renamed here
         let in_shell = matches!(tab.location(), Location::Shell { .. });
+        let can_organize = can_sort_or_filter(tab.location());
         let writable_sel = has_sel;
         let renamable_sel = has_sel && !in_shell;
         let preview_open = self.preview_open && !self.preview_no_room;
@@ -4596,6 +4597,7 @@ impl Workspace {
         let sort_label = (windows_theme && self.viewport_w >= 1200.).then(|| crate::i18n::tx("Sırala", "Sort"));
         let view_label = (windows_theme && self.viewport_w >= 1200.).then(|| crate::i18n::tx("Görünüm", "View"));
         let filter_on = self.filter_bar;
+        let can_filter = filter_button_enabled(filter_on, tab.location());
         let paste_ok = (in_folder || in_shell) && rf_win::clipboard::can_paste();
         // (Settings > Appearance > Toolbar buttons: the pictures' size, issue 248)
         let icon_px = px(crate::toolbar_layout::icon_px(cx.global::<crate::settings::Settings>().toolbar_icon_size));
@@ -4841,7 +4843,7 @@ impl Workspace {
                 })
                 .then(|| drop("cb-more", L::Ellipsis, None, "Diğer", in_folder, look("more"), cx, |_, _| crate::ctx_menu::BarMenu::More).into_any_element()),
                 // (in the Explorer look only: in the other one they stand in the right group)
-                "sort" => on("sort").then(|| drop("cb-sort", L::ArrowUpDown, sort_label, "Sırala ve gruplandır", in_folder, look("sort"), cx, |_, _| crate::ctx_menu::BarMenu::Sort).into_any_element()),
+                "sort" => on("sort").then(|| drop("cb-sort", L::ArrowUpDown, sort_label, "Sırala ve gruplandır", can_organize, look("sort"), cx, |_, _| crate::ctx_menu::BarMenu::Sort).into_any_element()),
                 "view" => on("view").then(|| {
                     drop("cb-view", L::LayoutGrid, view_label, "Görünüm", true, look("view"), cx, move |this, _| crate::ctx_menu::BarMenu::View { dual: this.tabs[this.active].right.is_some(), shelf: this.shelf_open }).into_any_element()
                 }),
@@ -4973,11 +4975,11 @@ impl Workspace {
                     .tooltip(|w, cx| crate::preview::clear_of_preview(gpui_kit::component::tooltip::Tooltip::new(t!("Filtrele")).build(w, cx), cx))
                     .when(filter_on, |d| d.bg(p.selection).text_color(p.accent))
                     .when(!filter_on, |d| d.hover(|s| s.bg(p.hover)))
-                    .when(in_folder, |d| d.on_click(cx.listener(|this, _, window, cx| this.toggle_filter_bar(window, cx))))
-                    .when(!in_folder, |d| d.text_color(p.text_tertiary))
+                    .when(can_filter, |d| d.on_click(cx.listener(|this, _, window, cx| this.toggle_filter_bar(window, cx))))
+                    .when(!can_filter, |d| d.text_color(p.text_tertiary))
                     .child(div().flex().when(accent_icons, |d| d.text_color(p.accent)).child(toolbar_icon(L::ListFilter)))
                         .into_any_element()}),
-                        "sort" => (!windows_theme && on("sort")).then(|| drop("cb-sort", L::ArrowUpDown, None, "Sırala ve gruplandır", in_folder, look("sort"), cx, |_, _| crate::ctx_menu::BarMenu::Sort).into_any_element()),
+                        "sort" => (!windows_theme && on("sort")).then(|| drop("cb-sort", L::ArrowUpDown, None, "Sırala ve gruplandır", can_organize, look("sort"), cx, |_, _| crate::ctx_menu::BarMenu::Sort).into_any_element()),
                         "view" => (!windows_theme && on("view")).then(|| {
                             drop("cb-view", L::LayoutGrid, None, "Görünüm", true, look("view"), cx, move |this, _| crate::ctx_menu::BarMenu::View { dual: this.tabs[this.active].right.is_some(), shelf: this.shelf_open }).into_any_element()
                         }),
@@ -8195,7 +8197,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &SortSizeSmallestFirst, _, cx| this.with_tab(cx, |v, cx| v.sort_fixed(rf_core::SortKey::Size, rf_core::SortDir::Asc, cx))))
             .on_action(cx.listener(|this, _: &ToggleFilter, window, cx| {
                 // (as the toolbar's button: only where there is a folder to filter, or to close an open strip)
-                if this.filter_bar || this.active_tab().read(cx).location().path().is_some() {
+                if filter_button_enabled(this.filter_bar, this.active_tab().read(cx).location()) {
                     this.toggle_filter_bar(window, cx);
                 }
             }))
@@ -8932,9 +8934,21 @@ fn dual_pane_allowed(is_picker: bool, is_settings: bool) -> bool {
     !is_picker && !is_settings
 }
 
+/// Whether the Sort & Group menu and the Filter bar apply to `loc`: disk folders and virtual shell folders such as a connected phone
+/// (issue 1084).
+fn can_sort_or_filter(loc: &Location) -> bool {
+    loc.path().is_some() || matches!(loc, Location::Shell { .. })
+}
+
+/// An already-open filter strip can always be closed, even after navigating to Home or another non-folder page.
+fn filter_button_enabled(filter_open: bool, loc: &Location) -> bool {
+    filter_open || can_sort_or_filter(loc)
+}
+
 #[cfg(test)]
 mod picker_single_pane_tests {
-    use super::dual_pane_allowed;
+    use super::{Location, can_sort_or_filter, dual_pane_allowed, filter_button_enabled};
+    use std::path::PathBuf;
 
     #[test]
     fn dual_pane_is_disallowed_in_picker_and_settings() {
@@ -8942,5 +8956,22 @@ mod picker_single_pane_tests {
         assert!(!dual_pane_allowed(true, false));
         assert!(!dual_pane_allowed(false, true));
         assert!(!dual_pane_allowed(true, true));
+    }
+
+    #[test]
+    fn shell_and_disk_folders_allow_sort_and_filter() {
+        let phone = Location::Shell { parsing: r"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}\\\?\usb#phone".into(), name: "Phone".into() };
+        assert!(can_sort_or_filter(&phone));
+        assert!(can_sort_or_filter(&Location::Path(PathBuf::from(r"C:\Photos"))));
+        assert!(can_sort_or_filter(&Location::Search { root: PathBuf::from(r"C:\Photos"), query: "jpg".into() }));
+        assert!(!can_sort_or_filter(&Location::Search { root: PathBuf::new(), query: "jpg".into() }));
+        assert!(!can_sort_or_filter(&Location::Home));
+        assert!(!can_sort_or_filter(&Location::RecycleBin));
+        assert!(!can_sort_or_filter(&Location::Settings));
+        assert!(!can_sort_or_filter(&Location::Downloads));
+
+        assert!(!filter_button_enabled(false, &Location::Home));
+        assert!(filter_button_enabled(true, &Location::Home));
+        assert!(filter_button_enabled(false, &phone));
     }
 }
