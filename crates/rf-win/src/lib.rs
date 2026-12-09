@@ -120,6 +120,8 @@ pub mod sendto;
 pub mod startup;
 pub mod single_instance;
 pub mod snip;
+// the text in a picture, read by Windows' own OCR engine (the snip's Copy text)
+pub mod ocr;
 pub mod handover;
 pub mod shell_window;
 pub mod shellhost;
