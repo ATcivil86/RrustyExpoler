@@ -570,6 +570,18 @@ mod tests {
     }
 
     #[test]
+    fn dismiss_cancels_pending_and_visible_cards() {
+        let mut m = HoverTipMachine::new();
+        m.input(0, TipInput::Item(Some(1)));
+        assert_eq!(m.dismiss(), TipOutput::Nothing);
+        assert_eq!(m.tick(D), TipOutput::Nothing);
+        m.input(D, TipInput::Item(Some(1)));
+        assert_eq!(m.tick(2 * D), TipOutput::Show(1));
+        assert_eq!(m.dismiss(), TipOutput::Hide);
+        assert_eq!(m.tick(3 * D), TipOutput::Nothing);
+    }
+
+    #[test]
     fn moving_to_another_item_hides_at_once_and_waits_the_dwell_again() {
         let mut m = HoverTipMachine::new();
         m.input(0, TipInput::Item(Some(1)));

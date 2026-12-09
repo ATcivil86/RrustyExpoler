@@ -198,6 +198,7 @@ fn show_inner(
     window: &mut Window,
     cx: &mut App,
 ) {
+    crate::hover_tip::dismiss(cx);
     let restore = window.focused(cx);
     let parts = Parts { title: title.into(), message, input, masked, choices, checks, buttons, rich };
     // on HyperGlass the dialog is a window of its own on the same glass: a dialog drawn inside the window can
@@ -579,6 +580,7 @@ impl Render for DialogView {
             .flex()
             .items_center()
             .justify_center()
+            .occlude()
             .when(!windowed, |d| d.bg(hsla(0., 0., 0., 0.35)))
             .when(windowed, |d| d.items_start())
             .track_focus(&self.focus)
