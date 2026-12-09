@@ -3,6 +3,7 @@
 pub mod ical;
 pub mod addrcmd;
 pub mod entry;
+pub mod filediff;
 pub mod format;
 pub mod history;
 pub mod hotkey;

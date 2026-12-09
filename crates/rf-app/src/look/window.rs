@@ -48,6 +48,8 @@ pub(crate) fn hwnd_of(window: &Window) -> isize {
 
 pub struct LookWindow {
     pub(crate) path: PathBuf,
+    /// The second file when two are compared (`path` is then the left one).
+    pub(crate) other: Option<PathBuf>,
     pub(crate) title: SharedString,
     pub(crate) pinned: bool,
     pub(crate) topmost: bool,
@@ -227,6 +229,7 @@ impl LookWindow {
         let title = file_title(&path);
         let mut v = Self {
             path,
+            other: None,
             title,
             pinned: false,
             topmost,
@@ -260,6 +263,13 @@ impl LookWindow {
         self.viewer.cleanup();
         self._loading = None;
         self.busy = false;
+        // two files: the comparison reads them off the UI thread itself, wherever they are
+        if let Some(other) = &self.other {
+            let (viewer, prepared) = super::viewers::compare::open(&self.path, other, cx);
+            self.viewer = viewer;
+            self.apply(prepared, resize, window, cx);
+            return;
+        }
         if rf_win::drives::slow_to_read(&self.path) {
             self.load_in_background(resize, window, cx);
             return;
@@ -375,6 +385,14 @@ impl LookWindow {
 
     pub(crate) fn set_path(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.path = path;
+        self.other = None;
+        self.reload_viewer(true, window, cx);
+    }
+
+    /// Shows two files side by side; the next `set_path` goes back to one.
+    pub(crate) fn set_pair(&mut self, left: PathBuf, right: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.path = left;
+        self.other = Some(right);
         self.reload_viewer(true, window, cx);
     }
 
