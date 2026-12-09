@@ -546,8 +546,9 @@ fn urgent_image(path: &Path, size: u32, kind: Kind) -> Option<Bgra> {
 }
 
 /// The picture of a worker's request: from our own thumbnail files when they have it (`thumb_disk`), else made as always and,
-/// when that cost something, written there for next time. Only thumbnails (not plain icons) and only what the disk cache
-/// accepts (a file, not too big); anything wrong with the cache ends in making the picture the old way.
+/// when that cost something, written there for next time. A folder's own picture is kept too (issue 1342). Only thumbnails
+/// (not plain icons) and only what the disk cache accepts (a file or a folder, not too big); anything wrong with the cache
+/// ends in making the picture the old way.
 fn make_or_read(req: &Request) -> Option<Bgra> {
     let make = || get_image(&req.path, req.size, req.kind).ok().map(|b| fit_to(b, kept_px(req.size, req.fit)));
     let kind = match req.kind {
@@ -555,6 +556,9 @@ fn make_or_read(req: &Request) -> Option<Bgra> {
         Kind::ThumbnailOnly => 2,
         Kind::Icon => return make(),
     };
+    // a folder is not a file: the shell keeps no picture of it, so a tile of a folder of albums was drawn again on every
+    // visit, 43 ms a tile against 1.7 ms read back (issue 1342)
+    let kind = if req.path.is_dir() { 3 } else { kind };
     let Some((store, key)) = crate::thumb_disk::key_for(&req.path, req.size, req.fit.unwrap_or(0), kind) else { return make() };
     if let Some(b) = crate::thumb_disk::get_safe(&store, &key) {
         return Some(b);
