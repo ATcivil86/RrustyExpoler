@@ -6818,6 +6818,7 @@ dependencies = [
  "filmcraft-media",
  "filmcraft-time",
  "rayon",
+ "rf-convert",
  "ureq",
  "windows 0.62.2",
 ]

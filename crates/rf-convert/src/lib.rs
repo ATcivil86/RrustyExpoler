@@ -12,6 +12,11 @@
 //! * 8 bits a channel: a 16-bit or HDR picture loses depth, and colour profiles and EXIF are not carried over (the platform hands
 //!   the picture upright, so nothing ends up turned);
 //! * WebP is written without loss only: there is no lossy WebP encoder in pure Rust.
+//!
+//! For sound files to come, [`mp3`] is an MP3 encoder of our own (there is none in pure Rust).
+
+pub mod mp3;
+mod mp3_tables;
 
 pub mod text;
 
