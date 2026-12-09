@@ -171,6 +171,20 @@ impl Palette {
         Hsla { a: self.hover.a + self.stripe().a, ..self.hover }
     }
 
+    pub fn dialog_button_hover(&self) -> Hsla {
+        Hsla { a: 0.18, ..self.text }
+    }
+
+    pub fn dialog_button_pressed(&self) -> Hsla {
+        Hsla { a: 0.28, ..self.text }
+    }
+
+    pub fn dialog_colored_button(&self, background: Hsla, pressed: bool) -> Hsla {
+        let tint = Hsla { h: 0., s: 0., l: if self.accent_text.l > 0.5 { 0. } else { 1. }, a: if pressed { 0.42 } else { 0.28 } };
+        let base: Rgba = background.into();
+        base.blend(tint.into()).into()
+    }
+
     pub fn for_window(window: &Window) -> Self {
         let mut p = match crate::settings::theme_override() {
             crate::settings::ThemePref::Light => Self::light(),
@@ -455,6 +469,50 @@ pub fn command_bar_h(explorer: bool) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::{Palette, apply_explorer_light, glass_bar_wash, glass_washes};
+
+    #[test]
+    fn dialog_button_hover_is_visible_on_dialog_surfaces() {
+        use gpui_kit::{Rgba, rgb};
+        let mut custom = Palette::light();
+        custom.card_bg = rgb(0xe7d8c6).into();
+        custom.text = rgb(0x303f70).into();
+        for p in [Palette::light(), Palette::dark(), Palette::black(), custom] {
+            let surface: Rgba = p.card_bg.into();
+            for base in [surface, surface.blend(p.hover.into())] {
+                let normal = base.blend(p.hover.into());
+                let hover = base.blend(p.dialog_button_hover().into());
+                let pressed = base.blend(p.dialog_button_pressed().into());
+                let difference = |a: Rgba, b: Rgba| (a.r - b.r).abs().max((a.g - b.g).abs()).max((a.b - b.b).abs());
+                assert!(difference(normal, hover) >= 0.06, "{normal:?} -> {hover:?}");
+                assert!(difference(hover, pressed) >= 0.04, "{hover:?} -> {pressed:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn colored_dialog_buttons_show_hover_and_keep_text_contrast() {
+        use gpui_kit::Rgba;
+        let luminance = |c: Rgba| {
+            let linear = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+            0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+        };
+        let contrast = |a: Rgba, b: Rgba| {
+            let (a, b) = (luminance(a), luminance(b));
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        for p in [Palette::light(), Palette::dark(), Palette::black()] {
+            let text: Rgba = p.accent_text.into();
+            for color in [p.accent, p.danger] {
+                let base: Rgba = color.into();
+                let hover: Rgba = p.dialog_colored_button(color, false).into();
+                let pressed: Rgba = p.dialog_colored_button(color, true).into();
+                let difference = |a: Rgba, b: Rgba| (a.r - b.r).abs().max((a.g - b.g).abs()).max((a.b - b.b).abs());
+                assert!(difference(base, hover) >= 0.06, "{base:?} -> {hover:?}");
+                assert!(difference(hover, pressed) >= 0.03, "{hover:?} -> {pressed:?}");
+                assert!(contrast(hover, text) >= contrast(base, text) - 0.01);
+            }
+        }
+    }
 
     #[test]
     fn light_explorer_look_keeps_bars_and_tabs_translucent_over_materials() {
