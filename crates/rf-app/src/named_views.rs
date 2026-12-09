@@ -96,6 +96,22 @@ fn remember(entries: &mut Vec<NamedView>, saved: NamedView) {
     entries.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum RenameError {
+    Missing,
+    Duplicate,
+}
+
+fn rename(entries: &mut [NamedView], old: &str, new: &str) -> Result<(), RenameError> {
+    let index = entries.iter().position(|v| same_name(&v.name, old)).ok_or(RenameError::Missing)?;
+    if entries.iter().enumerate().any(|(i, v)| i != index && same_name(&v.name, new)) {
+        return Err(RenameError::Duplicate);
+    }
+    entries[index].name = new.to_string();
+    entries.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(())
+}
+
 fn update(cx: &mut App, owner: AnyWindowHandle, change: impl FnOnce(&mut Vec<NamedView>)) {
     let store = cx.global_mut::<Views>();
     if !store.ready || store.error.is_some() {
@@ -160,6 +176,7 @@ pub fn menu(view: WeakEntity<FolderView>, available: bool, cx: &mut App) -> Vec<
         let apply_view = view.clone();
         let name = saved.name.clone();
         let delete_name = name.clone();
+        let rename_name = name.clone();
         let save_name = name.clone();
         let save_view = view.clone();
         let context = vec![
@@ -168,6 +185,9 @@ pub fn menu(view: WeakEntity<FolderView>, available: bool, cx: &mut App) -> Vec<
             Item::action(t!("Kaydet"), MenuIcon::Lucide(L::Save), move |window, cx| {
                 save_dialog(save_view.clone(), save_name.clone(), window, cx);
             }).enabled(available),
+            Item::action(t!("Yeniden adlandır"), MenuIcon::Lucide(L::PencilLine), move |window, cx| {
+                rename_dialog(rename_name.clone(), window, cx);
+            }),
             Item::action(t!("Sil"), MenuIcon::Lucide(L::Trash), move |window, cx| {
                 delete_dialog(delete_name.clone(), window, cx);
             }),
@@ -190,10 +210,9 @@ fn save_dialog(view: WeakEntity<FolderView>, name: String, window: &mut Window, 
         NamedView { name: String::new(), layout: view.layout_now(), columns: view.col_prefs(cx).clone() }
     };
     let asked = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
-    crate::prompt::show(
+    crate::prompt::show_fitting_input(
         t!("Save current view"),
-        None,
-        Some((name, t!("View name").to_string())),
+        (name, t!("View name").to_string()),
         vec![
             crate::prompt::Button::new(t!("Kaydet"), crate::prompt::Kind::Primary, move |text, window, cx| {
                 let name = text.unwrap_or_default().trim().to_string();
@@ -208,6 +227,31 @@ fn save_dialog(view: WeakEntity<FolderView>, name: String, window: &mut Window, 
                 let mut saved = snapshot.clone();
                 saved.name = name;
                 update(cx, window.window_handle(), |entries| remember(entries, saved));
+                Ok(())
+            }),
+            crate::prompt::Button::cancel(),
+        ],
+        window,
+        cx,
+    );
+}
+
+fn rename_dialog(name: String, window: &mut Window, cx: &mut App) {
+    crate::prompt::show_fitting_input(
+        t!("Kayıtlı görünümü yeniden adlandır"),
+        (name.clone(), t!("View name").to_string()),
+        vec![
+            crate::prompt::Button::new(t!("Yeniden adlandır"), crate::prompt::Kind::Primary, move |text, window, cx| {
+                let new = text.unwrap_or_default().trim().to_string();
+                if new.is_empty() {
+                    return Err(t!("Bir ad yazın.").to_string());
+                }
+                let mut existing = entries(cx)?.ok_or_else(|| t!("Loading saved views…").to_string())?;
+                rename(&mut existing, &name, &new).map_err(|error| match error {
+                    RenameError::Missing => t!("Kayıtlı görünüm artık yok.").to_string(),
+                    RenameError::Duplicate => t!("Bu adda bir görünüm zaten var. Başka bir ad deneyin.").to_string(),
+                })?;
+                update(cx, window.window_handle(), |entries| *entries = existing);
                 Ok(())
             }),
             crate::prompt::Button::cancel(),
@@ -337,7 +381,7 @@ fn descendants(root: &Path) -> Result<Vec<PathBuf>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{NamedView, descendants, read_from, remember, same_name, write_to};
+    use super::{NamedView, RenameError, descendants, read_from, remember, rename, same_name, write_to};
     use crate::layouts::FolderLayout;
     use crate::settings::ColumnPrefs;
 
@@ -352,7 +396,9 @@ mod tests {
             name: "Pictures".into(),
             layout: FolderLayout {
                 view: 3, sort: rf_core::SortKey::Modified, desc: true, dirs_first: false, files_first: true,
-                row_size: 2, grid_size: 4, group: 3, then: rf_core::SortThen::NONE, sort_property: Some("System.Photo.DateTaken".into()), group_property: None,
+                row_size: 2, grid_size: 4, group: 3,
+                then: rf_core::SortThen::from_list(rf_core::SortKey::Modified, &[(rf_core::SortKey::Name, rf_core::SortDir::Asc)]),
+                sort_property: Some("System.Photo.DateTaken".into()), group_property: None,
             },
             columns: ColumnPrefs { created: true, ..Default::default() },
         };
@@ -377,6 +423,24 @@ mod tests {
         assert!(same_name(&entries[0].name, &replacement.name));
         remember(&mut entries, replacement.clone());
         assert_eq!(entries, vec![replacement]);
+    }
+
+    #[test]
+    fn renaming_preserves_settings_and_rejects_duplicate_or_missing_names() {
+        let layout = FolderLayout {
+            view: 3, sort: rf_core::SortKey::Modified, desc: true, dirs_first: false, files_first: true,
+            row_size: 2, grid_size: 4, group: 3, then: rf_core::SortThen::NONE, sort_property: None, group_property: None,
+        };
+        let first = NamedView { name: "First".into(), layout, columns: ColumnPrefs { created: true, ..Default::default() } };
+        let second = NamedView { name: "Other".into(), ..first.clone() };
+        let mut entries = vec![first.clone(), second.clone()];
+        assert_eq!(rename(&mut entries, "First", "OTHER"), Err(RenameError::Duplicate));
+        assert_eq!(rename(&mut entries, "Missing", "New"), Err(RenameError::Missing));
+        assert_eq!(entries, vec![first.clone(), second.clone()]);
+        rename(&mut entries, "first", "first").unwrap();
+        assert_eq!(entries[0].name, "first");
+        rename(&mut entries, "first", "Zebra").unwrap();
+        assert_eq!(entries, vec![second, NamedView { name: "Zebra".into(), ..first }]);
     }
 
     #[test]
