@@ -2,7 +2,7 @@
 //! folder remembers its view, sort and grouping, like Files. Stored in
 //! `%APPDATA%\rustyfiles\layouts.json`, written in the background after a change.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use gpui_kit::*;
@@ -249,15 +249,121 @@ pub fn set_columns(path: &Path, cols: crate::settings::ColumnPrefs, cx: &mut App
     .detach();
 }
 
+// ------------------------------------------------------------------ per-folder hidden extensions
+
+/// Folders where file extensions stay hidden even while global "Show file extensions" is on (off by default for every folder).
+/// Stored in `hidden-extensions.json` so it works regardless of "Use the same layout and sorting in all folders" (`sync_layout`)
+/// and leaves `layouts.json` untouched for older builds and Adaptive view.
+#[derive(Default)]
+pub struct HiddenExtensions {
+    set: BTreeSet<String>,
+    dirty_gen: u64,
+}
+impl Global for HiddenExtensions {}
+
+fn hidden_extensions_file() -> Option<std::path::PathBuf> {
+    crate::settings::app_dir().map(|d| d.join("hidden-extensions.json"))
+}
+
+fn parse_hidden_extensions(text: &str) -> BTreeSet<String> {
+    serde_json::from_str::<Vec<String>>(text)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .map(|s| key(Path::new(&s)))
+        .collect()
+}
+
+fn apply_hide_extensions(set: &mut BTreeSet<String>, path: &Path, hide: bool, max: usize) -> bool {
+    let k = key(path);
+    if hide {
+        if set.contains(&k) {
+            return false;
+        }
+        if set.len() >= max {
+            let drop: Vec<String> = set.iter().take((max / 2).max(1)).cloned().collect();
+            for old in drop {
+                set.remove(&old);
+            }
+        }
+        set.insert(k)
+    } else {
+        set.remove(&k)
+    }
+}
+
+/// Loads the per-folder hidden-extensions set at startup; creates no file until the user opts a folder in.
+pub fn load_hidden_extensions() -> HiddenExtensions {
+    let set = hidden_extensions_file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .map(|text| parse_hidden_extensions(&text))
+        .unwrap_or_default();
+    HiddenExtensions { set, dirty_gen: 0 }
+}
+
+/// Whether `path` opts into hiding file extensions.
+pub fn hide_extensions(path: &Path, cx: &App) -> bool {
+    cx.try_global::<HiddenExtensions>().is_some_and(|h| h.set.contains(&key(path)))
+}
+
+/// Effective extension visibility for a folder: global setting unless this folder opted into hiding them.
+pub fn effective_show_extensions(global_show: bool, folder_hidden: bool) -> bool {
+    global_show && !folder_hidden
+}
+
+/// Whether file extensions are shown inside `path`.
+pub fn extensions_shown_in(path: &Path, cx: &App) -> bool {
+    effective_show_extensions(cx.global::<crate::settings::Settings>().show_extensions, hide_extensions(path, cx))
+}
+
+/// Sets whether `path` hides file extensions, notifies all open views, and persists in the background.
+pub fn set_hide_extensions(path: &Path, hide: bool, cx: &mut App) {
+    if !cx.has_global::<HiddenExtensions>() {
+        cx.set_global(load_hidden_extensions());
+    }
+    let gen_ = cx.update_global::<HiddenExtensions, _>(|h, _| {
+        if !apply_hide_extensions(&mut h.set, path, hide, MAX) {
+            return None;
+        }
+        h.dirty_gen += 1;
+        Some(h.dirty_gen)
+    });
+    let Some(gen_) = gen_ else { return };
+    cx.refresh_windows();
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(800)).await;
+        let _ = cx.update(|cx| {
+            let Some(h) = cx.try_global::<HiddenExtensions>() else { return };
+            if h.dirty_gen != gen_ {
+                return;
+            }
+            let Ok(text) = serde_json::to_string(&h.set) else { return };
+            if let Some(f) = hidden_extensions_file() {
+                std::thread::spawn(move || {
+                    if let Some(d) = f.parent() {
+                        let _ = std::fs::create_dir_all(d);
+                    }
+                    let tmp = f.with_extension("json.tmp");
+                    if std::fs::write(&tmp, text).is_ok() {
+                        let _ = std::fs::rename(&tmp, &f);
+                    }
+                });
+            }
+        });
+    })
+    .detach();
+}
+
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::{BTreeSet, HashMap};
+    use std::path::Path;
 
     use rf_core::SortKey;
     use serde::Deserialize;
 
     // (not `use super::*`: that brings gpui's `test` attribute macro into scope and #[test] then loops)
-    use super::{FolderLayout, default_grid, default_row};
+    use super::{FolderLayout, apply_hide_extensions, default_grid, default_row, effective_show_extensions, key, parse_hidden_extensions};
 
     fn layout(sort: SortKey) -> FolderLayout {
         FolderLayout { view: 0, sort, desc: true, dirs_first: true, files_first: false, row_size: 1, grid_size: 2, group: 0, then: rf_core::SortThen::NONE }
@@ -349,5 +455,48 @@ mod tests {
         let text = r#"{"view":0,"sort":"Modified","sort_x":"owner","desc":false,"dirs_first":true,"group":0}"#;
         let l: FolderLayout = serde_json::from_str(text).unwrap();
         assert_eq!(l.sort, SortKey::Modified);
+    }
+
+    #[test]
+    fn hidden_extensions_default_off_and_normalize_paths() {
+        let mut set = BTreeSet::new();
+        assert!(!set.contains(&key(Path::new(r"C:\Games"))));
+        assert!(apply_hide_extensions(&mut set, Path::new(r"C:\Games\"), true, 10));
+        assert!(set.contains(&key(Path::new(r"c:\games"))));
+        assert!(!apply_hide_extensions(&mut set, Path::new(r"c:\games"), true, 10));
+        assert!(!set.contains(&key(Path::new(r"C:\Docs"))));
+        assert!(apply_hide_extensions(&mut set, Path::new(r"C:\GAMES\"), false, 10));
+        assert!(set.is_empty());
+        assert!(!apply_hide_extensions(&mut set, Path::new(r"C:\Games"), false, 10));
+    }
+
+    #[test]
+    fn hidden_extensions_round_trip_and_corrupt_input_fall_back() {
+        let mut set = BTreeSet::new();
+        apply_hide_extensions(&mut set, Path::new(r"C:\Users\Me\Desktop\"), true, 10);
+        apply_hide_extensions(&mut set, Path::new(r"D:\Shortcuts"), true, 10);
+        let text = serde_json::to_string(&set).unwrap();
+        let back = parse_hidden_extensions(&text);
+        assert_eq!(back, set);
+
+        let mixed = parse_hidden_extensions(r#"["C:\\Games\\","c:\\games",""]"#);
+        assert_eq!(mixed.len(), 1);
+        assert!(mixed.contains(r"c:\games"));
+        assert!(parse_hidden_extensions("not json").is_empty());
+    }
+
+    #[test]
+    fn hidden_extensions_respects_global_setting_and_evicts_past_cap() {
+        assert!(effective_show_extensions(true, false));
+        assert!(!effective_show_extensions(true, true));
+        assert!(!effective_show_extensions(false, false));
+        assert!(!effective_show_extensions(false, true));
+
+        let mut set = BTreeSet::new();
+        for i in 0..6 {
+            apply_hide_extensions(&mut set, Path::new(&format!(r"C:\f{i}")), true, 4);
+        }
+        assert!(set.len() <= 4);
+        assert!(set.contains(r"c:\f5"));
     }
 }

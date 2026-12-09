@@ -1028,7 +1028,7 @@ impl FolderView {
     /// The extension (with its dot) that the list hides for this entry, if any.
     pub(crate) fn hidden_extension(&self, ei: u32, cx: &App) -> Option<String> {
         let e = self.entry(ei);
-        let hidden = !cx.global::<crate::settings::Settings>().show_extensions && !e.is_dir() && !e.ext.is_empty();
+        let hidden = !self.extensions_shown(cx) && !e.is_dir() && !e.ext.is_empty();
         hidden.then(|| e.name[e.stem_len()..].to_string())
     }
 

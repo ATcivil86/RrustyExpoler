@@ -38,9 +38,13 @@ fn divider(p: &Palette) -> Div {
 }
 
 fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, shelf: Rc<Cell<bool>>, p: &Palette, _window: &mut Window, cx: &mut App) -> AnyElement {
-    let (mode, style, size, hidden) = {
+    let (mode, style, size, hidden, folder) = {
         let r = v.read(cx);
-        (r.view_mode, r.grid_style, r.layout_size(), r.filter.show_hidden)
+        let folder = match r.location() {
+            rf_core::Location::Path(p) => Some(p.clone()),
+            _ => None,
+        };
+        (r.view_mode, r.grid_style, r.layout_size(), r.filter.show_hidden, folder)
     };
     let s = cx.global::<crate::settings::Settings>().clone();
     let weak = v.downgrade();
@@ -173,6 +177,16 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
                 window.refresh();
             }),
         ))
+        .when_some(folder.filter(|_| ext), |d, dir| {
+            let hide_here = crate::layouts::hide_extensions(&dir, cx);
+            d.child(row(
+                t!("Bu klasörde uzantıları gizle"),
+                crate::settings_view::switch("lt-hide-ext-here", p, hide_here, move |window, cx| {
+                    crate::layouts::set_hide_extensions(&dir, !hide_here, cx);
+                    window.refresh();
+                }),
+            ))
+        })
         // (here as well as in Settings: a switch one changes while looking at a folder, discussion 1418)
         .child(row(
             t!("Küçük resimler"),

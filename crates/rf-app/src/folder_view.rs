@@ -1205,6 +1205,7 @@ impl FolderView {
             cx.notify();
         })
         .detach();
+        cx.observe_global::<crate::layouts::HiddenExtensions>(|_, cx| cx.notify()).detach();
         // the default sizes as this view last saw them: a change in Settings reaches the folder already open (issue 878)
         let mut default_sizes = {
             let s = cx.global::<crate::settings::Settings>();
@@ -1689,10 +1690,18 @@ impl FolderView {
         .detach();
     }
 
+    /// Whether file extensions are shown in this view: the global setting, unless hidden for this folder.
+    pub(crate) fn extensions_shown(&self, cx: &App) -> bool {
+        match self.location() {
+            Location::Path(p) => crate::layouts::extensions_shown_in(p, cx),
+            _ => cx.global::<crate::settings::Settings>().show_extensions,
+        }
+    }
+
     fn render_col_rows(&mut self, range: std::ops::Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let list_text = crate::settings::list_text_px(window);
         let hover_select = cx.global::<crate::settings::Settings>().select_on_hover;
-        let show_ext = cx.global::<crate::settings::Settings>().show_extensions;
+        let show_ext = self.extensions_shown(cx);
         let alternating = cx.global::<crate::settings::Settings>().alternating_rows;
         let p = Palette::for_window(window);
         let mut out = Vec::with_capacity(range.len());
@@ -4288,7 +4297,7 @@ impl FolderView {
         if rows != before || view.size.height <= px(1.) {
             window.request_animation_frame();
         }
-        let show_ext = cx.global::<crate::settings::Settings>().show_extensions;
+        let show_ext = self.extensions_shown(cx);
         let widths = self.list_column_widths(rows, show_ext, window);
         let mut x = LIST_PAD_LEFT;
         self.list_cols = widths
@@ -4562,7 +4571,7 @@ impl FolderView {
             thumb_px: GRID_SIZES[0].2,
             style: GridStyle::Photos,
             visual_px: px(GRID_SIZES[0].2 as f32 * TILE_VISUAL),
-            show_ext: cx.global::<crate::settings::Settings>().show_extensions,
+            show_ext: self.extensions_shown(cx),
             renamed: self.renamed.clone(),
             hover: p.hover,
         };
@@ -4626,7 +4635,7 @@ impl FolderView {
         // the picture is asked for at the screen's pixels: at 150 % and more the tile shows more pixels than the size step's own,
         // and a folder (Windows' own picture of it) came out blurred (issue 253)
         let thumb_px = picture_px(thumb_px, visual_px, window.scale_factor());
-        let show_ext = cx.global::<crate::settings::Settings>().show_extensions;
+        let show_ext = self.extensions_shown(cx);
         let renamed = self.renamed.clone();
         let mut out = Vec::with_capacity(range.len());
         let units = self.grid_grouped().then(|| self.grid_units_now());
@@ -5089,7 +5098,7 @@ impl FolderView {
         // (a picture reads as any other item: its name, then what it is, its size and date)
         let a11y = {
             let e = &self.entries[ei as usize];
-            let show_ext = cx.global::<crate::settings::Settings>().show_extensions;
+            let show_ext = self.extensions_shown(cx);
             (crate::rtl::display_text(&self.row_label(e, show_ext, self.renamed.as_ref())), a11y_item_description(e, None))
         };
         self.finish_cell(base, vi, ei, part, g, corner_check, renaming_here, a11y, cx).flex_shrink_0()
@@ -7363,7 +7372,7 @@ impl FolderView {
         let list_text = crate::settings::list_text_px(window);
         let search_mode = self.is_search();
         let prefs = cx.global::<crate::settings::Settings>();
-        let show_ext = prefs.show_extensions;
+        let show_ext = self.extensions_shown(cx);
         let renamed = self.renamed.clone();
         let checkboxes = prefs.show_checkboxes;
         let hover_select = prefs.select_on_hover;
@@ -7851,8 +7860,8 @@ impl FolderView {
         } else if self.view_mode == ViewMode::Grid {
             let avail = self.content_width - px(12.);
             if self.grid_style == GridStyle::List {
-                let s = cx.global::<crate::settings::Settings>();
-                let (size, show_ext) = (s.list_item_width.min(LIST_WIDTHS.len() as u8), s.show_extensions);
+                let size = cx.global::<crate::settings::Settings>().list_item_width.min(LIST_WIDTHS.len() as u8);
+                let show_ext = self.extensions_shown(cx);
                 self.list_size = size;
                 self.list_tile_w = self.list_cell_width(f32::from(avail), show_ext, window);
             }
@@ -9078,7 +9087,7 @@ fn static_column(
             uniform_list(id.clone(), n, move |range: std::ops::Range<usize>, _, cx: &mut App| {
                 // the same name and icon as the current column's rows: hidden extensions stay hidden (issue 242) and the icons are
                 // the ones the list uses, not the app's own beside the system's (issues 225, 265)
-                let show_ext = cx.global::<crate::settings::Settings>().show_extensions;
+                let show_ext = crate::layouts::extensions_shown_in(&dir, cx);
                 // Settings → "Alternating row colors", as in Details; the folder on the path is as dark as a hovered row, so that it
                 // still stands out from the shaded rows
                 let alternating = cx.global::<crate::settings::Settings>().alternating_rows;
