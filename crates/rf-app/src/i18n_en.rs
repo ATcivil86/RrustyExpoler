@@ -2913,4 +2913,6 @@ pub const EN: &[(&str, &str)] = &[
     ("Küçük resimlerde uygulamanın simgesi", "The app's icon on thumbnails"),
     ("Izgarada küçük resmin köşesinde, dosyayı açan uygulamanın küçük simgesi", "In the grid, the small icon of the app that opens the file, in the corner of its thumbnail"),
     ("Yeni sekme  (Ctrl+T) · sağ tık: tüm sekmeler", "New tab  (Ctrl+T) · right-click: all tabs"),
+    ("Kısayol uzantılarını gizle", "Hide shortcut extensions"),
+    ("Dosya uzantıları açıkken bile .lnk, .url, .pif ve .appref-ms uzantılarını gizler", "Hides .lnk, .url, .pif and .appref-ms extensions even when file extensions are shown"),
 ];

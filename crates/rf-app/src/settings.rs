@@ -941,6 +941,8 @@ pub struct Settings {
     /// The one-time move from "details" to "adaptive" (0.3.3) has been made.
     pub adaptive_offered: bool,
     pub show_extensions: bool,
+    /// Hide shortcut extensions (`.lnk`, `.url`, `.pif`, `.appref-ms`) in folder views even while `show_extensions` is on. Off by default.
+    pub hide_shortcut_extensions: bool,
     /// Custom shortcuts: keystroke → action, e.g. `"ctrl-k" = "NewFolder"` (names as in the
     /// command palette's actions; `rustyfiles::` prefix optional). Applied at startup.
     pub keybindings: std::collections::BTreeMap<String, String>,
@@ -1675,6 +1677,7 @@ impl Default for Settings {
             tip_answered_ms: 0,
             adaptive_offered: false,
             show_extensions: true,
+            hide_shortcut_extensions: false,
             keybindings: Default::default(),
             dialog_folders: Default::default(),
             dialog_last_folders: Default::default(),
@@ -3329,5 +3332,14 @@ dock_own_notifications = 3
     fn glass_availability_only_depends_on_the_no_backdrop_override() {
         assert!(super::glass_available_for(false));
         assert!(!super::glass_available_for(true));
+    }
+
+    #[test]
+    fn hide_shortcut_extensions_defaults_off_and_round_trips() {
+        assert!(!Settings::default().hide_shortcut_extensions);
+        assert!(!Settings::parse_lenient("theme = \"dark\"\n").unwrap().hide_shortcut_extensions);
+        let custom = Settings { hide_shortcut_extensions: true, ..Default::default() };
+        let text = toml::to_string_pretty(&custom).unwrap();
+        assert!(Settings::parse_lenient(&text).unwrap().hide_shortcut_extensions);
     }
 }
