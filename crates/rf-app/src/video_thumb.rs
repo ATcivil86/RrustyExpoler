@@ -62,8 +62,12 @@ const REQUEST_MAGIC: &[u8; 4] = b"RFT1";
 const REPLY_MAGIC: &[u8; 4] = b"RFA1";
 
 /// Whether a file of this name may be made here (by its extension only: nothing is opened).
+///
+/// Every container the engine reads, which is what this used to refuse: 10 cold clips of the ones left to the shell (`.ts`,
+/// `.m2ts`, `.mts`, `.avi`, `.mpg`, `.vob`, `.m2v`, `.mxf`, `.3gp`) took 326 to 983 ms a picture there, drawn only 5 times, and
+/// 18 to 30 ms here, all 10 (issue 1342).
 pub fn handles(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["mp4", "m4v", "mov", "mkv", "webm"].iter().any(|k| e.eq_ignore_ascii_case(k)))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| rustdecoder::container::EXTENSIONS.iter().any(|k| e.eq_ignore_ascii_case(k)))
 }
 
 fn bad(msg: &str) -> io::Error {
@@ -414,14 +418,18 @@ mod tests {
         Bgra { width: w, height: h, data: (0..w * h * 4).map(|i| i as u8).collect() }
     }
 
-    /// Only the containers the engine reads, by name.
+    /// Every container the engine reads is taken, and nothing else.
     #[test]
     fn only_the_containers_of_the_engine_are_taken() {
-        for name in ["a.mp4", "A.MOV", "a.mkv", "a.webm", "a.m4v"] {
+        for name in ["a.mp4", "A.MOV", "a.mkv", "a.webm", "a.m4v", "a.ts", "a.m2ts", "a.mts", "a.avi", "a.mpg", "a.mpeg", "a.vob", "a.m2v", "a.mxf", "a.3gp"] {
             assert!(handles(Path::new(name)), "{name}");
         }
-        for name in ["a.avi", "a.wmv", "a.png", "mp4", "a.mp4.txt", "a.flv"] {
+        for name in ["a.wmv", "a.flv", "a.png", "mp4", "a.mp4.txt", "a.tsx"] {
             assert!(!handles(Path::new(name)), "{name}");
+        }
+        // (a container the reader takes and this list lacks is a file never given a picture)
+        for ext in rustdecoder::container::EXTENSIONS {
+            assert!(handles(Path::new(&format!("a.{ext}"))), "{ext}");
         }
     }
 
@@ -573,7 +581,7 @@ mod tests {
     fn no_helper_is_started_for_a_file_that_is_no_video() {
         let r = rig(500, 60_000);
         assert!(r.pool.make(Path::new("C:\\v\\a.png"), 256).is_none());
-        assert!(r.pool.make(Path::new("C:\\v\\a.avi"), 256).is_none());
+        assert!(r.pool.make(Path::new("C:\\v\\a.wmv"), 256).is_none());
         assert_eq!(r.spawned.load(Ordering::Relaxed), 0);
         assert!(thumbnail(Path::new("C:\\v\\a.png"), 256).is_none());
     }
